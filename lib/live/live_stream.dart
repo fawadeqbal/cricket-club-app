@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -9,23 +10,71 @@ const facebookServer = 'rtmps://live-api-s.facebook.com:443/rtmp/';
 
 enum LiveState { off, preview, connecting, live, reconnecting, failed }
 
-/// Settings for going live, saved only on this phone (the stream key never
-/// leaves it).
+/// A saved place to stream to: a Facebook page, profile or group and its
+/// stream key. Set up once, then picked each time.
+class LiveDestination {
+  final String id;
+  String name; // the scorer's own label, e.g. "Lions CC page"
+  String kind; // page, profile, group
+  String key; // stream key, or a full rtmp(s):// URL
+
+  LiveDestination({required this.id, this.name = '', this.kind = 'page', this.key = ''});
+
+  static String newId() => 'd${DateTime.now().microsecondsSinceEpoch}';
+
+  /// Last four characters only, so the key isn't shown on screen.
+  String get masked {
+    final k = key.trim();
+    return k.length <= 4 ? '••••' : '•••• ${k.substring(k.length - 4)}';
+  }
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'kind': kind, 'key': key};
+  factory LiveDestination.fromJson(Map<String, dynamic> j) => LiveDestination(
+        id: j['id'] as String? ?? newId(),
+        name: j['name'] as String? ?? '',
+        kind: j['kind'] as String? ?? 'page',
+        key: j['key'] as String? ?? '',
+      );
+}
+
+/// Settings for going live, saved only on this phone (stream keys never
+/// leave it).
 class LiveSettings {
-  String streamKey;
-  String destination; // page, profile, group (a label for the scorer)
+  List<LiveDestination> destinations;
+  String? currentId; // the destination used last / picked now
   bool hd; // 1080p instead of 720p
   bool upright; // phone stands upright on the tripod
   bool strip, popups;
 
   LiveSettings({
-    this.streamKey = '',
-    this.destination = 'page',
+    List<LiveDestination>? destinations,
+    this.currentId,
     this.hd = false,
     this.upright = false,
     this.strip = true,
     this.popups = true,
-  });
+  }) : destinations = destinations ?? [];
+
+  LiveDestination? get current {
+    for (final d in destinations) {
+      if (d.id == currentId) return d;
+    }
+    return destinations.isEmpty ? null : destinations.first;
+  }
+
+  String get streamKey => current?.key ?? '';
+
+  /// Adds [d] or replaces the one with the same id, and picks it.
+  void put(LiveDestination d) {
+    final i = destinations.indexWhere((x) => x.id == d.id);
+    i < 0 ? destinations.add(d) : destinations[i] = d;
+    currentId = d.id;
+  }
+
+  void remove(String id) {
+    destinations.removeWhere((d) => d.id == id);
+    if (currentId == id) currentId = destinations.isEmpty ? null : destinations.first.id;
+  }
 
   int get width => hd ? 1920 : 1280;
   int get height => hd ? 1080 : 720;
@@ -40,9 +89,20 @@ class LiveSettings {
 
   static Future<LiveSettings> load() async {
     final p = await SharedPreferences.getInstance();
+    final dests = <LiveDestination>[];
+    try {
+      for (final j in jsonDecode(p.getString('live.dests') ?? '[]') as List) {
+        dests.add(LiveDestination.fromJson(Map<String, dynamic>.from(j as Map)));
+      }
+    } catch (_) {}
+    // Before saved destinations there was one key; keep it.
+    final oldKey = p.getString('live.key') ?? '';
+    if (dests.isEmpty && oldKey.isNotEmpty) {
+      dests.add(LiveDestination(id: LiveDestination.newId(), kind: p.getString('live.dest') ?? 'page', key: oldKey));
+    }
     return LiveSettings(
-      streamKey: p.getString('live.key') ?? '',
-      destination: p.getString('live.dest') ?? 'page',
+      destinations: dests,
+      currentId: p.getString('live.destId'),
       hd: p.getBool('live.hd') ?? false,
       upright: p.getBool('live.upright') ?? false,
       strip: p.getBool('live.strip') ?? true,
@@ -52,8 +112,14 @@ class LiveSettings {
 
   Future<void> save() async {
     final p = await SharedPreferences.getInstance();
-    await p.setString('live.key', streamKey.trim());
-    await p.setString('live.dest', destination);
+    for (final d in destinations) {
+      d.key = d.key.trim();
+    }
+    await p.setString('live.dests', jsonEncode([for (final d in destinations) d.toJson()]));
+    final c = current;
+    c == null ? await p.remove('live.destId') : await p.setString('live.destId', c.id);
+    await p.remove('live.key');
+    await p.remove('live.dest');
     await p.setBool('live.hd', hd);
     await p.setBool('live.upright', upright);
     await p.setBool('live.strip', strip);

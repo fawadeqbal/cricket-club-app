@@ -13,6 +13,7 @@ import 'package:cricket_club/screens/matches/new_match_screen.dart';
 import 'package:cricket_club/screens/matches/scorecard_screen.dart';
 import 'package:cricket_club/screens/matches/scoring_screen.dart';
 import 'package:cricket_club/screens/matches/go_live_screen.dart';
+import 'package:cricket_club/screens/matches/live_destinations.dart';
 import 'package:cricket_club/live/overlay.dart';
 import 'package:cricket_club/live/live_stream.dart';
 import 'package:cricket_club/screens/money/statement_screen.dart';
@@ -114,6 +115,18 @@ void main() {
   testWidgets('scoring_live', (t) => streaming(t, 'scoring_live'));
   testWidgets('scoring_landscape_live', (t) => streaming(t, 'scoring_landscape_live', landscape: true));
   testWidgets('go_live', (t) => shot(t, 'go_live', push: const GoLiveScreen(matchId: 'match_live', innings: 1)));
+  const savedDests = {
+    'live.dests': '[{"id":"a","name":"Lions CC page","kind":"page","key":"FB-123-ABCD"},'
+        '{"id":"b","name":"","kind":"group","key":"FB-999-WXYZ"}]',
+    'live.destId': 'a',
+  };
+  testWidgets('go_live_saved', (t) => shot(t, 'go_live_saved',
+      prefs: savedDests, push: const GoLiveScreen(matchId: 'match_live', innings: 1)));
+  testWidgets('live_destinations', (t) =>
+      shot(t, 'live_destinations', prefs: savedDests, push: const LiveDestinationsScreen()));
+  testWidgets('live_destination_edit', (t) => shot(t, 'live_destination_edit',
+      push: DestinationEditScreen(
+          settings: LiveSettings(), dest: LiveDestination(id: 'a', name: 'Lions CC page', key: 'FB-123-ABCD'))));
   testWidgets('stream_key_help', (t) => shot(t, 'stream_key_help', push: const StreamKeyHelpScreen()));
   testWidgets('stream_overlay', (t) async {
     SharedPreferences.setMockInitialValues({'demo': true});
