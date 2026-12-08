@@ -60,3 +60,9 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Camera + microphone to RTMP(S) with GL filters, used for Facebook Live.
+    // 2.7.0 is the newest release built with Kotlin 2.2 (this app's Kotlin).
+    implementation("com.github.pedroSG94.RootEncoder:library:2.7.0")
+}

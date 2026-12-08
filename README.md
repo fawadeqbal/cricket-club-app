@@ -20,6 +20,7 @@ A web admin for running the app as a service: dashboard (clubs, paying Pro, tria
 | Money | ledger (All / In / Out), add entry with validation, void with reason, dues and WhatsApp reminders, members and profiles, club statement, export to PDF, PNG and Excel, share to WhatsApp, fund goals (Pro) |
 | Matches | Live / Upcoming / Completed, new match in 3 steps (teams and format, playing XI, toss), scoring keypad, wicket / no ball / wide / bye sheets, more options (run out, retire, penalty runs, change bowler, end innings), undo, scorecard, partnerships, fall of wickets, commentary, availability poll |
 | Tournaments | league, groups + knockout or knockout; auto round-robin fixtures, ground clash warning, reschedule, results from the scorer or by hand, points table with NRR, knockout bracket (Pro), stats |
+| Live stream (Pro) | Go live on Facebook from the scoring screen: the phone films, draws a TV-style score strip (score, batters, bowler, this over, runs needed, pop-ups for 4, 6 and wickets, innings break and result cards) into the video and sends it over RTMPS with the page's stream key. Upright or sideways on a tripod; without a stream the space shows recent overs |
 | More | members, language, exports history, notifications, backend settings, Pro paywall |
 
 ## Scoring rules (lib/scoring/engine.dart)

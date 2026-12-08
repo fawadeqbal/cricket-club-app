@@ -12,6 +12,8 @@ import 'package:cricket_club/screens/matches/awards_screens.dart';
 import 'package:cricket_club/screens/matches/new_match_screen.dart';
 import 'package:cricket_club/screens/matches/scorecard_screen.dart';
 import 'package:cricket_club/screens/matches/scoring_screen.dart';
+import 'package:cricket_club/screens/matches/go_live_screen.dart';
+import 'package:cricket_club/live/overlay.dart';
 import 'package:cricket_club/screens/money/statement_screen.dart';
 import 'package:cricket_club/screens/players/player_screens.dart';
 import 'package:cricket_club/screens/teams/teams_screens.dart';
@@ -37,11 +39,12 @@ void main() {
   });
 
   Future<void> shot(WidgetTester t, String name,
-      {String lang = 'en', Widget? push, int tab = -1, Future<void> Function(WidgetTester t, AppState s)? then}) async {
-    SharedPreferences.setMockInitialValues({'demo': true, 'lang': lang});
+      {String lang = 'en', Widget? push, int tab = -1, bool landscape = false, Map<String, Object> prefs = const {},
+      Future<void> Function(WidgetTester t, AppState s)? then}) async {
+    SharedPreferences.setMockInitialValues({'demo': true, 'lang': lang, ...prefs});
     final s = AppState();
     await t.runAsync(() => s.init());
-    t.view.physicalSize = const Size(1080, 2340);
+    t.view.physicalSize = landscape ? const Size(2340, 1080) : const Size(1080, 2340);
     t.view.devicePixelRatio = 2.75;
     await t.pumpWidget(ChangeNotifierProvider.value(value: s, child: const CricketApp()));
     await t.pumpAndSettle();
@@ -77,6 +80,45 @@ void main() {
   testWidgets('matches', (t) => shot(t, 'matches', tab: 2));
   testWidgets('more', (t) => shot(t, 'more', tab: 4));
   testWidgets('scoring', (t) => shot(t, 'scoring', push: const ScoringScreen(matchId: 'match_live')));
+  testWidgets('scoring_landscape', (t) =>
+      shot(t, 'scoring_landscape', landscape: true, push: const ScoringScreen(matchId: 'match_live')));
+  testWidgets('scoring_not_streaming', (t) => shot(t, 'scoring_not_streaming',
+      prefs: {'live.hidden': ['match_live']}, push: const ScoringScreen(matchId: 'match_live')));
+  testWidgets('scoring_landscape_not_streaming', (t) => shot(t, 'scoring_landscape_not_streaming',
+      landscape: true, prefs: {'live.hidden': ['match_live']}, push: const ScoringScreen(matchId: 'match_live')));
+  testWidgets('go_live', (t) => shot(t, 'go_live', push: const GoLiveScreen(matchId: 'match_live', innings: 1)));
+  testWidgets('stream_key_help', (t) => shot(t, 'stream_key_help', push: const StreamKeyHelpScreen()));
+  testWidgets('stream_overlay', (t) async {
+    SharedPreferences.setMockInitialValues({'demo': true});
+    final s = AppState();
+    await t.runAsync(() => s.init());
+    final m = s.data.matches.firstWhere((m) => m.id == 'match_live');
+    final n = m.innings.length - 1;
+    final d = OverlayData.fromMatch(m, n, club: s.club.name);
+    final inn = m.inningsAt(n);
+    final four = d.withPopup(const OverlayPopup(PopupKind.four, 'Waqar Ali', 'Now 61 (40) · 6th four of the innings'));
+    t.view.physicalSize = const Size(1280, 720 * 2 + 8);
+    t.view.devicePixelRatio = 1;
+    Widget frame(OverlayData d) => SizedBox(
+          width: 1280,
+          height: 720,
+          child: Stack(fit: StackFit.expand, children: [
+            const DecoratedBox(
+                decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xFFA9CCE2), Color(0xFF33433E), Color(0xFF4F8E3B), Color(0xFF5A9B45)],
+                        stops: [0, .3, .4, 1]))),
+            CustomPaint(painter: OverlayPainter(d)),
+          ]),
+        );
+    expect(inn.score, greaterThanOrEqualTo(0));
+    await t.pumpWidget(Directionality(
+        textDirection: TextDirection.ltr,
+        child: Column(children: [frame(d), const SizedBox(height: 8), frame(four)])));
+    await expectLater(find.byType(Column).first, matchesGoldenFile('shots/stream_overlay.png'));
+  });
   testWidgets('scorecard', (t) => shot(t, 'scorecard', push: const ScorecardScreen(matchId: 'match_live')));
   testWidgets('statement', (t) => shot(t, 'statement', push: const StatementScreen()));
   testWidgets('points', (t) => shot(t, 'tournament', push: const TournamentScreen(tournamentId: 'tour1')));

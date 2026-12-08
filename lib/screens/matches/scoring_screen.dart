@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../widgets/player_picker.dart';
@@ -14,6 +16,11 @@ import '../../theme/tokens.dart';
 import '../../public/share_sheet.dart';
 import '../../widgets/ds.dart';
 import 'scorecard_screen.dart';
+import 'go_live_screen.dart';
+import 'live_panel.dart';
+import '../../live/live_stream.dart';
+import '../../live/overlay.dart';
+import '../../widgets/pro_gate.dart';
 
 /// Score on top, 15-key keypad below. Every tap is saved to the phone first.
 class ScoringScreen extends StatefulWidget {
@@ -29,6 +36,13 @@ class _ScoringScreenState extends State<ScoringScreen> {
   late Innings inn;
   bool _prompting = false;
 
+  // Live stream
+  final live = LiveStream.instance;
+  bool _liveHidden = false;
+  OverlayPopup? _popup;
+  Timer? _popupTimer;
+  bool get _streamingThis => live.matchId == m.id && live.hasPreview;
+
   @override
   void initState() {
     super.initState();
@@ -37,6 +51,89 @@ class _ScoringScreenState extends State<ScoringScreen> {
     n = m.innings.length - 1;
     inn = m.inningsAt(n);
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensure());
+    live.addListener(_onLive);
+    LiveSettings.isHidden(m.id).then((h) {
+      if (mounted && h) setState(() => _liveHidden = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    live.removeListener(_onLive);
+    _popupTimer?.cancel();
+    // The camera is only shown here: leaving the scorer ends the stream.
+    if (live.matchId == m.id) live.close();
+    super.dispose();
+  }
+
+  LiveState? _lastLiveState;
+  void _onLive() {
+    if (!mounted) return;
+    if (live.state == LiveState.failed && _lastLiveState != LiveState.failed && live.matchId == m.id) {
+      toast(context, context.trr('stream_failed', {'reason': live.error ?? ''}),
+          action: context.trr('stream_retry'), onAction: () => live.start());
+    }
+    _lastLiveState = live.state;
+    setState(() {});
+  }
+
+  /// Redraws the score strip on the stream after a change.
+  Future<void> _pushOverlay() async {
+    if (!_streamingThis) return;
+    final st = live.settings;
+    if (!st.strip) {
+      await live.setOverlay(null);
+      return;
+    }
+    final d = OverlayData.fromMatch(m, n,
+        club: context.read<AppState>().club.name, popup: st.popups ? _popup : null);
+    final png = await renderOverlayPng(d, width: st.width, height: st.height);
+    if (_streamingThis) await live.setOverlay(png);
+  }
+
+  void _showPopup(OverlayPopup? p) {
+    if (p == null) return;
+    _popupTimer?.cancel();
+    _popup = p;
+    _popupTimer = Timer(const Duration(seconds: 6), () {
+      _popup = null;
+      _pushOverlay();
+    });
+  }
+
+  Future<void> _goLive() async {
+    if (!await requirePro(context)) return;
+    if (!mounted) return;
+    final ok = await Navigator.push<bool>(
+        context, MaterialPageRoute(builder: (_) => GoLiveScreen(matchId: m.id, innings: n)));
+    if (ok == true) {
+      setState(() {});
+      _pushOverlay();
+    }
+  }
+
+  Future<void> _endStream() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(context.tr('end_stream_q')),
+        content: Text(context.tr('end_stream_body')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: C.danger),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.tr('end_stream')),
+          ),
+        ],
+      ),
+    );
+    if (yes == true) await live.close();
+  }
+
+  void _hideLive(bool hidden) {
+    setState(() => _liveHidden = hidden);
+    LiveSettings.setHidden(m.id, hidden);
   }
 
   String get batSide => m.battingSide(n);
@@ -47,9 +144,11 @@ class _ScoringScreenState extends State<ScoringScreen> {
     m.innings[n] = inn.events;
     context.read<AppState>().saveMatch(m);
     setState(() {});
+    _pushOverlay();
   }
 
   bool _add(ScoreEvent e) {
+    final facing = inn.striker;
     try {
       inn.add(e);
     } on StateError catch (err) {
@@ -57,6 +156,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
       return false;
     }
     HapticFeedback.lightImpact();
+    if (e is Ball && _streamingThis) _showPopup(OverlayPopup.forBall(m, inn, e, facing));
     _commit();
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensure());
     return true;
@@ -532,10 +632,23 @@ class _ScoringScreenState extends State<ScoringScreen> {
           ]),
         );
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('${m.teamA} ${context.tr('vs')} ${m.teamB}'),
-        actions: [
+    final land = MediaQuery.of(context).orientation == Orientation.landscape;
+    final streaming = _streamingThis;
+    final app = context.watch<AppState>();
+
+    final appBar = AppBar(
+      toolbarHeight: land ? 48 : null,
+      title: Text('${m.teamA} ${context.tr('vs')} ${m.teamB}'),
+      actions: [
+        if (land && streaming)
+          SizedBox(
+            width: 330,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(end: 8),
+              child: LiveControls(dark: true, onStop: _endStream),
+            ),
+          )
+        else ...[
           IconButton(
             tooltip: context.tr('share_link'),
             icon: const Icon(Icons.link),
@@ -547,48 +660,203 @@ class _ScoringScreenState extends State<ScoringScreen> {
             onPressed: () => Navigator.push(
                 context, MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id))),
           ),
-          PopupMenuButton<String>(
-            onSelected: (v) {
-              if (v == 'commentary') {
-                Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id, initialTab: 2)));
-              } else if (v == 'end') {
-                _add(const EndInnings());
-              }
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(value: 'commentary', child: Text(context.tr('commentary'))),
-              PopupMenuItem(value: 'end', child: Text(context.tr('end_innings'))),
-            ],
-          ),
         ],
+        PopupMenuButton<String>(
+          onSelected: (v) {
+            if (v == 'commentary') {
+              Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id, initialTab: 2)));
+            } else if (v == 'end') {
+              _add(const EndInnings());
+            } else if (v == 'live') {
+              _hideLive(false);
+              _goLive();
+            }
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem(value: 'commentary', child: Text(context.tr('commentary'))),
+            if (!streaming) PopupMenuItem(value: 'live', child: Text(context.tr('go_live_fb'))),
+            PopupMenuItem(value: 'end', child: Text(context.tr('end_innings'))),
+          ],
+        ),
+      ],
+    );
+
+    final scoreLine = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerStart,
+      child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+        AppChip(
+          label: m.team(batSide),
+          icon: const Icon(Icons.swap_vert, size: 18, color: C.g700),
+          onTap: m.innings.length > 1 || n > 0
+              ? () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id)))
+              : null,
+        ),
+        const SizedBox(width: 12),
+        Text('${inn.score}/${inn.wickets}', style: T.grotesk(land ? 30 : 40, 700, C.ink)),
+        const SizedBox(width: 6),
+        Text('(${inn.oversText}/${m.overs})', style: T.grotesk(land ? 14 : 16, 500, C.muted)),
+      ]),
+    );
+
+    final thisOverRow = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(children: [
+        Pill(context.tr('this_over')),
+        for (final b in inn.thisOver) ...[const SizedBox(width: 6), BallChip(b.label)],
+        if (inn.thisOver.isEmpty && inn.overs.isNotEmpty) ...[
+          const SizedBox(width: 6),
+          for (final b in inn.overs.last) ...[
+            Opacity(opacity: .45, child: BallChip(b.label)),
+            const SizedBox(width: 4),
+          ]
+        ],
+      ]),
+    );
+
+    final batterBowler = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(child: batterCell(striker, true)),
+      Expanded(child: batterCell(non, false)),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          InkWell(
+            onTap: inn.bowler == null ? null : () => _editPlayer(inn.bowler!),
+            child: Text(name(inn.bowler), style: T.inter(15, 400, C.ink), overflow: TextOverflow.ellipsis),
+          ),
+          const SizedBox(height: 4),
+          Text('${bowler?.wickets ?? 0}-${bowler?.runs ?? 0}', style: T.grotesk(land ? 20 : 24, 700, C.ink)),
+          Text('(${bowler?.overs(bpo) ?? '0'} ov)', style: T.sub),
+        ]),
       ),
+    ]);
+
+    final needText = inn.runsNeeded != null && inn.ballsLeft != null
+        ? '${m.team(batSide)} ${context.tr('need', {'r': inn.runsNeeded!, 'b': inn.ballsLeft!})}'
+        : null;
+    final rateText = inn.requiredRate != null
+        ? '${context.tr('rrr')} ${inn.requiredRate!.toStringAsFixed(2)} · ${context.tr('target')} ${inn.rules.target}'
+        : '${context.tr('crr')} ${inn.runRate.toStringAsFixed(2)}';
+
+    final prompt = !ready && !inn.isComplete
+        ? OutlinedButton(
+            onPressed: _ensure,
+            child: Text(inn.needsBatter ? context.tr('select_batter') : context.tr('select_bowler')),
+          )
+        : null;
+
+    /// The space between the score and the keypad: camera, Go live, or
+    /// recent overs when not streaming.
+    Widget gap() {
+      if (streaming) {
+        return Column(mainAxisSize: MainAxisSize.min, children: [
+          const LivePreview(),
+          if (!land) ...[const SizedBox(height: 8), LiveControls(onStop: _endStream)],
+        ]);
+      }
+      if (!_liveHidden && LiveStream.supported) {
+        final card = GoLiveCard(onGoLive: _goLive, onHide: () => _hideLive(true), isPro: app.isPro);
+        return land ? AspectRatio(aspectRatio: 16 / 9, child: card) : SizedBox(height: 230, child: card);
+      }
+      return RecentOversPanel(
+        inn: inn,
+        need: needText,
+        needSub: needText == null ? null : rateText,
+        footer: land
+            ? '${context.tr('pship')} ${p?.runs ?? 0} (${p?.balls ?? 0}) · ${context.tr('extras')} ${inn.extras.total}'
+            : null,
+      );
+    }
+
+    final keypad = _Keypad(
+      enabled: ready,
+      fill: land,
+      onRuns: (r) => _add(Ball(runs: r, boundary: r == 4 || r == 6)),
+      onWicket: _wicketSheet,
+      onMore: _moreSheet,
+      onUndo: _undo,
+      onExtra: _extraSheet,
+    );
+
+    final banners = [
+      if (app.offline) InfoBanner(context.tr('saved_offline')),
+      if (inn.freeHitNext) InfoBanner(context.tr('free_hit_on'), kind: BannerKind.error),
+    ];
+
+    if (land) {
+      // Phone sideways: picture (or recent overs) on the left, keypad on the right.
+      return Scaffold(
+        appBar: appBar,
+        backgroundColor: C.ground,
+        body: SafeArea(
+          top: false,
+          child: Column(children: [
+            ...banners,
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                child: LayoutBuilder(builder: (context, box) {
+                  final leftW = (box.maxWidth * .57).clamp(260.0, 640.0);
+                  return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    SizedBox(
+                      width: leftW,
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Expanded(
+                          child: streaming
+                              ? Center(child: gap())
+                              : (!_liveHidden && LiveStream.supported)
+                                  ? GoLiveCard(onGoLive: _goLive, onHide: () => _hideLive(true), isPro: app.isPro)
+                                  : SingleChildScrollView(child: gap()),
+                        ),
+                        const SizedBox(height: 8),
+                        if (prompt != null) prompt
+                        else AppCard(padding: const EdgeInsets.fromLTRB(12, 8, 12, 8), child: batterBowler),
+                      ]),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        AppCard(
+                          padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+                          child: Row(children: [
+                            Expanded(child: scoreLine),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(needText == null ? rateText : '$needText\n$rateText',
+                                  textAlign: TextAlign.end,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: T.inter(12, 600, C.muted)),
+                            ),
+                          ]),
+                        ),
+                        const SizedBox(height: 6),
+                        thisOverRow,
+                        const SizedBox(height: 6),
+                        Expanded(child: keypad),
+                      ]),
+                    ),
+                  ]);
+                }),
+              ),
+            ),
+          ]),
+        ),
+      );
+    }
+
+    return Scaffold(
+      appBar: appBar,
       body: Column(children: [
-        if (context.watch<AppState>().offline) InfoBanner(context.tr('saved_offline')),
-        if (inn.freeHitNext) InfoBanner(context.tr('free_hit_on'), kind: BannerKind.error),
+        ...banners,
         Expanded(
           child: Container(
             color: Colors.white,
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
             child: SingleChildScrollView(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-                  AppChip(
-                    label: m.team(batSide),
-                    icon: const Icon(Icons.swap_vert, size: 18, color: C.g700),
-                    onTap: m.innings.length > 1 || n > 0
-                        ? () => Navigator.push(context,
-                            MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id)))
-                        : null,
-                  ),
-                  const SizedBox(width: 12),
-                  Text('${inn.score}/${inn.wickets}', style: T.grotesk(40, 700, C.ink)),
-                  const SizedBox(width: 6),
-                  Text('(${inn.oversText}/${m.overs})', style: T.grotesk(16, 500, C.muted)),
-                ])),
+                scoreLine,
                 const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -599,36 +867,9 @@ class _ScoringScreenState extends State<ScoringScreen> {
                   ]),
                 ),
                 const SizedBox(height: 10),
-                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(child: batterCell(striker, true)),
-                  Expanded(child: batterCell(non, false)),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                      InkWell(
-                        onTap: inn.bowler == null ? null : () => _editPlayer(inn.bowler!),
-                        child: Text(name(inn.bowler), style: T.inter(15, 400, C.ink), overflow: TextOverflow.ellipsis),
-                      ),
-                      const SizedBox(height: 4),
-                      Text('${bowler?.wickets ?? 0}-${bowler?.runs ?? 0}', style: T.grotesk(24, 700, C.ink)),
-                      Text('(${bowler?.overs(bpo) ?? '0'} ov)', style: T.sub),
-                    ]),
-                  ),
-                ]),
+                batterBowler,
                 const SizedBox(height: 10),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(children: [
-                    Pill(context.tr('this_over')),
-                    for (final b in inn.thisOver) ...[const SizedBox(width: 6), BallChip(b.label)],
-                    if (inn.thisOver.isEmpty && inn.overs.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      for (final b in inn.overs.last) ...[
-                        Opacity(opacity: .45, child: BallChip(b.label)),
-                        const SizedBox(width: 4),
-                      ]
-                    ],
-                  ]),
-                ),
+                thisOverRow,
                 const SizedBox(height: 10),
                 Row(children: [
                   _info('${context.tr('extras')} ', '${inn.extras.total}'),
@@ -640,33 +881,21 @@ class _ScoringScreenState extends State<ScoringScreen> {
                   const SizedBox(width: 6),
                   _info('${context.tr('pship')} ', '${p?.runs ?? 0} (${p?.balls ?? 0})'),
                 ]),
-                if (inn.runsNeeded != null && inn.ballsLeft != null) ...[
+                if (needText != null && (streaming || !_liveHidden)) ...[
                   const SizedBox(height: 8),
                   Text(
-                    '${m.team(batSide)} ${context.tr('need', {'r': inn.runsNeeded!, 'b': inn.ballsLeft!})} · '
-                    '${context.tr('target')} ${inn.rules.target} · ${context.tr('crr')} ${inn.runRate.toStringAsFixed(2)}',
+                    '$needText · ${context.tr('target')} ${inn.rules.target} · ${context.tr('crr')} ${inn.runRate.toStringAsFixed(2)}',
                     style: T.inter(13, 600, C.g700),
                   ),
                 ],
-                if (!ready && !inn.isComplete) ...[
-                  const SizedBox(height: 12),
-                  OutlinedButton(
-                    onPressed: _ensure,
-                    child: Text(inn.needsBatter ? context.tr('select_batter') : context.tr('select_bowler')),
-                  ),
-                ],
+                if (prompt != null) ...[const SizedBox(height: 12), prompt],
+                const SizedBox(height: 10),
+                SizedBox(width: double.infinity, child: gap()),
               ]),
             ),
           ),
         ),
-        _Keypad(
-          enabled: ready,
-          onRuns: (r) => _add(Ball(runs: r, boundary: r == 4 || r == 6)),
-          onWicket: _wicketSheet,
-          onMore: _moreSheet,
-          onUndo: _undo,
-          onExtra: _extraSheet,
-        ),
+        keypad,
       ]),
     );
   }
@@ -689,11 +918,14 @@ class _ScoringScreenState extends State<ScoringScreen> {
 
 class _Keypad extends StatelessWidget {
   final bool enabled;
+  /// Sideways layout: keys stretch to fill the space given.
+  final bool fill;
   final ValueChanged<int> onRuns;
   final VoidCallback onWicket, onMore, onUndo;
   final ValueChanged<Extra> onExtra;
   const _Keypad({
     required this.enabled,
+    this.fill = false,
     required this.onRuns,
     required this.onWicket,
     required this.onMore,
@@ -705,7 +937,7 @@ class _Keypad extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget key(String label, Color bg, VoidCallback onTap, {double size = 26, bool always = false}) => Expanded(
           child: Padding(
-            padding: const EdgeInsets.all(4),
+            padding: EdgeInsets.all(fill ? 3 : 4),
             child: Material(
               color: (enabled || always) ? bg : bg.withValues(alpha: .45),
               borderRadius: BorderRadius.circular(10),
@@ -713,34 +945,42 @@ class _Keypad extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
                 onTap: (enabled || always) ? onTap : null,
                 child: SizedBox(
-                  height: 68,
+                  height: fill ? double.infinity : 68,
                   child: Center(
-                    child: Text(label, style: T.grotesk(size, 700, Colors.white)),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(label, style: T.grotesk(fill ? size * .85 : size, 700, Colors.white)),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
         );
+    Widget row(List<Widget> keys) => fill
+        ? Expanded(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: keys))
+        : Row(children: keys);
     return Container(
-      color: C.keypadBg,
-      padding: EdgeInsets.fromLTRB(8, 8, 8, 8 + MediaQuery.of(context).padding.bottom),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Row(children: [
+      decoration: BoxDecoration(color: C.keypadBg, borderRadius: fill ? BorderRadius.circular(10) : null),
+      padding: fill
+          ? const EdgeInsets.all(4)
+          : EdgeInsets.fromLTRB(8, 8, 8, 8 + MediaQuery.of(context).padding.bottom),
+      child: Column(mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min, children: [
+        row([
           key('7', C.keyDefault, () => onRuns(7)),
           key('5', C.keyDefault, () => onRuns(5)),
           key('6', C.six, () => onRuns(6)),
           key('4', C.four, () => onRuns(4)),
           key('1', C.keyDefault, () => onRuns(1)),
         ]),
-        Row(children: [
+        row([
           key('W', C.danger, onWicket),
           key('3', C.keyDefault, () => onRuns(3)),
           key('2', C.keyDefault, () => onRuns(2)),
           key('0', C.keyDefault, () => onRuns(0)),
           key('•••', C.g900, onMore, always: true),
         ]),
-        Row(children: [
+        row([
           key('UNDO', C.keyExtra, onUndo, size: 15, always: true),
           key('LB', C.keyExtra, () => onExtra(Extra.legBye), size: 20),
           key('B', C.keyExtra, () => onExtra(Extra.bye), size: 20),
