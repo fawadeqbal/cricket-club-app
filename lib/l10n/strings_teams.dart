@@ -144,6 +144,9 @@ const Map<String, Map<String, String>> teamStrings = {
     'tour_stats_empty': 'Score tournament matches in the app to see stats.',
     // Match setup
     'opponent_team': 'Opponent team',
+    'team_a': 'Team A',
+    'team_b': 'Team B',
+    'recent_teams': 'Recent teams',
     'search_or_create': 'Search or create a team',
     'create_team_named': 'Create "{name}"',
     'recent_opponents': 'Recent opponents',
@@ -402,6 +405,9 @@ const Map<String, Map<String, String>> teamStrings = {
     'tour_stats_empty': 'اعداد و شمار دیکھنے کے لیے ٹورنامنٹ میچ ایپ میں اسکور کریں۔',
     // Match setup
     'opponent_team': 'مخالف ٹیم',
+    'team_a': 'ٹیم A',
+    'team_b': 'ٹیم B',
+    'recent_teams': 'حالیہ ٹیمیں',
     'search_or_create': 'ٹیم تلاش کریں یا بنائیں',
     'create_team_named': '"{name}" بنائیں',
     'recent_opponents': 'حالیہ مخالف',

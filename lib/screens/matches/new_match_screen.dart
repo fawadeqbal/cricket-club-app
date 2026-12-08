@@ -35,7 +35,8 @@ class NewMatchScreen extends StatefulWidget {
 class _NewMatchScreenState extends State<NewMatchScreen> {
   int step = 0;
   Team? teamA, teamB;
-  final oppSearch = TextEditingController();
+  // Step 1: one search box per side, for picking or creating a team.
+  final teamSearch = {'A': TextEditingController(), 'B': TextEditingController()};
   late final ground = TextEditingController(text: widget.existing?.ground ?? '');
   late String format = widget.existing?.format ?? (widget.overs == 10 ? 'T10' : 'T20');
   late final overs = TextEditingController(text: '${widget.existing?.overs ?? widget.overs ?? 20}');
@@ -67,10 +68,16 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
     Team? byName(String? n) => n == null || n.isEmpty
         ? null
         : s.teams.where((t) => t.name.toLowerCase() == n.toLowerCase()).firstOrNull;
-    teamA = s.team(ex?.teamAId) ?? byName(ex?.teamA ?? widget.teamA) ?? s.ownTeam;
+    // No team is picked by default: both sides start empty unless the match
+    // (or tournament fixture) already names them.
+    teamA = s.team(ex?.teamAId) ?? byName(ex?.teamA ?? widget.teamA);
     teamB = s.team(ex?.teamBId) ?? byName(ex?.teamB ?? widget.teamB);
-    if (teamB == null && (ex?.teamB ?? widget.teamB ?? '').isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _createOpponent(ex?.teamB ?? widget.teamB!));
+    final nameA = ex?.teamA ?? widget.teamA ?? '', nameB = ex?.teamB ?? widget.teamB ?? '';
+    if (teamA == null && nameA.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _createTeam('A', nameA));
+    }
+    if (teamB == null && nameB.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _createTeam('B', nameB));
     }
     for (final side in ['A', 'B']) {
       _defaultXI(side);
@@ -124,15 +131,30 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
     return (ms.first.captain(side), ms.first.keeper(side));
   }
 
-  Future<void> _createOpponent(String name) async {
+  Future<void> _createTeam(String side, String name) async {
     final s = context.read<AppState>();
     final t = Team(id: newId(), name: name.trim(), color: teamColors[(s.teams.length) % teamColors.length]);
     await s.saveTeam(t);
-    setState(() {
-      teamB = t;
-      oppSearch.clear();
-      _defaultXI('B');
-    });
+    if (!mounted) return;
+    _setTeam(side, t);
+  }
+
+  void _setTeam(String side, Team? t) => setState(() {
+        if (side == 'A') {
+          teamA = t;
+        } else {
+          teamB = t;
+        }
+        teamSearch[side]!.clear();
+        _defaultXI(side);
+      });
+
+  @override
+  void dispose() {
+    for (final c in teamSearch.values) {
+      c.dispose();
+    }
+    super.dispose();
   }
 
   void _setFormat(String f) => setState(() {
@@ -258,101 +280,75 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
           ]),
         ),
         TextButton(
-          onPressed: () => side == 'A' ? _chooseOwn() : setState(() => teamB = null),
+          onPressed: () => _setTeam(side, null),
           child: Text(context.tr('change')),
         ),
       ]),
     );
   }
 
-  Future<void> _chooseOwn() async {
-    final s = context.read<AppState>();
-    final t = await showAppSheet<Team>(
-      context,
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(context.tr('your_team'), style: T.h2),
-          const SizedBox(height: 12),
-          ListGroup(children: [
-            for (final t in s.teams.where((t) => t.id != teamB?.id))
-              ListRow(leading: TeamBadge(t, size: 32), title: t.name, onTap: () => Navigator.pop(context, t)),
-          ]),
-        ]),
+  /// Search, pick or create a team for one side. Any saved team can go on
+  /// either side, except the one already picked for the other side.
+  List<Widget> _teamPicker(String side) {
+    final s = context.watch<AppState>();
+    final search = teamSearch[side]!;
+    final other = _team(side == 'A' ? 'B' : 'A');
+    final q = search.text.trim();
+    final choices = s.teams.where((t) => t.id != other?.id).toList();
+    final matches = q.isEmpty
+        ? <Team>[]
+        : choices.where((t) => t.name.toLowerCase().contains(q.toLowerCase())).toList();
+    final exact = s.teams.any((t) => t.name.toLowerCase() == q.toLowerCase());
+    final recent = List.of(choices)
+      ..sort((a, b) => (s.lastPlayed(b.id) ?? DateTime(2000)).compareTo(s.lastPlayed(a.id) ?? DateTime(2000)));
+    return [
+      TextField(
+        controller: search,
+        textCapitalization: TextCapitalization.words,
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(hintText: context.tr('search_or_create'), prefixIcon: const Icon(Icons.search)),
       ),
-    );
-    if (t != null) {
-      setState(() {
-        teamA = t;
-        _defaultXI('A');
-      });
-    }
+      const SizedBox(height: 8),
+      if (matches.isNotEmpty || (q.isNotEmpty && !exact))
+        ListGroup(children: [
+          for (final t in matches)
+            ListRow(
+              leading: TeamBadge(t, size: 36),
+              title: t.name,
+              subtitle: [
+                context.tr('n_players', {'n': s.squadOf(t.id).length}),
+                if (s.lastPlayed(t.id) != null)
+                  context.tr('last_played', {'d': DateFormat('d MMM').format(s.lastPlayed(t.id)!)}),
+              ].join(' · '),
+              onTap: () => _setTeam(side, t),
+            ),
+          if (q.isNotEmpty && !exact)
+            ListRow(
+              leading: const IconCircle(Icons.add),
+              title: context.tr('create_team_named', {'name': q}),
+              subtitle: context.tr('add_players_now_or_later'),
+              onTap: () => _createTeam(side, q),
+            ),
+        ]),
+      if (q.isEmpty && recent.isNotEmpty) ...[
+        const SizedBox(height: 4),
+        Text(context.tr('recent_teams'), style: T.sub),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final t in recent.take(8)) AppChip(label: t.name, onTap: () => _setTeam(side, t)),
+        ]),
+      ],
+    ];
   }
 
   Widget _teams(BuildContext context) {
-    final s = context.watch<AppState>();
-    final q = oppSearch.text.trim();
-    final others = s.teams.where((t) => t.id != teamA?.id).toList();
-    final matches = q.isEmpty
-        ? <Team>[]
-        : others.where((t) => t.name.toLowerCase().contains(q.toLowerCase())).toList();
-    final exact = others.any((t) => t.name.toLowerCase() == q.toLowerCase());
-    final recent = List.of(others)
-      ..sort((a, b) => (s.lastPlayed(b.id) ?? DateTime(2000)).compareTo(s.lastPlayed(a.id) ?? DateTime(2000)));
     return ListView(padding: const EdgeInsets.all(16), children: [
-      SectionLabel(context.tr('your_team')),
-      if (teamA != null) _teamCard('A') else const SizedBox(),
+      SectionLabel(context.tr('team_a')),
+      if (teamA != null) _teamCard('A') else ..._teamPicker('A'),
       const SizedBox(height: 16),
-      SectionLabel(context.tr('opponent_team')),
-      if (teamB != null)
-        _teamCard('B')
-      else ...[
-        TextField(
-          controller: oppSearch,
-          textCapitalization: TextCapitalization.words,
-          onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(hintText: context.tr('search_or_create'), prefixIcon: const Icon(Icons.search)),
-        ),
-        const SizedBox(height: 8),
-        if (matches.isNotEmpty || (q.isNotEmpty && !exact))
-          ListGroup(children: [
-            for (final t in matches)
-              ListRow(
-                leading: TeamBadge(t, size: 36),
-                title: t.name,
-                subtitle: [
-                  context.tr('n_players', {'n': s.squadOf(t.id).length}),
-                  if (s.lastPlayed(t.id) != null)
-                    context.tr('last_played', {'d': DateFormat('d MMM').format(s.lastPlayed(t.id)!)}),
-                ].join(' · '),
-                onTap: () => setState(() {
-                  teamB = t;
-                  _defaultXI('B');
-                }),
-              ),
-            if (q.isNotEmpty && !exact)
-              ListRow(
-                leading: const IconCircle(Icons.add),
-                title: context.tr('create_team_named', {'name': q}),
-                subtitle: context.tr('add_players_now_or_later'),
-                onTap: () => _createOpponent(q),
-              ),
-          ]),
-        if (q.isEmpty && recent.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Text(context.tr('recent_opponents'), style: T.sub),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final t in recent.take(6))
-              AppChip(
-                label: t.name,
-                onTap: () => setState(() {
-                  teamB = t;
-                  _defaultXI('B');
-                }),
-              ),
-          ]),
-        ],
+      SectionLabel(context.tr('team_b')),
+      if (teamB != null) _teamCard('B') else ..._teamPicker('B'),
+      if (teamA == null || teamB == null) ...[
         const SizedBox(height: 8),
         Text(context.tr('teams_saved_note'), style: T.help),
       ],
