@@ -1,7 +1,9 @@
-name: Website (admin panel and public match pages)
+name: Website (marketing site, admin panel and public match pages)
 
 # Builds the GitHub Pages site:
-#   /                 platform admin panel (Flutter web)
+#   /                 marketing site (web_site/), /ur/ in Urdu
+#   /download/        redirects to the APK link set in the admin panel
+#   /admin/           platform admin panel (Flutter web)
 #   /m/<code>         public live scorecard for a match
 #   /t/<code>         public tournament page
 # Every 10 minutes it also writes a page with a WhatsApp link preview (title,
@@ -44,7 +46,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/admin-web
-          key: admin-web-${{ hashFiles('lib/**', 'web/**', 'pubspec.yaml', 'pubspec.lock') }}
+          key: admin-web-at-admin-${{ hashFiles('lib/**', 'web/**', 'pubspec.yaml', 'pubspec.lock') }}
 
       - if: steps.admin.outputs.cache-hit != 'true'
         uses: subosito/flutter-action@v2
@@ -60,7 +62,7 @@ jobs:
         run: |
           flutter pub get
           flutter build web --release -t lib/admin/admin_main.dart \
-            --base-href /${{ github.event.repository.name }}/ \
+            --base-href /${{ github.event.repository.name }}/admin/ \
             --dart-define=SUPABASE_URL=$SUPABASE_URL \
             --dart-define=SUPABASE_ANON_KEY=$SUPABASE_KEY
           rm -rf build/admin-web && cp -r build/web build/admin-web
@@ -71,7 +73,7 @@ jobs:
           cache: npm
           cache-dependency-path: tool/public_site/package-lock.json
 
-      - name: Build public pages and link previews
+      - name: Build marketing site, public pages and link previews
         env:
           BASE: /${{ github.event.repository.name }}/
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
@@ -79,7 +81,7 @@ jobs:
           OG_TZ: Asia/Karachi
         run: |
           npm ci --prefix tool/public_site --no-audit --no-fund
-          rm -rf site && cp -r build/admin-web site
+          rm -rf site && mkdir site && cp -r build/admin-web site/admin
           node tool/public_site/build.mjs site
 
       # Scheduled runs deploy only when a public page changed.

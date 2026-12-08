@@ -813,6 +813,10 @@ class SettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.watch<AdminState>();
     return ListView(padding: const EdgeInsets.all(24), children: [
+      if (s.site != null) ...[
+        _SiteSettingsCard(key: ValueKey(s.site!.updatedAt), site: s.site!),
+        const SizedBox(height: 16),
+      ],
       PanelCard(
         title: 'Backend',
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -845,5 +849,123 @@ class SettingsPage extends StatelessWidget {
         ),
       ],
     ]);
+  }
+}
+
+class _SiteSettingsCard extends StatefulWidget {
+  final SiteSettings site;
+  const _SiteSettingsCard({super.key, required this.site});
+  @override
+  State<_SiteSettingsCard> createState() => _SiteSettingsCardState();
+}
+
+class _SiteSettingsCardState extends State<_SiteSettingsCard> {
+  final _form = GlobalKey<FormState>();
+  late final apk = TextEditingController(text: widget.site.apkUrl);
+  late final version = TextEditingController(text: widget.site.version);
+  late final size = TextEditingController(text: widget.site.apkSize);
+  late final play = TextEditingController(text: widget.site.playUrl);
+  bool saving = false;
+
+  @override
+  void dispose() {
+    for (final c in [apk, version, size, play]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_form.currentState!.validate()) return;
+    setState(() => saving = true);
+    final s = context.read<AdminState>();
+    try {
+      await s.run((r) => r.saveSiteSettings(SiteSettings(
+            apkUrl: apk.text.trim(),
+            playUrl: play.text.trim(),
+            version: version.text.trim(),
+            apkSize: size.text.trim(),
+          )));
+      if (mounted) toast(context, 'Download link saved. The website uses it right away.');
+    } catch (e) {
+      if (mounted) toast(context, '$e'.replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final site = widget.site;
+    final at = site.updatedAt;
+    return PanelCard(
+      title: 'Website and app download',
+      child: Form(
+        key: _form,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(
+              'Used by every Download button on the website, the /download short link, and the '
+              '"Get the app" buttons on public match and tournament pages.',
+              style: T.sub),
+          if (!site.available) ...[
+            const SizedBox(height: 12),
+            const InfoBanner(
+              'The app_settings table is not in Supabase yet. Run supabase/migrations/'
+                  '20261208050000_app_settings.sql, then reload. Until then the website uses the GitHub release link.',
+              kind: BannerKind.warn,
+            ),
+          ],
+          const SizedBox(height: 16),
+          TextFormField(
+            controller: apk,
+            enabled: site.available,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(
+                labelText: 'Android download link', helperText: 'A direct link to the .apk file, starting with https://'),
+            validator: (v) => SiteSettings.checkUrl(v ?? ''),
+          ),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+              child: TextFormField(
+                controller: version,
+                enabled: site.available,
+                decoration: const InputDecoration(
+                    labelText: 'Version shown on the site', helperText: 'Blank: latest GitHub release'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextFormField(
+                controller: size,
+                enabled: site.available,
+                decoration: const InputDecoration(labelText: 'File size shown', helperText: 'Blank: size of that release'),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: play,
+            enabled: site.available,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(
+                labelText: 'Google Play link (optional)',
+                helperText: 'When set, the website also shows a Google Play button.'),
+            validator: (v) => SiteSettings.checkUrl(v ?? '', optional: true),
+          ),
+          const SizedBox(height: 16),
+          Row(children: [
+            Expanded(
+              child: Text(at == null ? '' : 'Last changed ${DateFormat('d MMM yyyy, h:mm a').format(at.toLocal())}',
+                  style: T.sub),
+            ),
+            FilledButton(
+              onPressed: site.available && !saving ? _save : null,
+              child: Text(saving ? 'Saving…' : 'Save'),
+            ),
+          ]),
+        ]),
+      ),
+    );
   }
 }

@@ -19,6 +19,8 @@ abstract class AdminRepository {
   Future<List<Announcement>> announcements();
   Future<void> saveAnnouncement(Announcement a);
   Future<List<AuditRow>> audit();
+  Future<SiteSettings> siteSettings();
+  Future<void> saveSiteSettings(SiteSettings s);
 }
 
 /// Generated tenants so the panel can be explored without a backend.
@@ -43,6 +45,12 @@ class DemoAdminRepository extends AdminRepository {
 
   @override
   bool get isDemo => true;
+
+  SiteSettings _site = SiteSettings(apkUrl: SiteSettings.defaultApk);
+  @override
+  Future<SiteSettings> siteSettings() async => _site;
+  @override
+  Future<void> saveSiteSettings(SiteSettings s) async => _site = s;
 
   List<AdminClub> _makeClubs() {
     const names = [
@@ -179,6 +187,23 @@ class SupabaseAdminRepository extends AdminRepository {
 
   @override
   bool get isDemo => false;
+
+  @override
+  Future<SiteSettings> siteSettings() async {
+    try {
+      final row = await db.from('app_settings').select().eq('id', 1).maybeSingle();
+      return row == null ? SiteSettings.missing() : SiteSettings.fromJson(row);
+    } on PostgrestException {
+      // Table not created yet (migration 20261208050000_app_settings.sql).
+      return SiteSettings.missing();
+    }
+  }
+
+  @override
+  Future<void> saveSiteSettings(SiteSettings s) async {
+    final rows = await db.from('app_settings').update(s.toJson()).eq('id', 1).select();
+    if (rows.isEmpty) throw Exception('Only an admin with the owner role can change the download link.');
+  }
 
   static Future<bool> isAdmin() async {
     final r = await Supabase.instance.client.rpc('is_platform_admin');

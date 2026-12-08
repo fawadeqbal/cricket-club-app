@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="__BASE__">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0B3D2E">
+<meta name="robots" content="noindex">
+<title>Download Club Manager for Android</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="site.css?v=__VER__">
+</head>
+<body style="min-height:100vh;display:grid;place-items:center;padding:24px">
+<main class="card" style="max-width:420px;padding:28px;display:flex;flex-direction:column;gap:14px;text-align:center">
+<h1 style="margin:0;font:700 24px 'Space Grotesk',Inter,sans-serif">Your download is starting</h1>
+<p class="sub" style="font-size:15px;line-height:22px;margin:0">If nothing happens, tap the button. When the file finishes, open it to install.</p>
+<a class="btn primary block" id="go" href="__APK__">Download for Android</a>
+<a href="./" style="font-size:14px">Back to Club Manager</a>
+</main>
+<script>
+(function () {
+  // Read the link the admin panel controls; fall back to the one baked in at build.
+  var CFG = __CFG__, done = false, fallback = document.getElementById('go').href;
+  function go(url) { if (done) return; done = true; document.getElementById('go').href = url; location.replace(url); }
+  setTimeout(function () { go(fallback); }, 2500);
+  if (!CFG.url || !CFG.key) return go(fallback);
+  fetch(CFG.url + '/rest/v1/rpc/public_site_config', {
+    method: 'POST', headers: { apikey: CFG.key, 'Content-Type': 'application/json' }, body: '{}', cache: 'no-store'
+  }).then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (c) { go(c && /^https:\/\//.test(c.apk_url || '') ? c.apk_url : fallback); })
+    .catch(function () { go(fallback); });
+})();
+</script>
+</body>
+</html>

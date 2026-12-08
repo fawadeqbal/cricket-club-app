@@ -79,7 +79,7 @@ Either:
 
 ## 6. Admin panel (SaaS owner)
 
-The admin panel is a web app in the same repo (`lib/admin/`). It is deployed to GitHub Pages on every push to `main` by the *Admin panel (web)* workflow, at `https://<user>.github.io/cricket-club-app/`. Without Supabase it shows demo data.
+The admin panel is a web app in the same repo (`lib/admin/`). It is deployed to GitHub Pages on every push to `main` by the *Admin panel (web)* workflow, at `https://<user>.github.io/cricket-club-app/admin/`. Without Supabase it shows demo data.
 
 1. Sign in once (in the app or the admin) with your email so your user exists.
 2. Make yourself a platform admin in the SQL editor:

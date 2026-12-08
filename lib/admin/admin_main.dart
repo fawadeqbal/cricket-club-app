@@ -34,6 +34,7 @@ class AdminState extends ChangeNotifier {
   List<BillingEvent> billing = [];
   List<Announcement> announcements = [];
   List<AuditRow> audit = [];
+  SiteSettings? site;
 
   Future<void> init() async {
     try {
@@ -78,6 +79,11 @@ class AdminState extends ChangeNotifier {
     billing = r[2] as List<BillingEvent>;
     announcements = r[3] as List<Announcement>;
     audit = r[4] as List<AuditRow>;
+    try {
+      site = await repo.siteSettings();
+    } catch (_) {
+      site = SiteSettings.missing();
+    }
     stage = AdminStage.ready;
     notifyListeners();
   }
