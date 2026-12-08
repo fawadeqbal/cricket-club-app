@@ -132,3 +132,51 @@ class AuditRow {
   final DateTime at;
   AuditRow(this.table, this.action, this.actor, this.club, this.summary, this.at);
 }
+
+/// Website settings (Supabase `app_settings`, one row): the APK link and the
+/// labels the marketing site and the public pages show next to it.
+class SiteSettings {
+  String apkUrl, playUrl, version, apkSize;
+  final DateTime? updatedAt;
+
+  /// False when the backend has no app_settings table yet.
+  final bool available;
+
+  SiteSettings({
+    required this.apkUrl,
+    this.playUrl = '',
+    this.version = '',
+    this.apkSize = '',
+    this.updatedAt,
+    this.available = true,
+  });
+
+  static const defaultApk =
+      'https://github.com/fawadeqbal/cricket-club-app/releases/latest/download/cricket-club-manager.apk';
+
+  factory SiteSettings.missing() => SiteSettings(apkUrl: defaultApk, available: false);
+
+  factory SiteSettings.fromJson(Map<String, dynamic> j) => SiteSettings(
+        apkUrl: '${j['apk_url'] ?? defaultApk}',
+        playUrl: '${j['play_url'] ?? ''}',
+        version: '${j['app_version'] ?? ''}',
+        apkSize: '${j['apk_size'] ?? ''}',
+        updatedAt: j['updated_at'] == null ? null : DateTime.tryParse('${j['updated_at']}'),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'apk_url': apkUrl,
+        'play_url': playUrl,
+        'app_version': version,
+        'apk_size': apkSize,
+      };
+
+  /// Null when valid, else the reason.
+  static String? checkUrl(String v, {bool optional = false}) {
+    final s = v.trim();
+    if (s.isEmpty) return optional ? null : 'Enter the download link';
+    final u = Uri.tryParse(s);
+    if (u == null || u.scheme != 'https' || u.host.isEmpty) return 'Must be a full link starting with https://';
+    return null;
+  }
+}
