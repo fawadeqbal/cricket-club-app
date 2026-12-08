@@ -40,6 +40,10 @@ class AdminState extends ChangeNotifier {
       await Env.load();
       if (Env.hasSupabase) {
         await Supabase.initialize(url: Env.supabaseUrl, publishableKey: Env.supabaseAnonKey);
+        // A sign-in link from the email lands back here and signs in on its own.
+        Supabase.instance.client.auth.onAuthStateChange.listen((e) {
+          if (e.event == AuthChangeEvent.signedIn && stage == AdminStage.signIn) afterSignIn();
+        });
         if (SupabaseAuth.user == null) {
           stage = AdminStage.signIn;
           notifyListeners();

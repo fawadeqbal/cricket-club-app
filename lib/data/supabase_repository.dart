@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -297,8 +298,13 @@ class SupabaseAuth {
 
   static User? get user => _db.auth.currentUser;
 
-  static Future<void> sendCode(String email) =>
-      _db.auth.signInWithOtp(email: email.trim(), shouldCreateUser: true);
+  /// Emails a sign-in code. On the web the email's link (if the template
+  /// still has one) returns to this page, which then signs in by itself.
+  static Future<void> sendCode(String email) => _db.auth.signInWithOtp(
+        email: email.trim(),
+        shouldCreateUser: true,
+        emailRedirectTo: kIsWeb ? '${Uri.base.origin}${Uri.base.path}' : null,
+      );
 
   static Future<void> verify(String email, String code) =>
       _db.auth.verifyOTP(email: email.trim(), token: code.trim(), type: OtpType.email);
