@@ -42,14 +42,14 @@ class LiveDestination {
 class LiveSettings {
   List<LiveDestination> destinations;
   String? currentId; // the destination used last / picked now
-  bool hd; // 1080p instead of 720p
+  int res; // picture height to start at: 480, 720 or 1080 (auto quality may go lower)
   bool upright; // phone stands upright on the tripod
   bool strip, popups;
 
   LiveSettings({
     List<LiveDestination>? destinations,
     this.currentId,
-    this.hd = false,
+    this.res = 720,
     this.upright = false,
     this.strip = true,
     this.popups = true,
@@ -76,9 +76,9 @@ class LiveSettings {
     if (currentId == id) currentId = destinations.isEmpty ? null : destinations.first.id;
   }
 
-  int get width => hd ? 1920 : 1280;
-  int get height => hd ? 1080 : 720;
-  int get bitrate => hd ? 4500000 : 3000000;
+  int get height => res;
+  int get width => switch (res) { 1080 => 1920, 480 => 848, _ => 1280 };
+  int get bitrate => switch (res) { 1080 => 4500000, 480 => 1200000, _ => 2500000 };
 
   /// Full ingest URL. A pasted full URL is used as it is.
   String get url {
@@ -103,7 +103,7 @@ class LiveSettings {
     return LiveSettings(
       destinations: dests,
       currentId: p.getString('live.destId'),
-      hd: p.getBool('live.hd') ?? false,
+      res: p.getInt('live.res') ?? ((p.getBool('live.hd') ?? false) ? 1080 : 720),
       upright: p.getBool('live.upright') ?? false,
       strip: p.getBool('live.strip') ?? true,
       popups: p.getBool('live.popups') ?? true,
@@ -120,7 +120,7 @@ class LiveSettings {
     c == null ? await p.remove('live.destId') : await p.setString('live.destId', c.id);
     await p.remove('live.key');
     await p.remove('live.dest');
-    await p.setBool('live.hd', hd);
+    await p.setInt('live.res', res);
     await p.setBool('live.upright', upright);
     await p.setBool('live.strip', strip);
     await p.setBool('live.popups', popups);
@@ -157,7 +157,13 @@ class LiveStream extends ChangeNotifier {
   int? textureId;
   String? matchId;
   String? error;
-  int bitrate = 0; // bits per second, while live
+  int bitrate = 0; // bits per second reaching Facebook, while live
+  /// Auto quality: picture height now and the one picked, the video bitrate
+  /// the phone aims for now and the most it would use at this size.
+  int qHeight = 0, qTopHeight = 0, qTarget = 0, qMax = 0, fps = 0;
+  bool get qualityLowered => qHeight > 0 && qHeight < qTopHeight;
+  /// 0..1: how much of the best quality the network allows right now.
+  double get qualityShare => qMax == 0 ? 1 : qTarget / qMax;
   /// While reconnecting: why the last try failed, and which try this is.
   String? retryReason;
   int retryAttempt = 0, retryMax = 10;
@@ -188,6 +194,12 @@ class LiveStream extends ChangeNotifier {
           retryMax = (m['max'] as num?)?.toInt() ?? retryMax;
         case 'bitrate':
           bitrate = (m['bps'] as num).toInt();
+        case 'quality':
+          qHeight = (m['height'] as num).toInt();
+          qTopHeight = (m['topHeight'] as num).toInt();
+          qTarget = (m['target'] as num).toInt();
+          qMax = (m['max'] as num).toInt();
+          fps = (m['fps'] as num).toInt();
         case 'failed':
           state = LiveState.failed;
           error = m['reason'] as String?;

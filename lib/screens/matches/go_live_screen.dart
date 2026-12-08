@@ -106,11 +106,13 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
               const SizedBox(height: 16),
               Text(context.tr('picture').toUpperCase(), style: T.label),
               const SizedBox(height: 6),
-              ChoiceChips<bool>(
-                options: const [(false, '720p'), (true, '1080p')],
-                value: st.hd,
-                onChanged: (v) => setState(() => st.hd = v),
+              ChoiceChips<int>(
+                options: [(480, context.tr('res_480')), (720, '720p'), (1080, '1080p')],
+                value: st.res,
+                onChanged: (v) => setState(() => st.res = v),
               ),
+              const SizedBox(height: 6),
+              Text(context.tr('auto_quality_help'), style: T.help),
               const SizedBox(height: 16),
               ListGroup(children: [
                 SwitchListTile(
