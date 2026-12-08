@@ -61,7 +61,7 @@ flutter test test/screenshot_test.dart --update-goldens
 
 ## Release signing
 
-Without `android/key.properties` the release APK is signed with the debug key, which is fine for sideloading. For the Play Store create a keystore and add these GitHub secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+Published APKs are signed with the club's release key, so a new version installs over the old one. The key comes from four GitHub secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. A push to `main` fails without them, rather than publishing an APK signed with a throwaway debug key that phones refuse to update ("package conflicts with an existing package"). Keep a backup of the keystore file: if it is lost, every phone has to uninstall once to move to a new key. Local builds without `android/key.properties` still use the debug key.
 
 ## Supabase
 
