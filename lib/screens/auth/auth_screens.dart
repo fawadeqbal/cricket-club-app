@@ -127,9 +127,9 @@ class _SignInScreenState extends State<SignInScreen> {
           TextField(
             controller: code,
             keyboardType: TextInputType.number,
-            maxLength: 6,
+            maxLength: 10,
             textAlign: TextAlign.center,
-            style: T.grotesk(28, 700, C.ink).copyWith(letterSpacing: 12),
+            style: T.grotesk(28, 700, C.ink).copyWith(letterSpacing: 6),
           ),
           const SizedBox(height: 8),
           FilledButton(

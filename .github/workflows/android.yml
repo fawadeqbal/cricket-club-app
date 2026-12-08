@@ -46,13 +46,14 @@ jobs:
           keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
           PROPS
 
-      # SUPABASE_URL and SUPABASE_ANON_KEY secrets are optional. Without them the
-      # APK starts in demo mode and can be connected from More > Backend.
+      # Builds point at the project's Supabase. The publishable key is meant to ship
+      # in clients (row-level security protects the data). Override with
+      # SUPABASE_URL / SUPABASE_ANON_KEY secrets or variables.
       - name: Build release APK
         run: |
           flutter build apk --release \
-            --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
-            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
+            --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL || vars.SUPABASE_URL || 'https://anyrtgkbfhvmkgavyamw.supabase.co' }} \
+            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || 'sb_publishable_3KkDPIyl2xNjgRjXmziLzg_2jvMMtvT' }}
           cp build/app/outputs/flutter-apk/app-release.apk cricket-club-manager.apk
 
       - uses: actions/upload-artifact@v4

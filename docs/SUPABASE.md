@@ -1,5 +1,7 @@
 # Connecting Supabase
 
+> **Status:** the project `anyrtgkbfhvmkgavyamw` (https://anyrtgkbfhvmkgavyamw.supabase.co) has all three migrations applied, and the CI builds of the APK and the admin point at it. Steps 3 and 6.2 below (email code template, first platform admin) are still done by hand.
+
 The app runs without a backend: on first launch, **Try with demo data** opens a sample club stored on the phone. To use real, shared data, connect a Supabase project.
 
 ## 1. Create the project
@@ -9,12 +11,13 @@ The app runs without a backend: on first launch, **Try with demo data** opens a 
 
 ## 2. Apply the schema
 
-Two migration files, applied in order:
+Three migration files, applied in order:
 
 1. [`20261208000000_init.sql`](../supabase/migrations/20261208000000_init.sql): the app schema, row-level security and helper functions.
 2. [`20261208010000_platform_admin.sql`](../supabase/migrations/20261208010000_platform_admin.sql): the SaaS layer for the admin panel (platform admins, plans, billing events, announcements, club suspension).
+3. [`20261208020000_function_grants.sql`](../supabase/migrations/20261208020000_function_grants.sql): limits which functions anon and signed-in users can call.
 
-**Option A, SQL editor (easiest):** open *SQL Editor > New query*, paste the first file, press *Run*, then do the same with the second.
+**Option A, SQL editor (easiest):** open *SQL Editor > New query*, paste each file in order and press *Run*.
 
 **Option B, Supabase CLI:**
 
