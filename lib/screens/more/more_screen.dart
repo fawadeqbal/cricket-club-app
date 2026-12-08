@@ -1,3 +1,4 @@
+import '../matches/live_destinations.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -112,6 +113,8 @@ class MoreScreen extends StatelessWidget {
               onTap: () => open(const ExportsScreen())),
           ListRow(leading: const IconCircle(Icons.notifications_outlined), title: context.tr('notifications'),
               onTap: () => open(const NotificationsScreen())),
+          ListRow(leading: const IconCircle(Icons.videocam_outlined), title: context.tr('fb_destinations'),
+              onTap: () => open(const LiveDestinationsScreen())),
           if (!Env.fromBuild)
           ListRow(
             leading: const IconCircle(Icons.cloud_outlined),

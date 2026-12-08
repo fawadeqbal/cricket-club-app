@@ -10,6 +10,7 @@ import '../../live/overlay.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import 'live_destinations.dart';
 
 /// Setup before going live: where to post, stream key, phone position and
 /// what the strip shows. Pops `true` once the camera is on and connecting.
@@ -23,7 +24,6 @@ class GoLiveScreen extends StatefulWidget {
 
 class _GoLiveScreenState extends State<GoLiveScreen> {
   LiveSettings? s;
-  final key = TextEditingController();
   bool busy = false;
   String? err;
 
@@ -34,16 +34,14 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
       if (!mounted) return;
       setState(() {
         s = v;
-        key.text = v.streamKey;
       });
     });
   }
 
   Future<void> _go() async {
     final st = s!;
-    st.streamKey = key.text.trim();
-    if (st.streamKey.isEmpty) {
-      setState(() => err = context.trr('stream_key_needed'));
+    if (st.streamKey.trim().isEmpty) {
+      setState(() => err = context.trr('pick_destination'));
       return;
     }
     if (!LiveStream.supported) {
@@ -94,43 +92,7 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
               const SizedBox(height: 16),
               Text(context.tr('post_on').toUpperCase(), style: T.label),
               const SizedBox(height: 6),
-              Segmented(
-                options: [context.tr('dest_page'), context.tr('dest_profile'), context.tr('dest_group')],
-                index: const ['page', 'profile', 'group'].indexOf(st.destination).clamp(0, 2),
-                onChanged: (i) => setState(() => st.destination = const ['page', 'profile', 'group'][i]),
-              ),
-              const SizedBox(height: 16),
-              FieldBlock(
-                label: context.tr('stream_key'),
-                child: TextField(
-                  controller: key,
-                  obscureText: true,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: InputDecoration(
-                    hintText: context.tr('stream_key_hint'),
-                    suffixIcon: IconButton(
-                      tooltip: context.tr('paste_key'),
-                      icon: const Icon(Icons.content_paste),
-                      onPressed: () async {
-                        final c = await Clipboard.getData('text/plain');
-                        if (c?.text != null) setState(() => key.text = c!.text!.trim());
-                      },
-                    ),
-                  ),
-                ),
-              ),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton(
-                  onPressed: () async {
-                    final pasted = await Navigator.push<String>(
-                        context, MaterialPageRoute(builder: (_) => const StreamKeyHelpScreen()));
-                    if (pasted != null && pasted.isNotEmpty) setState(() => key.text = pasted);
-                  },
-                  child: Text(context.tr('stream_key_how')),
-                ),
-              ),
+              DestinationList(settings: st, onChanged: () => setState(() => err = null)),
               const SizedBox(height: 4),
               Text(context.tr('phone_on_tripod').toUpperCase(), style: T.label),
               const SizedBox(height: 6),
