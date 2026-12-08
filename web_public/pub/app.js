@@ -125,6 +125,8 @@
     wide: mq.matches
   };
 
+  window.__public = S; // read by the smoke test
+
   function card() { return S.data && S.data.card; }
   function legalBalls(c) {
     return (c && c.innings || []).reduce(function (a, i) { return a + (i.balls || 0); }, 0);
@@ -165,6 +167,7 @@
 
   var debounce = null;
   function changed() {
+    S.events = (S.events || 0) + 1;
     clearTimeout(debounce);
     debounce = setTimeout(load, S.r.kind === 't' ? 1200 : 250);
   }

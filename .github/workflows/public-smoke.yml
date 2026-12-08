@@ -1,0 +1,45 @@
+name: Public page check
+
+# Run by hand: opens a public match page in Chromium, checks that it joins
+# Supabase Realtime and picks up the next change, and saves screenshots.
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: Match code (the part after /m/)
+        required: true
+      kind:
+        description: m for a match, t for a tournament
+        default: m
+      wait:
+        description: Seconds to wait for a change
+        default: '240'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          cd tool/public_site
+          npm i --no-save --no-audit --no-fund playwright@1
+          npx playwright install --with-deps chromium
+      - name: Check the page
+        env:
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          CODE: ${{ inputs.code }}
+          KIND: ${{ inputs.kind }}
+          WAIT: ${{ inputs.wait }}
+          OUT: smoke
+        run: node tool/public_site/smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-page-check
+          path: smoke-*.png
