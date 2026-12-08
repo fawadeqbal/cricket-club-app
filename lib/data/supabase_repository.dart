@@ -143,6 +143,27 @@ class SupabaseRepository extends Repository {
     }
   }
 
+  // ------------------------------------------------- live stream destinations
+  // Stream keys: readable only by the club's owner, admins and scorers (RLS).
+  // Not part of the outbox: LiveSettings keeps its own pending flags.
+
+  @override
+  Future<List<Map<String, dynamic>>?> loadLiveDestinations() async {
+    final rows = await db
+        .from('live_destinations')
+        .select('id, name, kind, stream_key')
+        .eq('club_id', clubId)
+        .order('created_at');
+    return [for (final r in rows) Map<String, dynamic>.from(r)];
+  }
+
+  @override
+  Future<void> saveLiveDestination(Map<String, dynamic> row) =>
+      db.from('live_destinations').upsert({...row, 'club_id': clubId});
+
+  @override
+  Future<void> deleteLiveDestination(String id) => db.from('live_destinations').delete().eq('id', id);
+
   @override
   Future<void> saveClub(Club c) async {
     await cache.saveClub(c);

@@ -74,6 +74,13 @@ abstract class Repository {
   Future<void> saveTeam(Team t);
   Future<void> savePlayers(List<ClubPlayer> players);
 
+  /// The club's saved Facebook live destinations (rows with id, name, kind,
+  /// stream_key). Null when this storage keeps them only on the phone.
+  /// Throws when the server can't be reached.
+  Future<List<Map<String, dynamic>>?> loadLiveDestinations() async => null;
+  Future<void> saveLiveDestination(Map<String, dynamic> row) async {}
+  Future<void> deleteLiveDestination(String id) async {}
+
   /// Retry queued writes. Returns true when everything is synced.
   Future<bool> sync() async => true;
 }

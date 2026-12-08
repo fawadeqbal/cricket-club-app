@@ -73,9 +73,12 @@ class _LiveControlsState extends State<LiveControls> {
       case LiveState.connecting:
         badge = context.tr('connecting');
       case LiveState.reconnecting:
-        badge = live.retryAttempt > 0
-            ? context.tr('retry_n', {'n': live.retryAttempt, 'max': live.retryMax})
-            : context.tr('reconnecting');
+        badge = live.retryAttempt <= 0
+            ? context.tr('reconnecting')
+            : live.retryMax > 0
+                ? context.tr('retry_n', {'n': live.retryAttempt, 'max': live.retryMax})
+                // Was on air: it keeps trying until the scorer stops.
+                : context.tr('retry_open', {'n': live.retryAttempt});
       default:
         badge = '● ${context.tr('on_air')}';
     }
@@ -105,10 +108,13 @@ class _LiveControlsState extends State<LiveControls> {
       ),
     );
     final reason = live.state == LiveState.reconnecting ? live.retryReason : null;
+    var hint = LiveStream.reasonHint(reason);
+    // Already on air before the drop: the key worked, so don't blame it.
+    if (reason != null && live.retryMax == 0 && hint != 'no_internet') hint = 'conn_lost';
     Widget reasonText(int lines) => Tooltip(
       message: reason!,
       child: Text(
-        LiveStream.reasonHint(reason) != null ? context.tr(LiveStream.reasonHint(reason)!) : reason,
+        hint != null ? context.tr(hint) : reason,
         style: T.inter(12, 500, widget.dark ? sub : C.warn),
         maxLines: lines,
         overflow: TextOverflow.ellipsis,
