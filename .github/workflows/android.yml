@@ -17,6 +17,13 @@ on:
 permissions:
   contents: write
 
+# Only the newest commit on main is built and released. GitHub refuses to tag
+# an older commit when a later push changed a workflow file, so a release
+# always comes from the tip of main.
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -71,7 +78,7 @@ jobs:
       # Every push to main publishes a release with the APK attached, so the
       # latest build always has a direct download link.
       - name: Publish GitHub release
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
