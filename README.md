@@ -6,9 +6,13 @@ A Flutter Android app for local cricket clubs: team money, a ball-by-ball live s
 
 Every push to `main` builds the APK and publishes it under **Releases** (latest: https://github.com/fawadeqbal/cricket-club-app/releases/latest/download/cricket-club-manager.apk).
 
+## Website
+
+The marketing site is at https://fawadeqbal.github.io/cricket-club-app/ (Urdu: `/ur/`), built from `web_site/`. Every Download button, the `/download` short link and the "Get the app" buttons on public match pages use the download link set in the admin panel under **Settings › Website and app download** (Supabase `app_settings`). Plan prices and limits on the site come from the Plans page.
+
 ## Admin panel (SaaS)
 
-A web admin for running the app as a service: dashboard (clubs, paying Pro, trials, MRR, activity), clubs table with search and filters, per-club actions (give Pro, extend trial, move to Free, record payment, notes, suspend), billing, plans, announcements and the audit log. Every push to `main` deploys it to GitHub Pages: https://fawadeqbal.github.io/cricket-club-app/ (demo data until Supabase is connected). Setup: [docs/SUPABASE.md](docs/SUPABASE.md#6-admin-panel-saas-owner).
+A web admin for running the app as a service: dashboard (clubs, paying Pro, trials, MRR, activity), clubs table with search and filters, per-club actions (give Pro, extend trial, move to Free, record payment, notes, suspend), billing, plans, announcements and the audit log. Every push to `main` deploys it to GitHub Pages: https://fawadeqbal.github.io/cricket-club-app/admin/ (demo data until Supabase is connected). Setup: [docs/SUPABASE.md](docs/SUPABASE.md#6-admin-panel-saas-owner).
 
 ![Admin dashboard](test/shots/admin_dashboard.png)
 

@@ -1,10 +1,13 @@
-// Adds the public match and tournament pages to the GitHub Pages site.
+// Builds the GitHub Pages site around the admin panel (already in <site>/admin).
 //
 //   node tool/public_site/build.mjs <site dir>
 //
+// 0. Writes the marketing site from web_site/ (/, /ur/, /download/), with the
+//    download link, version and plan numbers from Supabase public_site_config
+//    (edited in the admin panel). The pages refresh them again on load.
 // 1. Copies web_public/pub (page script, styles, vendored supabase-js).
-// 2. Writes m/index.html and t/index.html, and turns the admin's 404.html into
-//    a router so any /m/<code> or /t/<code> link opens the public page.
+// 2. Writes m/index.html and t/index.html, and a 404.html router so any
+//    /m/<code> or /t/<code> link opens the public page.
 // 3. Asks Supabase for public matches and tournaments changed in the last
 //    RECENT_DAYS days and writes a real page for each one, with link-preview
 //    tags and a 1200x630 og.png, so WhatsApp shows the score in the preview.
@@ -28,12 +31,103 @@ const BASE = env.BASE || '/cricket-club-app/';
 const SITE_URL = (env.SITE_URL || 'https://fawadeqbal.github.io/cricket-club-app/').replace(/\/?$/, '/');
 const SUPABASE_URL = env.SUPABASE_URL || '';
 const SUPABASE_KEY = env.SUPABASE_KEY || '';
-const APK_URL = env.APK_URL || 'https://github.com/fawadeqbal/cricket-club-app/releases/latest/download/cricket-club-manager.apk';
+const DEFAULT_APK = env.APK_URL || 'https://github.com/fawadeqbal/cricket-club-app/releases/latest/download/cricket-club-manager.apk';
+// "Get the app" on public pages goes through /download, which reads the
+// admin-controlled link at click time.
+const APK_URL = SITE_URL + 'download/';
 const OG_TZ = env.OG_TZ || 'Asia/Karachi';
 const RECENT_DAYS = +(env.RECENT_DAYS || 45);
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const write = (p, s) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, s); };
+
+// ---------------------------------------------------------------- marketing site
+const DEFAULT_SITE = {
+  apk_url: DEFAULT_APK, play_url: '', version: '', apk_size: '',
+  plans: {
+    free: { max_members: 25, max_matches_month: 4, max_active_tournaments: 1, max_tournament_teams: 8 },
+    pro: { price_month_pkr: 999, price_year_pkr: 9999 },
+  },
+};
+async function siteConfig() {
+  if (!SUPABASE_URL || !SUPABASE_KEY) return DEFAULT_SITE;
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/public_site_config`, {
+      method: 'POST',
+      headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const c = await res.json();
+    if (!c || !/^https:\/\//.test(c.apk_url || '')) throw new Error('no apk_url');
+    return { ...DEFAULT_SITE, ...c, plans: { ...DEFAULT_SITE.plans, ...(c.plans || {}) } };
+  } catch (e) {
+    console.warn('public_site_config unavailable, using defaults:', e.message);
+    return DEFAULT_SITE;
+  }
+}
+// Version and size left blank in the admin panel come from the latest GitHub
+// release, when the link is the default releases/latest one.
+async function latestRelease() {
+  const m = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\/latest\/download\/([^/?#]+)$/.exec(SITE.apk_url);
+  if (!m) return {};
+  try {
+    const headers = { Accept: 'application/vnd.github+json' };
+    if (env.GITHUB_TOKEN) headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
+    const res = await fetch(`https://api.github.com/repos/${m[1]}/releases/latest`, { headers });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const r = await res.json();
+    const asset = (r.assets || []).find((a) => a.name === m[2]);
+    return {
+      version: String(r.tag_name || '').replace(/^v/, ''),
+      apk_size: asset ? `${Math.round(asset.size / 1048576)} MB` : '',
+    };
+  } catch (e) {
+    console.warn('latest release lookup failed:', e.message);
+    return {};
+  }
+}
+const SITE = await siteConfig();
+{
+  const rel = await latestRelease();
+  SITE.version = SITE.version || rel.version || '';
+  SITE.apk_size = SITE.apk_size || rel.apk_size || '';
+}
+const siteSrc = join(root, 'web_site');
+const SITE_VER = createHash('sha1')
+  .update(['site.css', 'site.js'].map((f) => readFileSync(join(siteSrc, f))).join('\n'))
+  .digest('hex').slice(0, 10);
+{
+  const n = (v) => (v === null || v === undefined ? 'Unlimited' : Number(v).toLocaleString('en-US'));
+  const p = SITE.plans;
+  const vals = {
+    __BASE__: BASE,
+    __SITE__: SITE_URL,
+    __HOST__: SITE_URL.replace(/^https?:\/\//, ''),
+    __VER__: SITE_VER,
+    __APK__: esc(SITE.apk_url),
+    __PLAY__: esc(SITE.play_url || '#'),
+    __PLAY_HIDDEN__: SITE.play_url ? '' : 'hidden',
+    __VERSION__: esc(SITE.version),
+    __VERSION_HIDDEN__: SITE.version ? '' : 'hidden',
+    __SIZE__: esc(SITE.apk_size),
+    __SIZE_HIDDEN__: SITE.apk_size ? '' : 'hidden',
+    __FREE_MEMBERS__: n(p.free?.max_members),
+    __FREE_MATCHES__: n(p.free?.max_matches_month),
+    __FREE_TOURS__: n(p.free?.max_active_tournaments),
+    __FREE_TEAMS__: n(p.free?.max_tournament_teams),
+    __PRO_MONTH__: n(p.pro?.price_month_pkr),
+    __PRO_YEAR__: n(p.pro?.price_year_pkr),
+    __CFG__: JSON.stringify({ url: SUPABASE_URL, key: SUPABASE_KEY }).replace(/</g, '\\u003c'),
+  };
+  const fill = (html) => html.replace(/__[A-Z_]+__/g, (k) => (k in vals ? vals[k] : k));
+  cpSync(join(siteSrc, 'img'), join(site, 'img'), { recursive: true });
+  for (const f of ['site.css', 'site.js']) cpSync(join(siteSrc, f), join(site, f));
+  cpSync(join(root, 'web/favicon.png'), join(site, 'favicon.png'));
+  for (const f of ['index.html', 'ur/index.html', 'download/index.html']) {
+    write(join(site, f), fill(readFileSync(join(siteSrc, f), 'utf8')));
+  }
+}
 
 // ---------------------------------------------------------------- assets
 const pubSrc = join(root, 'web_public/pub');
@@ -77,34 +171,10 @@ for (const k of ['m', 't']) {
 }
 
 // ---------------------------------------------------------------- 404 router
-// The admin panel needs 404.html for its own deep links, so the router only
-// takes over for /m/<code> and /t/<code>.
-const adminIndex = join(site, 'index.html');
-if (existsSync(adminIndex)) {
-  let html = readFileSync(adminIndex, 'utf8');
-  const boot = /<script src="flutter_bootstrap\.js" async><\/script>/;
-  if (!boot.test(html)) throw new Error('flutter_bootstrap.js tag not found in index.html');
-  const headIn = `<script>
-(function () {
-  if (!/\\/(m|t)\\/[A-Za-z0-9-]{4,40}\\/?$/.test(location.pathname)) return;
-  window.__publicRoute = true;
-  document.write('<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<meta name="theme-color" content="#0F5C46">' +
-    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">' +
-    '<link rel="stylesheet" href="pub/app.css?v=${VER}">');
-})();
-</script>`;
-  const bodyIn = `<script>
-if (window.__publicRoute) {
-  window.PUBLIC_CFG = ${CFG.replace(/</g, '\\u003c')};
-  document.write('<div id="app"></div><script src="pub/og.js?v=${VER}"><\\/script><script src="pub/app.js?v=${VER}"><\\/script>');
-} else {
-  var s = document.createElement('script'); s.src = 'flutter_bootstrap.js'; s.async = true; document.body.appendChild(s);
-}
-</script>`;
-  html = html.replace(/(<base [^>]*>)/, `$1\n${headIn}`).replace(boot, bodyIn);
-  write(join(site, '404.html'), html);
-}
+// GitHub Pages serves 404.html for any unknown path. /m/<code> and /t/<code>
+// render the public page; anything else goes to the home page.
+write(join(site, '404.html'), pageHtml({ title: generic.title, meta: ogMeta({ ...generic, url: SITE_URL }) })
+  .replace('<head>', `<head>\n<script>if (!/\\/(m|t)\\/[A-Za-z0-9-]{4,40}\\/?$/.test(location.pathname)) location.replace(${JSON.stringify(BASE)});</script>`));
 
 // ---------------------------------------------------------------- per-match pages
 async function recent() {
@@ -167,7 +237,10 @@ function matchTexts(card) {
   };
 }
 
-const index = { sha: env.GITHUB_SHA || '', ver: VER, items: {} };
+// ver changes when the page assets or anything the marketing site shows
+// (download link, version, plans) change, so scheduled runs redeploy then.
+const SITE_STAMP = createHash('sha1').update(SITE_VER + JSON.stringify(SITE)).digest('hex').slice(0, 10);
+const index = { sha: env.GITHUB_SHA || '', ver: `${VER}-${SITE_STAMP}`, items: {} };
 let rows = [];
 try {
   rows = await recent();
