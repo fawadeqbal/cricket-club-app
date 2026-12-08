@@ -232,20 +232,6 @@ class LiveSettings {
     await p.setBool('live.strip', strip);
     await p.setBool('live.popups', popups);
   }
-
-  /// Matches where the scorer tapped ✕ on the Go live card.
-  static Future<bool> isHidden(String matchId) async {
-    final p = await SharedPreferences.getInstance();
-    return (p.getStringList('live.hidden') ?? const []).contains(matchId);
-  }
-
-  static Future<void> setHidden(String matchId, bool hidden) async {
-    final p = await SharedPreferences.getInstance();
-    final l = {...?p.getStringList('live.hidden')};
-    hidden ? l.add(matchId) : l.remove(matchId);
-    // Keep the list short; old matches don't matter.
-    await p.setStringList('live.hidden', l.toList().reversed.take(50).toList());
-  }
 }
 
 /// Talks to the Android camera + streaming code (LiveStreamPlugin.kt).

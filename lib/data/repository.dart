@@ -97,6 +97,15 @@ abstract class Repository {
   Future<Map<String, dynamic>?> cameraLinkStatus(String id) async => null;
   Future<void> updateCameraLink(String id, Map<String, dynamic> fields) async {}
 
+  /// The club's Facebook live setup (club_live): default page, what happens
+  /// when a match starts and ends, and the club camera link. Null when none
+  /// is saved yet, or this storage can't hold it.
+  Future<Map<String, dynamic>?> loadClubLive() async => null;
+
+  /// Saves [fields] (destination_id, auto_start, show_strip, show_popups,
+  /// end_after_result) and returns the whole row, with the camera token.
+  Future<Map<String, dynamic>?> saveClubLive(Map<String, dynamic> fields) async => null;
+
   /// Retry queued writes. Returns true when everything is synced.
   Future<bool> sync() async => true;
 }

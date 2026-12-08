@@ -19,6 +19,8 @@ import 'scorecard_screen.dart';
 import 'go_live_screen.dart';
 import 'live_panel.dart';
 import '../../live/camera_link.dart';
+import '../../live/club_live.dart';
+import '../../data/repository.dart';
 import '../../live/live_stream.dart';
 import '../../live/overlay.dart';
 import 'camera_link_panel.dart';
@@ -40,7 +42,6 @@ class _ScoringScreenState extends State<ScoringScreen> {
 
   // Live stream
   final live = LiveStream.instance;
-  bool _liveHidden = false;
   OverlayPopup? _popup;
   Timer? _popupTimer;
   bool get _streamingThis => live.matchId == m.id && live.hasPreview;
@@ -48,6 +49,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
   // Camera link: another phone or laptop films through a web page.
   CameraLinkController? _cam;
   bool get _camOn => _cam?.active != null;
+  ClubLive? _club; // the club's Facebook live settings, when set up
 
   @override
   void initState() {
@@ -62,10 +64,17 @@ class _ScoringScreenState extends State<ScoringScreen> {
     if (repo != null && repo.supportsCameraLinks) {
       _cam = CameraLinkController(repo, m.id)..addListener(_onCam);
       _cam!.init();
+      _loadClub(repo);
     }
-    LiveSettings.isHidden(m.id).then((h) {
-      if (mounted && h) setState(() => _liveHidden = true);
-    });
+  }
+
+  Future<void> _loadClub(Repository repo) async {
+    try {
+      final r = await repo.loadClubLive();
+      if (r != null && mounted) _club = ClubLive.fromRow(r);
+    } catch (e) {
+      debugPrint('club live load failed: $e');
+    }
   }
 
   @override
@@ -203,11 +212,6 @@ class _ScoringScreenState extends State<ScoringScreen> {
       Navigator.pop(context);
       _cameraLink();
     }));
-  }
-
-  void _hideLive(bool hidden) {
-    setState(() => _liveHidden = hidden);
-    LiveSettings.setHidden(m.id, hidden);
   }
 
   String get batSide => m.battingSide(n);
@@ -501,6 +505,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
       m.status = MatchStatus.completed;
       _updateFixture(s);
       _commit();
+      // The camera stays on air a minute so viewers see the result.
+      if (_camOn && (_club?.endAfterResult ?? true)) {
+        _cam!.endAfter(const Duration(minutes: 1)).catchError((Object e) => debugPrint('camera end failed: $e'));
+      }
       if (mounted) {
         Navigator.pushReplacement(
             context, MaterialPageRoute(builder: (_) => PlayerOfMatchScreen(matchId: m.id)));
@@ -733,7 +741,6 @@ class _ScoringScreenState extends State<ScoringScreen> {
             } else if (v == 'end') {
               _add(const EndInnings());
             } else if (v == 'live') {
-              _hideLive(false);
               _goLive();
             } else if (v == 'camera') {
               _cameraLink();
@@ -813,13 +820,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
           )
         : null;
 
-    /// The space between the score and the keypad when not streaming:
-    /// Go live, or recent overs.
+    /// The space between the score and the keypad when not streaming.
     Widget gap() {
-      if (!_liveHidden && LiveStream.supported && !_camOn) {
-        final card = GoLiveCard(onGoLive: _goLive, onHide: () => _hideLive(true), isPro: app.isPro);
-        return land ? AspectRatio(aspectRatio: 16 / 9, child: card) : SizedBox(height: 230, child: card);
-      }
       return RecentOversPanel(
         inn: inn,
         need: needText,
@@ -841,7 +843,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
     );
 
     final banners = [
-      if (_cam != null && !streaming && (!_liveHidden || _camOn))
+      if (_cam != null && !streaming && _camOn)
         CameraLinkBar(
           controller: _cam!,
           onCreate: _cameraLink,
@@ -974,11 +976,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
                     SizedBox(
                       width: leftW,
                       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        Expanded(
-                          child: (!_liveHidden && LiveStream.supported && !_camOn)
-                                  ? GoLiveCard(onGoLive: _goLive, onHide: () => _hideLive(true), isPro: app.isPro)
-                                  : SingleChildScrollView(child: gap()),
-                        ),
+                        Expanded(child: SingleChildScrollView(child: gap())),
                         const SizedBox(height: 8),
                         playersCard,
                       ]),
@@ -1037,13 +1035,6 @@ class _ScoringScreenState extends State<ScoringScreen> {
                   const SizedBox(width: 6),
                   _info('${context.tr('pship')} ', '${p?.runs ?? 0} (${p?.balls ?? 0})'),
                 ]),
-                if (needText != null && !_liveHidden) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    '$needText · ${context.tr('target')} ${inn.rules.target} · ${context.tr('crr')} ${inn.runRate.toStringAsFixed(2)}',
-                    style: T.inter(13, 600, C.g700),
-                  ),
-                ],
                 if (prompt != null) ...[const SizedBox(height: 12), prompt],
                 const SizedBox(height: 10),
                 SizedBox(width: double.infinity, child: gap()),

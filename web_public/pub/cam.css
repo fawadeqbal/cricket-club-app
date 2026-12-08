@@ -88,3 +88,14 @@ svg.i.fb{color:var(--fb)}
 .final .lbl{font:600 11px Inter,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .note.hint{display:none;background:var(--night);color:#E6ECE9}
 @media (orientation:portrait) and (max-width:700px){.note.hint{display:flex}}
+
+/* club camera: Ready, waiting for the next match */
+.ready{display:flex;gap:12px;align-items:center;background:var(--g900);color:#fff;border-radius:10px;padding:10px 12px}
+.ready b{font:600 15px Inter,sans-serif}
+.ready div div{font-size:12px;line-height:16px;color:#CFE7DC}
+.ready .pulse{width:12px;height:12px;border-radius:6px;background:#4CC38A;box-shadow:0 0 0 5px rgba(76,195,138,.25);flex:none;margin:0 4px;animation:pulse 2s ease-in-out infinite}
+.ready.off{background:#2A3530}
+.ready.off .pulse{background:#93A49D;box-shadow:none;animation:none}
+.note.last{background:var(--g50);color:var(--g700)}
+@keyframes pulse{50%{box-shadow:0 0 0 9px rgba(76,195,138,.08)}}
+@media (prefers-reduced-motion:reduce){.ready .pulse{animation:none}}
