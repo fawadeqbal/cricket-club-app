@@ -6,6 +6,7 @@ import '../config/env.dart';
 import '../models/models.dart';
 import '../public/public_card.dart';
 import '../stats/stats.dart';
+import '../tournament/bracket.dart';
 import 'seed.dart' show newId;
 import 'local_repository.dart';
 import 'repository.dart';
@@ -85,6 +86,11 @@ class AppState extends ChangeNotifier {
       for (final m in ms.take(60)) {
         _refreshMatchCard(m);
         if (m.publicCard != null) await repo!.saveMatch(m);
+      }
+      // Older tournaments: add the missing knockout rounds and fill in
+      // teams that have already qualified.
+      for (final t in data.tournaments.where((t) => t.organiser)) {
+        if (upgradeBracket(t, newId: newId) | resolveBracket(t)) await saveTournament(t);
       }
       for (final t in data.tournaments.where((t) => t.isPublic && t.publicCard == null)) {
         _refreshTournamentCard(t);
@@ -305,6 +311,9 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> saveTournament(Tournament t) {
+    // Winners move forward: fill knockout teams from the latest results.
+    upgradeBracket(t, newId: newId);
+    resolveBracket(t);
     _upsert(data.tournaments, t, (x) => x.id);
     _refreshTournamentCard(t);
     notifyListeners();

@@ -15,6 +15,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data/app_state.dart';
 import '../models/models.dart';
 import '../scoring/engine.dart';
+import '../stats/stats.dart';
+import '../stats/tournament_report.dart';
+import '../tournament/bracket.dart';
 import '../widgets/ds.dart';
 
 class StatementData {
@@ -314,6 +317,207 @@ class ExportService {
       margin: const pw.EdgeInsets.all(28),
       build: (_) => widgets,
     ));
+    return doc.save();
+  }
+
+  static pw.Widget _band(String t) => pw.Container(
+        width: double.infinity,
+        color: _dark,
+        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        margin: const pw.EdgeInsets.only(top: 14, bottom: 4),
+        child: pw.Text(t, style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold)),
+      );
+
+  static pw.Widget _table(List<String> head, List<List<String>> rows, {int firstLeft = 1}) =>
+      pw.TableHelper.fromTextArray(
+        headers: head,
+        data: rows,
+        headerStyle: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9),
+        headerDecoration: pw.BoxDecoration(color: _green),
+        oddRowDecoration: pw.BoxDecoration(color: _shade),
+        cellAlignments: {for (var i = firstLeft; i < head.length; i++) i: pw.Alignment.centerRight},
+        cellStyle: const pw.TextStyle(fontSize: 9),
+        border: null,
+      );
+
+  static pw.MultiPage _page(String title, String sub, List<pw.Widget> body) => pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(28),
+        header: (_) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+          pw.Text(title, style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold, color: _dark)),
+          pw.Text(sub, style: const pw.TextStyle(color: PdfColors.grey700)),
+        ]),
+        footer: (c) => pw.Align(
+            alignment: pw.Alignment.centerRight,
+            child: pw.Text('Page ${c.pageNumber} of ${c.pagesCount} · Cricket Club Manager',
+                style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700))),
+        build: (_) => body,
+      );
+
+  /// Whole-tournament report: summary, points table, results, awards and
+  /// batting, bowling and fielding tables.
+  static Future<Uint8List> tournamentPdf(TournamentReport r) async {
+    final t = r.t;
+    final doc = pw.Document(title: '${t.name} report');
+    String name(String? id) => id == null ? '-' : r.playerName(id);
+    final ch = r.championId, ru = r.runnerUpId;
+    final hs = r.highestTotal, ls = r.lowestTotal, hi = r.highestScore, bf = r.bestFigures;
+    final body = <pw.Widget>[
+      pw.SizedBox(height: 8),
+      if (ch != null)
+        pw.Container(
+          width: double.infinity,
+          padding: const pw.EdgeInsets.all(10),
+          color: _shade,
+          child: pw.Text('Champions: ${t.teamName(ch)}${ru == null ? '' : '   ·   Runners-up: ${t.teamName(ru)}'}',
+              style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: _dark)),
+        ),
+      _band('Summary'),
+      _table(['', ''], [
+        ['Matches played', '${r.matchesPlayed} of ${r.matchesTotal}'],
+        ['Runs', '${r.totalRuns}'],
+        ['Wickets', '${r.totalWickets}'],
+        if (r.hasPlayerStats) ['Fours / sixes', '${r.totalFours} / ${r.totalSixes}'],
+        if (r.hasPlayerStats) ['Fifties / hundreds', '${r.fifties} / ${r.hundreds}'],
+        if (hs != null) ['Highest total', '${t.teamName(hs.teamId)} ${hs.score} (${hs.overs} ov) v ${t.teamName(hs.oppId)}'],
+        if (ls != null) ['Lowest total', '${t.teamName(ls.teamId)} ${ls.score} (${ls.overs} ov) v ${t.teamName(ls.oppId)}'],
+        if (hi != null) ['Highest score', '${name(hi.playerId)} ${hi.battingLine} v ${hi.match.team(hi.match.other(hi.side))}'],
+        if (bf != null) ['Best bowling', '${name(bf.playerId)} ${bf.wickets}/${bf.bowlRuns} v ${bf.match.team(bf.match.other(bf.side))}'],
+      ]),
+      if (r.hasPlayerStats) ...[
+        _band('Awards${t.awardsPublished ? '' : ' (draft)'}'),
+        _table(['Award', 'Player'], [
+          ['Player of the tournament', name(r.awardPlayer('pot'))],
+          ['Top run scorer', name(r.awardPlayer('top_runs'))],
+          ['Top wicket taker', name(r.awardPlayer('top_wickets'))],
+          ['Best bowling', name(r.awardPlayer('best_bowling'))],
+          ['Most sixes', name(r.awardPlayer('most_sixes'))],
+        ], firstLeft: 2),
+      ],
+      for (final g in t.groups)
+        if (t.fixtures.any((f) => f.stage == 'group' && f.group == g)) ...[
+          _band(t.groups.length > 1 ? 'Points table · Group $g' : 'Points table'),
+          _table(['Team', 'P', 'W', 'L', 'T/NR', 'Pts', 'NRR'], [
+            for (final (i, s) in standings(t, g).indexed)
+              [
+                '${i + 1}. ${s.team.name}',
+                '${s.p}',
+                '${s.w}',
+                '${s.l}',
+                '${s.t + s.nr}',
+                '${s.pts}',
+                '${s.tally.nrr >= 0 ? '+' : '-'}${s.tally.nrr.abs().toStringAsFixed(3)}',
+              ]
+          ]),
+        ],
+      _band('Results'),
+      _table(['Date', 'Stage', 'Result'], [
+        for (final f in (List.of(r.done)..sort((a, b) => a.startsAt.compareTo(b.startsAt))))
+          [
+            DateFormat('d MMM').format(f.startsAt),
+            f.stage == 'group' ? (t.groups.length > 1 ? 'Group ${f.group}' : 'League') : shortStage(t, f),
+            r.resultLine(f),
+          ]
+      ], firstLeft: 3),
+      if (r.batting.isNotEmpty) ...[
+        _band('Batting'),
+        _table(['Player', 'Team', 'M', 'Inn', 'NO', 'Runs', 'HS', 'Avg', 'SR', '4s', '6s', '50s'], [
+          for (final p in r.batting)
+            [
+              name(p.playerId),
+              r.teamOf(p.playerId),
+              '${p.matches}',
+              '${p.innings}',
+              '${p.notOuts}',
+              '${p.runs}',
+              p.best,
+              fmt1(p.average),
+              p.strikeRate.toStringAsFixed(1),
+              '${p.fours}',
+              '${p.sixes}',
+              '${p.fifties + p.hundreds}',
+            ]
+        ], firstLeft: 2),
+      ],
+      if (r.bowling.isNotEmpty) ...[
+        _band('Bowling'),
+        _table(['Player', 'Team', 'M', 'Overs', 'Mdn', 'Runs', 'Wkts', 'Best', 'Avg', 'Econ', 'SR'], [
+          for (final p in r.bowling)
+            [
+              name(p.playerId),
+              r.teamOf(p.playerId),
+              '${p.matches}',
+              p.oversText,
+              '${p.maidens}',
+              '${p.bowlRuns}',
+              '${p.wickets}',
+              p.bestBowling,
+              fmt1(p.bowlAverage),
+              fmt2(p.economy),
+              fmt1(p.bowlStrikeRate),
+            ]
+        ], firstLeft: 2),
+      ],
+      if (r.fielding.isNotEmpty) ...[
+        _band('Fielding'),
+        _table(['Player', 'Team', 'Catches', 'Stumpings', 'Run outs'], [
+          for (final p in r.fielding)
+            [name(p.playerId), r.teamOf(p.playerId), '${p.catches}', '${p.stumpings}', '${p.runOuts}']
+        ], firstLeft: 2),
+      ],
+      if (!r.hasPlayerStats)
+        pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 12),
+          child: pw.Text('Player stats appear for matches scored ball by ball in the app.',
+              style: const pw.TextStyle(color: PdfColors.grey700)),
+        ),
+    ];
+    doc.addPage(_page(t.name,
+        '${t.teams.length} teams · ${t.overs} overs · ${t.ballType == 'tape' ? 'tape ball' : 'hard ball'} · report ${DateFormat.yMMMd().format(DateTime.now())}',
+        body));
+    return doc.save();
+  }
+
+  /// One player's tournament: totals and a line per match.
+  static Future<Uint8List> playerTournamentPdf(PlayerTournamentReport r) async {
+    final p = r.p;
+    final doc = pw.Document(title: '${r.name} · ${r.t.name}');
+    final body = <pw.Widget>[
+      _band('Batting'),
+      _table(['M', 'Inn', 'NO', 'Runs', 'HS', 'Avg', 'SR', '4s', '6s', '50s', '100s'], [
+        [
+          '${p.matches}', '${p.innings}', '${p.notOuts}', '${p.runs}', p.best, fmt1(p.average),
+          p.strikeRate.toStringAsFixed(1), '${p.fours}', '${p.sixes}', '${p.fifties}', '${p.hundreds}',
+        ]
+      ], firstLeft: 0),
+      _band('Bowling'),
+      _table(['Inn', 'Overs', 'Mdn', 'Runs', 'Wkts', 'Best', 'Avg', 'Econ', 'SR'], [
+        [
+          '${p.bowlInnings}', p.oversText, '${p.maidens}', '${p.bowlRuns}', '${p.wickets}', p.bestBowling,
+          fmt1(p.bowlAverage), fmt2(p.economy), fmt1(p.bowlStrikeRate),
+        ]
+      ], firstLeft: 0),
+      _band('Fielding'),
+      _table(['Catches', 'Stumpings', 'Run outs'], [
+        ['${p.catches}', '${p.stumpings}', '${p.runOuts}']
+      ], firstLeft: 0),
+      _band('Match by match'),
+      _table(['Date', 'Against', 'Batting', 'Bowling', 'Fielding'], [
+        for (final l in r.matches)
+          [
+            DateFormat('d MMM').format(l.match.startsAt),
+            l.match.team(l.match.other(l.side)),
+            l.batted ? l.battingLine : '-',
+            l.bowled ? l.bowlingLine : '-',
+            [
+              if (l.catches > 0) '${l.catches} ct',
+              if (l.stumpings > 0) '${l.stumpings} st',
+              if (l.runOuts > 0) '${l.runOuts} ro',
+            ].join(', '),
+          ]
+      ], firstLeft: 5),
+    ];
+    doc.addPage(_page(r.name, '${r.t.name}${r.team.isEmpty ? '' : ' · ${r.team}'}', body));
     return doc.save();
   }
 

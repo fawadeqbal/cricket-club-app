@@ -14,7 +14,10 @@ import '../../stats/stats.dart';
 import '../matches/awards_screens.dart';
 import '../matches/scorecard_screen.dart';
 import '../players/player_screens.dart';
-import 'tournaments_screen.dart';
+import '../../data/seed.dart' show newId;
+import '../../tournament/bracket.dart';
+import 'overs_picker.dart';
+import 'tournament_report_screen.dart';
 
 class TournamentScreen extends StatefulWidget {
   final String tournamentId;
@@ -27,16 +30,59 @@ class _TournamentScreenState extends State<TournamentScreen> {
   String filter = 'all';
 
   @override
+  void initState() {
+    super.initState();
+    // Older tournaments get their missing knockout rounds, and teams that
+    // have qualified are filled in.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final s = context.read<AppState>();
+      final t = s.tournament(widget.tournamentId);
+      if (t != null && t.organiser && (upgradeBracket(t, newId: newId) | resolveBracket(t))) s.saveTournament(t);
+    });
+  }
+
+  Future<void> _changeOvers(AppState s, Tournament t) async {
+    var v = t.overs;
+    final ok = await showAppSheet<bool>(
+      context,
+      StatefulBuilder(
+        builder: (context, set) => Padding(
+          padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(context.tr('change_overs'), style: T.h2),
+            const SizedBox(height: 4),
+            Text(context.tr('change_overs_sub'), style: T.sub),
+            const SizedBox(height: 12),
+            OversPicker(value: v, onChanged: (x) => set(() => v = x)),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.tr('save'))),
+          ]),
+        ),
+      ),
+    );
+    if (ok == true && v >= 1 && v <= 50 && v != t.overs) {
+      t.overs = v;
+      await s.saveTournament(t);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final t = s.data.tournaments.firstWhere((x) => x.id == widget.tournamentId);
-    fillKnockouts(t);
     return DefaultTabController(
       length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: Text(t.name),
           actions: [
+            IconButton(
+              tooltip: context.tr('tournament_report'),
+              icon: const Icon(Icons.summarize_outlined),
+              onPressed: () => Navigator.push(
+                  context, MaterialPageRoute(builder: (_) => TournamentReportScreen(tournamentId: t.id))),
+            ),
             IconButton(
               tooltip: context.tr('share_link'),
               icon: const Icon(Icons.link),
@@ -48,6 +94,15 @@ class _TournamentScreenState extends State<TournamentScreen> {
               onPressed: () => Navigator.push(
                   context, MaterialPageRoute(builder: (_) => TournamentAwardsScreen(tournamentId: t.id))),
             ),
+            if (t.organiser)
+              PopupMenuButton<String>(
+                onSelected: (v) {
+                  if (v == 'overs') _changeOvers(s, t);
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(value: 'overs', child: Text(context.tr('change_overs'))),
+                ],
+              ),
           ],
           bottom: GreenTabs([context.tr('fixtures'), context.tr('table'), context.tr('stats')]),
         ),
@@ -104,17 +159,15 @@ class _TournamentScreenState extends State<TournamentScreen> {
   }
 
   Widget _fixtureRow(BuildContext context, AppState s, Tournament t, Fixture f, bool clash) {
-    final a = f.teamA.isEmpty ? context.tr('tbd') : t.teamName(f.teamA);
-    final b = f.teamB.isEmpty ? context.tr('tbd') : t.teamName(f.teamB);
-    final stage = switch (f.stage) {
-      'semi' => context.tr('semi_final'),
-      'final' => context.tr('final'),
-      'quarter' => 'Quarter-final',
-      _ => '${context.tr('group')} ${f.group}',
-    };
+    final a = f.teamA.isNotEmpty ? t.teamName(f.teamA) : f.srcA.isNotEmpty ? describeSource(t, f.srcA) : context.tr('tbd');
+    final b = f.teamB.isNotEmpty ? t.teamName(f.teamB) : f.srcB.isNotEmpty ? describeSource(t, f.srcB) : context.tr('tbd');
+    final pending = f.teamA.isEmpty || f.teamB.isEmpty;
+    final stage = stageName(context, t, f);
     String sc(int r, int w, int balls) => balls == 0 && r == 0 ? '' : '$r/$w (${balls ~/ 6}${balls % 6 == 0 ? '' : '.${balls % 6}'})';
     String? sub;
-    if (f.status == 'done') {
+    if (needsDecider(f)) {
+      sub = '${context.tr('ko_level')} · $stage';
+    } else if (f.status == 'done') {
       sub = f.winner == 'tie'
           ? context.tr('tie')
           : f.winner == 'nr'
@@ -134,19 +187,23 @@ class _TournamentScreenState extends State<TournamentScreen> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Expanded(child: Text(a, style: T.title)),
+                Expanded(child: Text(a, style: f.teamA.isEmpty ? T.inter(15, 500, C.muted) : T.title)),
                 Text(sc(f.aRuns, f.aWkts, f.aBalls), style: T.grotesk(14, 700, C.ink)),
               ]),
               Row(children: [
-                Expanded(child: Text(b, style: T.title)),
+                Expanded(child: Text(b, style: f.teamB.isEmpty ? T.inter(15, 500, C.muted) : T.title)),
                 Text(sc(f.bRuns, f.bWkts, f.bBalls), style: T.grotesk(14, 700, C.ink)),
               ]),
-              Text(sub, style: T.sub),
+              Text(sub, style: needsDecider(f) ? T.inter(13, 600, C.warn) : T.sub),
+              if (pending && f.stage != 'group' && f.status == 'scheduled')
+                Text(context.tr('ko_waiting'), style: T.help),
               if (clash) Text('Ground clash: two matches at the same time', style: T.err),
             ]),
           ),
           const SizedBox(width: 8),
-          if (f.status == 'done')
+          if (needsDecider(f))
+            const StatusBadge('PICK', BadgeKind.due)
+          else if (f.status == 'done')
             const StatusBadge('DONE', BadgeKind.paid)
           else if (f.status == 'live')
             const StatusBadge.live()
@@ -158,6 +215,10 @@ class _TournamentScreenState extends State<TournamentScreen> {
   }
 
   Future<void> _open(BuildContext context, AppState s, Tournament t, Fixture f) async {
+    if (needsDecider(f) && t.organiser) {
+      await showAppSheet(context, _DeciderSheet(t: t, f: f));
+      return;
+    }
     if (f.matchId != null && s.data.matches.any((m) => m.id == f.matchId)) {
       Navigator.push(context, MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: f.matchId!)));
       return;
@@ -265,11 +326,30 @@ class _TournamentScreenState extends State<TournamentScreen> {
 
   Widget _stats(BuildContext context, AppState s, Tournament t) {
     final st = s.stats(StatsScope.tournament(t.id));
-    if (st.isEmpty) {
-      return EmptyState(
-          icon: Icons.bar_chart, title: context.tr('stats'), subtitle: context.tr('tour_stats_empty'));
-    }
     void open(Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
+    final reportCard = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      child: AppCard(
+        onTap: () => open(TournamentReportScreen(tournamentId: t.id)),
+        child: Row(children: [
+          const Icon(Icons.summarize_outlined, color: C.g700),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(context.tr('tournament_report'), style: T.title),
+              Text(context.tr('tournament_report_sub'), style: T.sub),
+            ]),
+          ),
+          const Icon(Icons.chevron_right, color: C.muted),
+        ]),
+      ),
+    );
+    if (st.isEmpty) {
+      return ListView(children: [
+        reportCard,
+        EmptyState(icon: Icons.bar_chart, title: context.tr('stats'), subtitle: context.tr('tour_stats_empty')),
+      ]);
+    }
     Widget board(String title, Board b, String Function(PlayerStats) value) {
       final rows = leaderboard(st, b).take(5).toList();
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -289,8 +369,9 @@ class _TournamentScreenState extends State<TournamentScreen> {
     }
 
     return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+      reportCard,
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
         child: AppCard(
           onTap: () => open(TournamentAwardsScreen(tournamentId: t.id)),
           child: Row(children: [
@@ -337,6 +418,7 @@ class _ResultSheetState extends State<_ResultSheet> {
   late final bw = TextEditingController(text: '${widget.f.bWkts}');
   late final bo = TextEditingController(text: _ov(widget.f.bBalls, widget.t.overs));
   String outcome = 'normal';
+  String? through;
 
   static String _ov(int balls, int overs) =>
       balls == 0 ? '$overs' : '${balls ~/ 6}${balls % 6 == 0 ? '' : '.${balls % 6}'}';
@@ -376,6 +458,16 @@ class _ResultSheetState extends State<_ResultSheet> {
           line(t.teamName(f.teamA), ar, aw, ao),
           line(t.teamName(f.teamB), br, bw, bo),
         ],
+        if (isKnockout(f)) ...[
+          Text(context.tr('ko_if_level'), style: T.sub),
+          const SizedBox(height: 8),
+          ChoiceChips<String>(
+            value: through,
+            onChanged: (v) => setState(() => through = v),
+            options: [(f.teamA, t.teamName(f.teamA)), (f.teamB, t.teamName(f.teamB))],
+          ),
+          const SizedBox(height: 12),
+        ],
         FilledButton(
           onPressed: () {
             if (outcome == 'nr') {
@@ -395,7 +487,7 @@ class _ResultSheetState extends State<_ResultSheet> {
                 ..status = 'done';
               f.winner = f.aRuns > f.bRuns ? f.teamA : f.bRuns > f.aRuns ? f.teamB : 'tie';
             }
-            fillKnockouts(t);
+            if (isKnockout(f) && (f.winner == 'tie' || f.winner == 'nr') && through != null) f.winner = through;
             context.read<AppState>().saveTournament(t);
             Navigator.pop(context);
           },
@@ -412,14 +504,14 @@ class _BracketScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ko = t.fixtures.where((f) => f.stage != 'group').toList();
-    final rounds = ['quarter', 'semi', 'final'].where((r) => ko.any((f) => f.stage == r)).toList();
+    final rounds = knockoutStages.where((r) => ko.any((f) => f.stage == r)).toList();
     Widget box(Fixture f) {
       Widget team(String id, int r, int w) => Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             color: f.winner == id && id.isNotEmpty ? C.g100 : Colors.white,
             child: Row(children: [
               Expanded(
-                  child: Text(id.isEmpty ? context.tr('tbd') : t.teamName(id),
+                  child: Text(id.isNotEmpty ? t.teamName(id) : describeSource(t, id == f.teamA ? f.srcA : f.srcB),
                       style: T.inter(13, f.winner == id ? 700 : 500, C.ink), overflow: TextOverflow.ellipsis)),
               if (f.status == 'done') Text('$r/$w', style: T.grotesk(13, 700, C.ink)),
             ]),
@@ -447,13 +539,83 @@ class _BracketScreen extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(right: 24),
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Text(r == 'semi' ? context.tr('semi_final') : r == 'final' ? context.tr('final') : 'Quarter-final',
-                    style: T.label),
+                Text(roundName(context, r), style: T.label),
                 for (final f in ko.where((f) => f.stage == r)) box(f),
               ]),
             ),
         ]),
       ),
+    );
+  }
+}
+
+/// "Semi-final", "Quarter-final", "Round of 16".
+String roundName(BuildContext context, String stage) => switch (stage) {
+      'final' => context.tr('final'),
+      'semi' => context.tr('semi_final'),
+      'quarter' => context.tr('quarter_final'),
+      'r16' => context.tr('round_of_16'),
+      'r32' => context.tr('round_of_32'),
+      _ => stage,
+    };
+
+/// Where a fixture sits: "Group A", "Semi-final 2", "Final".
+String stageName(BuildContext context, Tournament t, Fixture f) {
+  if (f.stage == 'group') return t.groups.length > 1 ? '${context.tr('group')} ${f.group}' : context.tr('league');
+  if (f.stage == 'final') return context.tr('final');
+  final n = shortStage(t, f).split(' ').last;
+  return '${roundName(context, f.stage)} $n';
+}
+
+/// A knockout match that ended level: who goes through (super over,
+/// bowl-out or toss)?
+class _DeciderSheet extends StatefulWidget {
+  final Tournament t;
+  final Fixture f;
+  const _DeciderSheet({required this.t, required this.f});
+  @override
+  State<_DeciderSheet> createState() => _DeciderSheetState();
+}
+
+class _DeciderSheetState extends State<_DeciderSheet> {
+  String? through;
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.t, f = widget.f;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(context.tr('who_goes_through'), style: T.h2),
+        const SizedBox(height: 4),
+        Text(context.tr('who_goes_through_sub'), style: T.sub),
+        const SizedBox(height: 12),
+        ChoiceChips<String>(
+          value: through,
+          onChanged: (v) => setState(() => through = v),
+          options: [(f.teamA, t.teamName(f.teamA)), (f.teamB, t.teamName(f.teamB))],
+        ),
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: through == null
+              ? null
+              : () {
+                  f.winner = through;
+                  context.read<AppState>().saveTournament(t);
+                  Navigator.pop(context);
+                },
+          child: Text(context.tr('save')),
+        ),
+        if (f.matchId != null) ...[
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              Navigator.push(context, MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: f.matchId!)));
+            },
+            child: Text(context.tr('view_scorecard')),
+          ),
+        ],
+      ]),
     );
   }
 }

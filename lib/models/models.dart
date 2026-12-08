@@ -653,12 +653,14 @@ class TournamentTeam {
 class Fixture {
   String id, teamA, teamB; // TournamentTeam ids
   DateTime startsAt;
-  String ground, stage, group; // stage: group, semi, final
+  String ground, stage, group; // stage: group, r32, r16, quarter, semi, final
   String status; // scheduled, live, done
   int aRuns, aWkts, aBalls, bRuns, bWkts, bBalls;
   bool aAllOut, bAllOut;
   String? winner; // team id, 'tie', 'nr'
   String? matchId;
+  /// Knockout only: where each team comes from (see lib/tournament/bracket.dart).
+  String srcA, srcB;
   Fixture({
     required this.id,
     required this.teamA,
@@ -678,6 +680,8 @@ class Fixture {
     this.bAllOut = false,
     this.winner,
     this.matchId,
+    this.srcA = '',
+    this.srcB = '',
   });
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -698,6 +702,8 @@ class Fixture {
         'b_all_out': bAllOut,
         'winner': winner,
         'match_id': matchId,
+        'src_a': srcA,
+        'src_b': srcB,
       };
   factory Fixture.fromJson(Map<String, dynamic> j) => Fixture(
         id: _s(j['id']),
@@ -718,6 +724,8 @@ class Fixture {
         bAllOut: j['b_all_out'] as bool? ?? false,
         winner: j['winner'] as String?,
         matchId: j['match_id'] as String?,
+        srcA: _s(j['src_a'] ?? ''),
+        srcB: _s(j['src_b'] ?? ''),
       );
 }
 
@@ -730,6 +738,11 @@ class Tournament {
   String organiserName;
   int entryFee;
   bool isPublic;
+  /// Groups in the group stage (groups_knockout).
+  int groupCount;
+  /// Teams that go through to the knockouts: per group, or the top N of a
+  /// league (0 = no knockouts).
+  int qualify;
   List<TournamentTeam> teams;
   List<Fixture> fixtures;
   /// Organiser overrides for awards ('pot', 'top_runs', 'top_wickets',
@@ -749,6 +762,8 @@ class Tournament {
     this.organiserName = '',
     this.entryFee = 0,
     this.isPublic = false,
+    this.groupCount = 2,
+    this.qualify = 2,
     List<TournamentTeam>? teams,
     List<Fixture>? fixtures,
     Map<String, String>? awards,
@@ -783,6 +798,8 @@ class Tournament {
         'organiser_name': organiserName,
         'entry_fee_pkr': entryFee,
         'is_public': isPublic,
+        'group_count': groupCount,
+        'qualify': qualify,
         'teams': teams.map((t) => t.toJson()).toList(),
         'fixtures': fixtures.map((f) => f.toJson()).toList(),
         'awards': awards,
@@ -800,6 +817,8 @@ class Tournament {
         organiserName: _s(j['organiser_name']),
         entryFee: _i(j['entry_fee_pkr']),
         isPublic: j['is_public'] as bool? ?? false,
+        groupCount: j['group_count'] == null ? 2 : _i(j['group_count']),
+        qualify: j['qualify'] == null ? (_s(j['format']) == 'league' ? 0 : 2) : _i(j['qualify']),
         teams: ((j['teams'] as List?) ?? [])
             .map((e) => TournamentTeam.fromJson(Map<String, dynamic>.from(e)))
             .toList(),

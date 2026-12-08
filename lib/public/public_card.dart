@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../models/models.dart';
 import '../scoring/engine.dart';
 import '../stats/stats.dart';
+import '../tournament/bracket.dart';
 
 /// Ready-made data for the public web pages (`/m/<code>` and `/t/<code>`).
 ///
@@ -51,6 +52,8 @@ Map<String, dynamic> buildMatchCard(
           'semi' => 'Semi-final',
           'final' => 'Final',
           'quarter' => 'Quarter-final',
+          'r16' => 'Round of 16',
+          'r32' => 'Round of 32',
           _ => fixture.stage,
         };
   final comp = [
@@ -460,6 +463,8 @@ Map<String, dynamic> buildTournamentCard(
         'semi' => 'Semi-final',
         'final' => 'Final',
         'quarter' => 'Quarter-final',
+        'r16' => 'Round of 16',
+        'r32' => 'Round of 32',
         _ => f.stage,
       };
 
@@ -478,12 +483,16 @@ Map<String, dynamic> buildTournamentCard(
           } else if (f.winner != null) {
             result = '${t.teamName(f.winner!)} won';
           }
+          if (m != null && m.result.isNotEmpty && f.stage != 'group' && f.aRuns == f.bRuns &&
+              f.winner != null && f.winner != 'tie' && f.winner != 'nr') {
+            result = '${m.result}. ${t.teamName(f.winner!)} go through';
+          }
         }
         return {
           'id': f.id,
           'stage': stageOf(f),
-          'a': f.teamA.isEmpty ? 'TBD' : t.teamName(f.teamA),
-          'b': f.teamB.isEmpty ? 'TBD' : t.teamName(f.teamB),
+          'a': f.teamA.isNotEmpty ? t.teamName(f.teamA) : f.srcA.isNotEmpty ? describeSource(t, f.srcA) : 'TBD',
+          'b': f.teamB.isNotEmpty ? t.teamName(f.teamB) : f.srcB.isNotEmpty ? describeSource(t, f.srcB) : 'TBD',
           'starts_at': f.startsAt.toUtc().toIso8601String(),
           'venue': f.ground,
           'status': m?.status == MatchStatus.live ? 'live' : f.status,

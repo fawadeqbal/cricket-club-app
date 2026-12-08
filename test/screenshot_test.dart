@@ -17,7 +17,9 @@ import 'package:cricket_club/live/overlay.dart';
 import 'package:cricket_club/screens/money/statement_screen.dart';
 import 'package:cricket_club/screens/players/player_screens.dart';
 import 'package:cricket_club/screens/teams/teams_screens.dart';
+import 'package:cricket_club/screens/tournaments/tournament_report_screen.dart';
 import 'package:cricket_club/screens/tournaments/tournament_screen.dart';
+import 'package:cricket_club/screens/tournaments/tournaments_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -122,6 +124,25 @@ void main() {
   testWidgets('scorecard', (t) => shot(t, 'scorecard', push: const ScorecardScreen(matchId: 'match_live')));
   testWidgets('statement', (t) => shot(t, 'statement', push: const StatementScreen()));
   testWidgets('points', (t) => shot(t, 'tournament', push: const TournamentScreen(tournamentId: 'tour1')));
+  testWidgets('tournament_create', (t) => shot(t, 'tournament_create',
+      push: const CreateTournamentScreen(),
+      then: (t, s) async {
+        await t.enterText(find.byType(TextField).at(1), 'Lions\nEagles\nFalcons\nTigers\nHawks\nSharks\nKings\nStars');
+        await t.pumpAndSettle();
+        await t.drag(find.byType(ListView).first, const Offset(0, -260));
+      }));
+  testWidgets('tournament_knockouts', (t) => shot(t, 'tournament_knockouts',
+      push: const TournamentScreen(tournamentId: 'tour1'),
+      then: (t, s) async {
+        await t.drag(find.byType(ListView).first, const Offset(0, -3000));
+      }));
+  testWidgets('tournament_report', (t) => shot(t, 'tournament_report', push: const TournamentReportScreen(tournamentId: 'tour1')));
+  testWidgets('tournament_report_batting', (t) => shot(t, 'tournament_report_batting',
+      push: const TournamentReportScreen(tournamentId: 'tour1'),
+      then: (t, s) async {
+        await t.tap(find.text('BATTING'));
+      }));
+  testWidgets('tournament_report_urdu', (t) => shot(t, 'tournament_report_urdu', lang: 'ur', push: const TournamentReportScreen(tournamentId: 'tour1')));
   testWidgets('teams', (t) => shot(t, 'teams', push: const TeamsScreen()));
   testWidgets('squad', (t) => shot(t, 'squad', push: const TeamSquadScreen(teamId: 'team_lions')));
   testWidgets('player', (t) => shot(t, 'player', push: const PlayerProfileScreen(playerId: 'a_m1')));
