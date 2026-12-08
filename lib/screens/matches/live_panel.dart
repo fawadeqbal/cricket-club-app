@@ -56,7 +56,9 @@ class _LiveControlsState extends State<LiveControls> {
   String _clock(Duration d) {
     String two(int n) => n.toString().padLeft(2, '0');
     final h = d.inHours;
-    return h > 0 ? '$h:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}' : '${two(d.inMinutes)}:${two(d.inSeconds % 60)}';
+    return h > 0
+        ? '$h:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}'
+        : '${two(d.inMinutes)}:${two(d.inSeconds % 60)}';
   }
 
   @override
@@ -71,63 +73,97 @@ class _LiveControlsState extends State<LiveControls> {
       case LiveState.connecting:
         badge = context.tr('connecting');
       case LiveState.reconnecting:
-        badge = context.tr('reconnecting');
+        badge = live.retryAttempt > 0
+            ? context.tr('retry_n', {'n': live.retryAttempt, 'max': live.retryMax})
+            : context.tr('reconnecting');
       default:
         badge = '● ${context.tr('on_air')}';
     }
     final mbps = live.bitrate / 1000000;
     final good = mbps >= live.settings.bitrate / 1000000 * .6;
     Widget btn(IconData icon, String tip, VoidCallback onTap, {bool red = false}) => Padding(
-          padding: const EdgeInsetsDirectional.only(start: 6),
-          child: Material(
-            color: red ? C.danger : (widget.dark ? Colors.white.withValues(alpha: .14) : Colors.white),
-            shape: CircleBorder(side: red || widget.dark ? BorderSide.none : const BorderSide(color: C.line)),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: onTap,
-              child: Tooltip(
-                message: tip,
-                child: SizedBox(width: 40, height: 40, child: Icon(icon, size: 20, color: red ? Colors.white : fg)),
-              ),
-            ),
+      padding: const EdgeInsetsDirectional.only(start: 6),
+      child: Material(
+        color: red ? C.danger : (widget.dark ? Colors.white.withValues(alpha: .14) : Colors.white),
+        shape: CircleBorder(side: red || widget.dark ? BorderSide.none : const BorderSide(color: C.line)),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Tooltip(
+            message: tip,
+            child: SizedBox(width: 40, height: 40, child: Icon(icon, size: 20, color: red ? Colors.white : fg)),
           ),
-        );
-    return Row(children: [
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: live.state == LiveState.live ? C.danger : C.warn,
-          borderRadius: BorderRadius.circular(10),
         ),
-        child: Text(badge, style: T.inter(12, 700, Colors.white)),
       ),
-      const SizedBox(width: 8),
-      if (live.state == LiveState.live && live.bitrate > 0)
-        Flexible(
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
+    );
+    final reason = live.state == LiveState.reconnecting ? live.retryReason : null;
+    Widget reasonText(int lines) => Tooltip(
+      message: reason!,
+      child: Text(
+        LiveStream.reasonHint(reason) != null ? context.tr(LiveStream.reasonHint(reason)!) : reason,
+        style: T.inter(12, 500, widget.dark ? sub : C.warn),
+        maxLines: lines,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final narrow = box.maxWidth < 440;
+        final row = Row(
+          children: [
             Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: good ? C.success : C.warn),
-            ),
-            const SizedBox(width: 4),
-            Flexible(
-              child: Text(
-                '${context.tr(good ? 'good_conn' : 'weak_conn')} · ${mbps.toStringAsFixed(1)} Mbps',
-                style: T.inter(12, 500, sub),
-                overflow: TextOverflow.ellipsis,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: live.state == LiveState.live ? C.danger : C.warn,
+                borderRadius: BorderRadius.circular(10),
               ),
+              child: Text(badge, style: T.inter(12, 700, Colors.white)),
             ),
-          ]),
-        )
-      else
-        const Spacer(),
-      if (live.state == LiveState.live && live.bitrate > 0) const Spacer(),
-      btn(live.muted ? Icons.mic_off : Icons.mic_none,
-          context.tr(live.muted ? 'unmute_mic' : 'mute_mic'), live.toggleMute),
-      btn(Icons.cameraswitch_outlined, context.tr('switch_camera'), live.switchCamera),
-      btn(Icons.stop_rounded, context.tr('end_stream'), widget.onStop, red: true),
-    ]);
+            const SizedBox(width: 8),
+            if (live.state == LiveState.live && live.bitrate > 0)
+              Expanded(
+                child: Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: good ? C.success : C.warn),
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        '${context.tr(good ? 'good_conn' : 'weak_conn')} · ${mbps.toStringAsFixed(1)} Mbps',
+                        style: T.inter(12, 500, sub),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (reason != null && !narrow)
+              Expanded(child: reasonText(2))
+            else
+              const Spacer(),
+            btn(
+              live.muted ? Icons.mic_off : Icons.mic_none,
+              context.tr(live.muted ? 'unmute_mic' : 'mute_mic'),
+              live.toggleMute,
+            ),
+            btn(Icons.cameraswitch_outlined, context.tr('switch_camera'), live.switchCamera),
+            btn(Icons.stop_rounded, context.tr('end_stream'), widget.onStop, red: true),
+          ],
+        );
+        if (reason == null || !narrow) return row;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            row,
+            Padding(padding: const EdgeInsets.only(top: 4), child: reasonText(2)),
+          ],
+        );
+      },
+    );
   }
 }
 
@@ -139,16 +175,19 @@ class GoLiveCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        decoration: BoxDecoration(
-          color: C.g50,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFF9FB5AB), width: 1.5),
-        ),
-        child: Stack(children: [
-          Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
+    decoration: BoxDecoration(
+      color: C.g50,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: const Color(0xFF9FB5AB), width: 1.5),
+    ),
+    child: Stack(
+      children: [
+        Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 const IconCircle(Icons.videocam_outlined),
                 const SizedBox(height: 8),
                 Text(context.tr('stream_this'), style: T.title, textAlign: TextAlign.center),
@@ -159,27 +198,32 @@ class GoLiveCard extends StatelessWidget {
                   style: FilledButton.styleFrom(backgroundColor: C.danger),
                   onPressed: onGoLive,
                   icon: const Icon(Icons.circle, size: 10),
-                  label: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text(context.tr('go_live')),
-                    if (!isPro) ...[const SizedBox(width: 6), const StatusBadge.pro()],
-                  ]),
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(context.tr('go_live')),
+                      if (!isPro) ...[const SizedBox(width: 6), const StatusBadge.pro()],
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Text(context.tr('not_streaming_hint'), style: T.help, textAlign: TextAlign.center),
-              ]),
+              ],
             ),
           ),
-          PositionedDirectional(
-            top: 0,
-            end: 0,
-            child: IconButton(
-              tooltip: context.tr('not_streaming'),
-              icon: const Icon(Icons.close, color: C.muted, size: 20),
-              onPressed: onHide,
-            ),
+        ),
+        PositionedDirectional(
+          top: 0,
+          end: 0,
+          child: IconButton(
+            tooltip: context.tr('not_streaming'),
+            icon: const Icon(Icons.close, color: C.muted, size: 20),
+            onPressed: onHide,
           ),
-        ]),
-      );
+        ),
+      ],
+    ),
+  );
 }
 
 /// Not streaming: the last few overs ball by ball, and what's needed.
@@ -198,51 +242,63 @@ class RecentOversPanel extends StatelessWidget {
     for (var i = done - 1; i >= 0 && overs.length < 3; i--) {
       overs.add((i + 1, inn.overs[i]));
     }
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      AppCard(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text(context.tr('recent_overs').toUpperCase(), style: T.label)),
-            Text(context.tr('runs_col'), style: T.help),
-          ]),
-          const SizedBox(height: 6),
-          if (overs.isEmpty) Text('—', style: T.sub),
-          for (final (n, balls) in overs)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(children: [
-                SizedBox(width: 48, child: Text(context.tr('ov_n', {'n': n}), style: T.inter(13, 600, C.ink))),
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(children: [
-                      for (final b in balls) ...[
-                        Transform.scale(scale: .8, child: BallChip(b.label)),
-                      ],
-                    ]),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppCard(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text(context.tr('recent_overs').toUpperCase(), style: T.label)),
+                  Text(context.tr('runs_col'), style: T.help),
+                ],
+              ),
+              const SizedBox(height: 6),
+              if (overs.isEmpty) Text('—', style: T.sub),
+              for (final (n, balls) in overs)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    children: [
+                      SizedBox(width: 48, child: Text(context.tr('ov_n', {'n': n}), style: T.inter(13, 600, C.ink))),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final b in balls) ...[Transform.scale(scale: .8, child: BallChip(b.label))],
+                            ],
+                          ),
+                        ),
+                      ),
+                      Text('${balls.fold<int>(0, (s, b) => s + b.total)}', style: T.inter(13, 600, C.muted)),
+                    ],
                   ),
                 ),
-                Text('${balls.fold<int>(0, (s, b) => s + b.total)}', style: T.inter(13, 600, C.muted)),
-              ]),
-            ),
-          if (footer != null) ...[
-            const SizedBox(height: 4),
-            Text(footer!, style: T.sub, maxLines: 2, overflow: TextOverflow.ellipsis),
-          ],
-        ]),
-      ),
-      if (need != null) ...[
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(color: C.g700, borderRadius: BorderRadius.circular(10)),
-          child: Row(children: [
-            Expanded(child: Text(need!, style: T.grotesk(16, 700, Colors.white))),
-            if (needSub != null) Text(needSub!, style: T.inter(12, 500, const Color(0xFFCFE7DC))),
-          ]),
+              if (footer != null) ...[
+                const SizedBox(height: 4),
+                Text(footer!, style: T.sub, maxLines: 2, overflow: TextOverflow.ellipsis),
+              ],
+            ],
+          ),
         ),
+        if (need != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(color: C.g700, borderRadius: BorderRadius.circular(10)),
+            child: Row(
+              children: [
+                Expanded(child: Text(need!, style: T.grotesk(16, 700, Colors.white))),
+                if (needSub != null) Text(needSub!, style: T.inter(12, 500, const Color(0xFFCFE7DC))),
+              ],
+            ),
+          ),
+        ],
       ],
-    ]);
+    );
   }
 }

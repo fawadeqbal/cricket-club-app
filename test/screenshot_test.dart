@@ -14,6 +14,7 @@ import 'package:cricket_club/screens/matches/scorecard_screen.dart';
 import 'package:cricket_club/screens/matches/scoring_screen.dart';
 import 'package:cricket_club/screens/matches/go_live_screen.dart';
 import 'package:cricket_club/live/overlay.dart';
+import 'package:cricket_club/live/live_stream.dart';
 import 'package:cricket_club/screens/money/statement_screen.dart';
 import 'package:cricket_club/screens/players/player_screens.dart';
 import 'package:cricket_club/screens/teams/teams_screens.dart';
@@ -88,6 +89,30 @@ void main() {
       prefs: {'live.hidden': ['match_live']}, push: const ScoringScreen(matchId: 'match_live')));
   testWidgets('scoring_landscape_not_streaming', (t) => shot(t, 'scoring_landscape_not_streaming',
       landscape: true, prefs: {'live.hidden': ['match_live']}, push: const ScoringScreen(matchId: 'match_live')));
+  // Live: the camera picture must stay clear of every card.
+  Future<void> streaming(WidgetTester t, String name, {bool landscape = false}) async {
+    t.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('cricket_club/live'), (_) async => null);
+    final live = LiveStream.instance
+      ..textureId = 1
+      ..matchId = 'match_live'
+      ..state = LiveState.reconnecting
+      ..retryReason = 'Connection refused'
+      ..retryAttempt = 2;
+    try {
+      await shot(t, name, landscape: landscape, push: const ScoringScreen(matchId: 'match_live'));
+    } finally {
+      live
+        ..textureId = null
+        ..matchId = null
+        ..state = LiveState.off
+        ..retryReason = null
+        ..retryAttempt = 0;
+    }
+  }
+
+  testWidgets('scoring_live', (t) => streaming(t, 'scoring_live'));
+  testWidgets('scoring_landscape_live', (t) => streaming(t, 'scoring_landscape_live', landscape: true));
   testWidgets('go_live', (t) => shot(t, 'go_live', push: const GoLiveScreen(matchId: 'match_live', innings: 1)));
   testWidgets('stream_key_help', (t) => shot(t, 'stream_key_help', push: const StreamKeyHelpScreen()));
   testWidgets('stream_overlay', (t) async {

@@ -92,6 +92,9 @@ class LiveStream extends ChangeNotifier {
   String? matchId;
   String? error;
   int bitrate = 0; // bits per second, while live
+  /// While reconnecting: why the last try failed, and which try this is.
+  String? retryReason;
+  int retryAttempt = 0, retryMax = 10;
   DateTime? liveSince;
   bool muted = false;
   LiveSettings settings = LiveSettings();
@@ -110,8 +113,13 @@ class LiveStream extends ChangeNotifier {
           state = LiveState.live;
           liveSince ??= DateTime.now();
           error = null;
+          retryReason = null;
+          retryAttempt = 0;
         case 'reconnecting':
           state = LiveState.reconnecting;
+          retryReason = m['reason'] as String?;
+          retryAttempt = (m['attempt'] as num?)?.toInt() ?? retryAttempt + 1;
+          retryMax = (m['max'] as num?)?.toInt() ?? retryMax;
         case 'bitrate':
           bitrate = (m['bps'] as num).toInt();
         case 'failed':
@@ -127,6 +135,22 @@ class LiveStream extends ChangeNotifier {
       }
       notifyListeners();
     });
+  }
+
+  /// A plain-words hint for a connection error from the phone's network
+  /// stack: 'no_internet' or 'fb_closed' (both translation keys), or null.
+  static String? reasonHint(String? reason) {
+    final r = (reason ?? '').toLowerCase();
+    if (r.isEmpty) return null;
+    if (r.contains('resolve') || r.contains('unreachable') || r.contains('timeout') ||
+        r.contains('timed out') || r.contains('network')) {
+      return 'no_internet';
+    }
+    if (r.contains('refused') || r.contains('broken pipe') || r.contains('reset') ||
+        r.contains('closed') || r.contains('eof')) {
+      return 'fb_closed';
+    }
+    return null;
   }
 
   Future<bool> askPermissions() async => await _ch.invokeMethod<bool>('permissions') ?? false;
@@ -151,6 +175,8 @@ class LiveStream extends ChangeNotifier {
 
   Future<void> start() async {
     error = null;
+    retryReason = null;
+    retryAttempt = 0;
     liveSince = null;
     state = LiveState.connecting;
     notifyListeners();

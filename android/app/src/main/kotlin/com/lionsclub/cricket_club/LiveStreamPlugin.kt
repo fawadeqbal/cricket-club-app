@@ -42,6 +42,7 @@ class LiveStreamPlugin(
 
     companion object {
         const val PERMISSION_REQUEST = 7301
+        const val MAX_RETRIES = 10
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -55,6 +56,7 @@ class LiveStreamPlugin(
     private var width = 1280
     private var height = 720
     private var url: String? = null
+    private var attempts = 0
     private var pendingPermission: MethodChannel.Result? = null
 
     init {
@@ -139,7 +141,7 @@ class LiveStreamPlugin(
             // Keeps the picture upright whether the phone stands upright or
             // lies sideways on the tripod. The stream itself stays 16:9.
             getGlInterface().autoHandleOrientation = true
-            getStreamClient().setReTries(10)
+            getStreamClient().setReTries(MAX_RETRIES)
         }
         val ok = s.prepareVideo(width, height, bitrate, fps = 30) &&
             s.prepareAudio(44100, true, 128_000, echoCanceler = true, noiseSuppressor = true)
@@ -186,6 +188,7 @@ class LiveStreamPlugin(
         val s = stream ?: throw IllegalStateException("Open the camera first")
         if (s.isStreaming) return
         url = endPoint
+        attempts = 0
         emit("connecting")
         s.startStream(endPoint)
         keepScreenOn(true)
@@ -230,12 +233,16 @@ class LiveStreamPlugin(
 
     override fun onConnectionStarted(url: String) = emit("connecting")
 
-    override fun onConnectionSuccess() = emit("live")
+    override fun onConnectionSuccess() {
+        attempts = 0
+        emit("live")
+    }
 
     override fun onConnectionFailed(reason: String) {
         val s = stream
         if (s != null && s.getStreamClient().reTry(5000, reason, null)) {
-            emit("reconnecting", mapOf("reason" to reason))
+            attempts++
+            emit("reconnecting", mapOf("reason" to reason, "attempt" to attempts, "max" to MAX_RETRIES))
         } else {
             main.post { stopStreaming() }
             emit("failed", mapOf("reason" to reason))
