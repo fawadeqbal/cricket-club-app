@@ -96,7 +96,7 @@ class _FacebookStartCardState extends State<FacebookStartCard> {
     try {
       final settings = await LiveSettings.load(repo: repo);
       final row = await repo.loadClubLive();
-      final pages = settings.destinations.where((d) => d.hasDbId && !d.pending && d.key.trim().isNotEmpty).toList();
+      final pages = settings.destinations.where((d) => d.hasDbId && !d.pending && d.usable).toList();
       if (row == null || pages.isEmpty) return;
       final club = ClubLive.fromRow(row);
       ch

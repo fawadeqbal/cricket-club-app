@@ -75,12 +75,17 @@ class _DestinationListState extends State<DestinationList> {
                 const SizedBox(width: 6),
                 Flexible(child: Text(destinationTitle(context, d), style: T.title, overflow: TextOverflow.ellipsis)),
               ]),
-              subtitle: Text('${_kindLabel(context, d.kind)} · ${d.masked}', style: T.sub),
-              trailing: IconButton(
-                tooltip: context.tr('edit_destination'),
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: () => _edit(d),
-              ),
+              subtitle: Text(
+                  d.connected ? context.tr('fbl_connected_sub') : '${_kindLabel(context, d.kind)} · ${d.masked}',
+                  style: T.sub),
+              // A connected page is managed in More › Facebook live.
+              trailing: d.connected
+                  ? null
+                  : IconButton(
+                      tooltip: context.tr('edit_destination'),
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: () => _edit(d),
+                    ),
             ),
         ]),
       const SizedBox(height: 8),

@@ -195,4 +195,24 @@ void main() {
     expect(looksLikeFbKey('hello there'), isFalse);
     expect(looksLikeFbKey('FB-'), isFalse);
   });
+
+  test('a connected page goes live through the server, with no key', () {
+    final d = LiveDestination.fromRow({'id': 'a', 'name': 'Lions CC', 'kind': 'page', 'stream_key': '', 'fb_page_id': '1047'});
+    expect(d.connected, isTrue);
+    expect(d.usable, isTrue);
+    expect(d.toRow(), {'id': 'a', 'name': 'Lions CC', 'kind': 'page', 'stream_key': '', 'fb_page_id': '1047'});
+    expect(LiveDestination.fromJson(d.toJson()).fbPageId, '1047');
+
+    final k = LiveDestination.fromRow({'id': 'b', 'name': 'Group', 'kind': 'group', 'stream_key': 'FB-1-AB'});
+    expect(k.connected, isFalse);
+    expect(k.toRow().containsKey('fb_page_id'), isFalse);
+    expect(LiveDestination(id: 'c').usable, isFalse);
+
+    // Phone streaming: the server's address for a connected page, the
+    // Facebook server plus key otherwise.
+    final s = LiveSettings(destinations: [d, k], currentId: 'a')..liveUrl = 'rtmps://live-api-s.facebook.com:443/rtmp/LV1';
+    expect(s.url, 'rtmps://live-api-s.facebook.com:443/rtmp/LV1');
+    s.currentId = 'b';
+    expect(s.url, endsWith('/rtmp/FB-1-AB'));
+  });
 }
