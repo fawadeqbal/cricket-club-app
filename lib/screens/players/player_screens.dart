@@ -436,7 +436,7 @@ class _EditPlayerSheetState extends State<EditPlayerSheet> {
         if (l.playerId == id && (l.batted || l.bowled)) involved = true;
       }
     }
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(context.tr('edit_player'), style: T.h2),

@@ -127,6 +127,10 @@ void main() {
     final before = s.data.matches.length;
     nav(t).push(MaterialPageRoute(builder: (_) => const NewMatchScreen(teamB: 'Eagles Gulberg')));
     await t.pumpAndSettle();
+    // No team is picked for side A by default; pick Lions from the recent teams.
+    expect(find.text('Change'), findsOneWidget);
+    await tapText(t, 'Lions');
+    expect(find.text('Change'), findsNWidgets(2));
     await tapText(t, 'Next: players');
     check(t, 'players step');
     expect(find.textContaining('/11'), findsWidgets);

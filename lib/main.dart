@@ -14,6 +14,10 @@ void main() {
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: C.g900,
     statusBarIconBrightness: Brightness.light,
+    // Phones with on-screen back/home buttons: a white bar with dark icons.
+    systemNavigationBarColor: Colors.white,
+    systemNavigationBarIconBrightness: Brightness.dark,
+    systemNavigationBarContrastEnforced: false,
   ));
   runApp(ChangeNotifierProvider(
     create: (_) => AppState()..init(),
@@ -38,6 +42,13 @@ class CricketApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
+      // Keep every screen, sheet and dialog clear of the Android navigation
+      // bar (the back/home buttons at the bottom, or at the side when the phone
+      // is sideways). The app bars still reach up under the status bar.
+      builder: (context, child) => ColoredBox(
+        color: Colors.white,
+        child: SafeArea(top: false, child: child ?? const SizedBox()),
+      ),
       home: switch (s.stage) {
         Stage.loading => const _Splash(),
         Stage.welcome => const WelcomeScreen(),

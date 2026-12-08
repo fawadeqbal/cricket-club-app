@@ -494,7 +494,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
   Future<void> _moreSheet() async {
     final choice = await showAppSheet<String>(
       context,
-      Padding(
+      SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(context.tr('more_options'), style: T.h2),
@@ -1133,7 +1133,7 @@ class _ExtraSheetState extends State<_ExtraSheet> {
       _ => (context.tr('lb_title'), ''),
     };
     final isBye = widget.extra == Extra.bye || widget.extra == Extra.legBye;
-    return Padding(
+    return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(title, style: T.h2),
@@ -1348,7 +1348,7 @@ class _LatePlayerSheetState extends State<_LatePlayerSheet> {
     final found = teamId == null || name.text.trim().length < 2
         ? <ClubPlayer>[]
         : s.similarIn(teamId, name.text).where((p) => m.player(p.id) == null).toList();
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(context.tr('add_to_match'), style: T.h2),

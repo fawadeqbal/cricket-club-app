@@ -539,7 +539,7 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
       if (n >= 11 || planned[side] != null) continue;
       final choice = await showAppSheet<String>(
         context,
-        Padding(
+        SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(context.tr('only_n_picked', {'n': n, 'team': _team(side)!.name}), style: T.h2),
