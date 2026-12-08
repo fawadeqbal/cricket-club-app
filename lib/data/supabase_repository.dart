@@ -164,6 +164,38 @@ class SupabaseRepository extends Repository {
   @override
   Future<void> deleteLiveDestination(String id) => db.from('live_destinations').delete().eq('id', id);
 
+  static const _cameraCols =
+      'id, token, match_id, destination_id, title, state, camera, camera_seen_at, relay, live_since, '
+      'stop_requested, ended_at, created_at, overlay_seq, show_strip, show_popups';
+
+  @override
+  bool get supportsCameraLinks => true;
+
+  @override
+  Future<Map<String, dynamic>?> createCameraLink(Map<String, dynamic> row) async =>
+      await db.from('live_cameras').insert({...row, 'club_id': clubId}).select(_cameraCols).single();
+
+  @override
+  Future<Map<String, dynamic>?> loadCameraLink(String matchId) async => await db
+      .from('live_cameras')
+      .select(_cameraCols)
+      .eq('club_id', clubId)
+      .eq('match_id', matchId)
+      .eq('stop_requested', false)
+      .neq('state', 'ended')
+      .gte('created_at', DateTime.now().toUtc().subtract(const Duration(days: 1)).toIso8601String())
+      .order('created_at', ascending: false)
+      .limit(1)
+      .maybeSingle();
+
+  @override
+  Future<Map<String, dynamic>?> cameraLinkStatus(String id) async =>
+      await db.from('live_cameras').select(_cameraCols).eq('id', id).maybeSingle();
+
+  @override
+  Future<void> updateCameraLink(String id, Map<String, dynamic> fields) =>
+      db.from('live_cameras').update(fields).eq('id', id);
+
   @override
   Future<void> saveClub(Club c) async {
     await cache.saveClub(c);

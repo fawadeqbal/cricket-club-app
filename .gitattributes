@@ -1,0 +1,4 @@
+# Files that run on the Linux relay server keep LF line endings, even when
+# checked out or archived on Windows (bash can't run CRLF scripts).
+relay/** text eol=lf
+*.sh text eol=lf

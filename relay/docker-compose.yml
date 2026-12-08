@@ -1,0 +1,36 @@
+# Cricket camera relay: takes the camera web page's WebRTC video and sends it
+# to Facebook over RTMPS. See relay/README.md.
+name: cricket-relay
+
+services:
+  mediamtx:
+    image: bluenviron/mediamtx:${MEDIAMTX_VERSION:-latest}
+    container_name: cricket-relay-mediamtx
+    restart: unless-stopped
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+    ports:
+      # WebRTC media. The WHIP request itself comes through Caddy on 443.
+      - "8189:8189/udp"
+      - "8189:8189/tcp"
+    networks: [global-proxy, relay]
+    mem_limit: 256m
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+  worker:
+    build: ./worker
+    image: cricket-relay-worker:latest
+    container_name: cricket-relay-worker
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MEDIAMTX_API: http://cricket-relay-mediamtx:9997
+      MEDIAMTX_RTSP: rtsp://cricket-relay-mediamtx:8554
+    networks: [relay]
+    mem_limit: 512m
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+networks:
+  global-proxy:
+    external: true
+  relay: {}

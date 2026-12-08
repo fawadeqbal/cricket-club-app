@@ -28,6 +28,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fake_camera_db.dart';
+
 Future<void> _font(String family, String path) async {
   final l = FontLoader(family)..addFont(Future.value(ByteData.sublistView(File(path).readAsBytesSync())));
   await l.load();
@@ -143,6 +145,68 @@ void main() {
   testWidgets('live_destination_edit', (t) => shot(t, 'live_destination_edit',
       push: DestinationEditScreen(
           settings: LiveSettings(), dest: LiveDestination(id: 'a', name: 'Lions CC page', key: 'FB-123-ABCD'))));
+  // Camera link: this phone only scores; another phone or laptop films
+  // through the web page. [row] is the link as the database has it.
+  Future<void> camera(WidgetTester t, String name,
+      {Map<String, dynamic>? row, bool landscape = false, Map<String, Object> prefs = const {},
+      Future<void> Function(WidgetTester t)? then}) async {
+    SharedPreferences.setMockInitialValues({'demo': true, 'lang': 'en', ...prefs});
+    final s = AppState();
+    await t.runAsync(() => s.init());
+    final db = FakeCameraDb();
+    String ago(Duration d) => DateTime.now().toUtc().subtract(d).toIso8601String();
+    if (row != null) {
+      db.rows['cam1'] = {
+        'id': 'cam1',
+        'token': '7KQ4M2ABXY',
+        'match_id': 'match_live',
+        'created_at': ago(const Duration(minutes: 2)),
+        'stop_requested': false,
+        'overlay_seq': 3,
+        for (final e in row.entries) e.key: e.value is Duration ? ago(e.value as Duration) : e.value,
+      };
+    }
+    s.repo = db;
+    t.view.physicalSize = landscape ? const Size(2340, 1080) : const Size(1080, 2340);
+    t.view.devicePixelRatio = 2.75;
+    await t.pumpWidget(ChangeNotifierProvider.value(value: s, child: const CricketApp()));
+    await t.pumpAndSettle();
+    t.state<NavigatorState>(find.byType(Navigator).first)
+        .push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live')));
+    await t.pumpAndSettle();
+    if (then != null) {
+      await then(t);
+      await t.pumpAndSettle();
+    }
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
+    // Leave the screen so its timers stop.
+    await t.pumpWidget(const SizedBox());
+  }
+
+  const camLive = {
+    'state': 'live',
+    'camera_seen_at': Duration(seconds: 1),
+    'live_since': Duration(minutes: 42, seconds: 18),
+    'camera': {'device': 'Android phone', 'height': 720, 'kbps': 2400, 'fps': 30},
+    'relay': {'state': 'sending'},
+  };
+  testWidgets('scoring_camera_offer', (t) => camera(t, 'scoring_camera_offer'));
+  testWidgets('scoring_camera_waiting', (t) => camera(t, 'scoring_camera_waiting', row: {'state': 'waiting'}));
+  testWidgets('scoring_camera_live', (t) => camera(t, 'scoring_camera_live', row: camLive));
+  testWidgets('scoring_camera_landscape_live',
+      (t) => camera(t, 'scoring_camera_landscape_live', row: camLive, landscape: true));
+  testWidgets('scoring_camera_reconnecting', (t) => camera(t, 'scoring_camera_reconnecting', row: {
+        'state': 'reconnecting',
+        'camera_seen_at': const Duration(seconds: 3),
+        'live_since': const Duration(minutes: 12),
+        'camera': {'device': 'Android phone', 'attempt': 2},
+      }));
+  testWidgets('camera_link_pick', (t) => camera(t, 'camera_link_pick',
+      prefs: savedDests, then: (t) => t.tap(find.text('Camera link'))));
+  testWidgets('camera_link_send', (t) => camera(t, 'camera_link_send',
+      row: {'state': 'waiting'}, then: (t) => t.tap(find.text('Send again'))));
+  testWidgets('camera_manage', (t) => camera(t, 'camera_manage',
+      row: camLive, then: (t) => t.tap(find.text('Manage'))));
   testWidgets('stream_key_help', (t) => shot(t, 'stream_key_help', push: const StreamKeyHelpScreen()));
   testWidgets('stream_overlay', (t) async {
     SharedPreferences.setMockInitialValues({'demo': true});

@@ -48,6 +48,29 @@ class OverlayData {
     this.card,
   });
 
+  /// For the camera web page, which draws the same strip (web_public/pub/strip.js).
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        'club': club,
+        'team': team,
+        'teamShort': teamShort,
+        'score': score,
+        'wickets': wickets,
+        'overs': overs,
+        'striker': striker?.toJson(),
+        'nonStriker': nonStriker?.toJson(),
+        'bowlerName': bowlerName,
+        'bowlerFigures': bowlerFigures,
+        'bowlerOvers': bowlerOvers,
+        'thisOver': thisOver,
+        'ballsPerOver': ballsPerOver,
+        'equation': equation,
+        'rates': rates,
+        'ticker': ticker,
+        'popup': popup?.toJson(),
+        'card': card?.toJson(),
+      };
+
   OverlayData withPopup(OverlayPopup? p) => OverlayData(
         title: title,
         club: club,
@@ -152,6 +175,8 @@ class OverlayBatter {
   final String name;
   final int runs, balls;
   const OverlayBatter(this.name, this.runs, this.balls);
+
+  Map<String, dynamic> toJson() => {'name': name, 'runs': runs, 'balls': balls};
 }
 
 enum PopupKind { four, six, wicket }
@@ -161,6 +186,8 @@ class OverlayPopup {
   final PopupKind kind;
   final String title, sub;
   const OverlayPopup(this.kind, this.title, this.sub);
+
+  Map<String, dynamic> toJson() => {'kind': kind.name, 'title': title, 'sub': sub};
 
   /// Pop-up for the last ball of [inn], if it was a boundary or a wicket.
   /// [batterId] is the batter who faced it.
@@ -235,6 +262,19 @@ class OverlayCard {
     required this.foot,
     required this.footSub,
   });
+
+  Map<String, dynamic> toJson() => {
+        'isResult': isResult,
+        'head': head,
+        'headScore': headScore,
+        'headSub': headSub,
+        'leftLabel': leftLabel,
+        'rightLabel': rightLabel,
+        'left': [for (final r in left) [r.$1, r.$2, r.$3]],
+        'right': [for (final r in right) [r.$1, r.$2, r.$3]],
+        'foot': foot,
+        'footSub': footSub,
+      };
 
   static OverlayCard inningsBreak(MatchRecord m) {
     final inn = m.inningsAt(0);
