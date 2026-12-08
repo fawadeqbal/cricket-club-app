@@ -813,13 +813,9 @@ class _ScoringScreenState extends State<ScoringScreen> {
           )
         : null;
 
-    /// The space between the score and the keypad when not streaming:
-    /// Go live, or recent overs.
+    /// The space between the score and the keypad when not streaming: recent
+    /// overs. Going live is in the ⋮ menu.
     Widget gap() {
-      if (!_liveHidden && LiveStream.supported && !_camOn) {
-        final card = GoLiveCard(onGoLive: _goLive, onHide: () => _hideLive(true), isPro: app.isPro);
-        return land ? AspectRatio(aspectRatio: 16 / 9, child: card) : SizedBox(height: 230, child: card);
-      }
       return RecentOversPanel(
         inn: inn,
         need: needText,
@@ -957,7 +953,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
     }
 
     if (land) {
-      // Phone sideways, not live: Go live or recent overs on the left, keypad on the right.
+      // Phone sideways, not live: recent overs on the left, keypad on the right.
       return Scaffold(
         appBar: appBar,
         backgroundColor: C.ground,
@@ -975,9 +971,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
                       width: leftW,
                       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         Expanded(
-                          child: (!_liveHidden && LiveStream.supported && !_camOn)
-                                  ? GoLiveCard(onGoLive: _goLive, onHide: () => _hideLive(true), isPro: app.isPro)
-                                  : SingleChildScrollView(child: gap()),
+                          child: SingleChildScrollView(child: gap()),
                         ),
                         const SizedBox(height: 8),
                         playersCard,
@@ -1037,13 +1031,6 @@ class _ScoringScreenState extends State<ScoringScreen> {
                   const SizedBox(width: 6),
                   _info('${context.tr('pship')} ', '${p?.runs ?? 0} (${p?.balls ?? 0})'),
                 ]),
-                if (needText != null && !_liveHidden) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    '$needText · ${context.tr('target')} ${inn.rules.target} · ${context.tr('crr')} ${inn.runRate.toStringAsFixed(2)}',
-                    style: T.inter(13, 600, C.g700),
-                  ),
-                ],
                 if (prompt != null) ...[const SizedBox(height: 12), prompt],
                 const SizedBox(height: 10),
                 SizedBox(width: double.infinity, child: gap()),
