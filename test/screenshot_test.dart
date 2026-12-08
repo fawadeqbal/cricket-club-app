@@ -9,12 +9,15 @@ import 'package:cricket_club/data/app_state.dart';
 import 'package:cricket_club/main.dart';
 import 'package:cricket_club/public/share_sheet.dart';
 import 'package:cricket_club/screens/matches/awards_screens.dart';
+import 'package:cricket_club/screens/matches/facebook_start_card.dart';
 import 'package:cricket_club/screens/matches/new_match_screen.dart';
+import 'package:cricket_club/screens/more/facebook_live_screen.dart';
 import 'package:cricket_club/screens/matches/scorecard_screen.dart';
 import 'package:cricket_club/screens/matches/scoring_screen.dart';
 import 'package:cricket_club/screens/matches/go_live_screen.dart';
 import 'package:cricket_club/screens/matches/live_destinations.dart';
 import 'package:cricket_club/live/overlay.dart';
+import 'package:cricket_club/models/models.dart';
 import 'package:cricket_club/live/live_stream.dart';
 import 'package:cricket_club/screens/money/statement_screen.dart';
 import 'package:cricket_club/screens/players/player_screens.dart';
@@ -88,10 +91,6 @@ void main() {
   testWidgets('scoring', (t) => shot(t, 'scoring', push: const ScoringScreen(matchId: 'match_live')));
   testWidgets('scoring_landscape', (t) =>
       shot(t, 'scoring_landscape', landscape: true, push: const ScoringScreen(matchId: 'match_live')));
-  testWidgets('scoring_not_streaming', (t) => shot(t, 'scoring_not_streaming',
-      prefs: {'live.hidden': ['match_live']}, push: const ScoringScreen(matchId: 'match_live')));
-  testWidgets('scoring_landscape_not_streaming', (t) => shot(t, 'scoring_landscape_not_streaming',
-      landscape: true, prefs: {'live.hidden': ['match_live']}, push: const ScoringScreen(matchId: 'match_live')));
   // Live: the camera picture must stay clear of every card.
   Future<void> streaming(WidgetTester t, String name, {bool landscape = false, bool lowered = false}) async {
     t.binding.defaultBinaryMessenger
@@ -190,7 +189,6 @@ void main() {
     'camera': {'device': 'Android phone', 'height': 720, 'kbps': 2400, 'fps': 30},
     'relay': {'state': 'sending'},
   };
-  testWidgets('scoring_camera_offer', (t) => camera(t, 'scoring_camera_offer'));
   testWidgets('scoring_camera_waiting', (t) => camera(t, 'scoring_camera_waiting', row: {'state': 'waiting'}));
   testWidgets('scoring_camera_live', (t) => camera(t, 'scoring_camera_live', row: camLive));
   testWidgets('scoring_camera_landscape_live',
@@ -201,13 +199,85 @@ void main() {
         'live_since': const Duration(minutes: 12),
         'camera': {'device': 'Android phone', 'attempt': 2},
       }));
-  testWidgets('camera_link_pick', (t) => camera(t, 'camera_link_pick',
-      prefs: savedDests, then: (t) => t.tap(find.text('Camera link'))));
+  testWidgets('camera_link_pick', (t) => camera(t, 'camera_link_pick', prefs: savedDests, then: (t) async {
+        await t.tap(find.byType(PopupMenuButton<String>));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Film on another phone or laptop'));
+      }));
   testWidgets('camera_link_send', (t) => camera(t, 'camera_link_send',
       row: {'state': 'waiting'}, then: (t) => t.tap(find.text('Send again'))));
   testWidgets('camera_manage', (t) => camera(t, 'camera_manage',
       row: camLive, then: (t) => t.tap(find.text('Manage'))));
   testWidgets('stream_key_help', (t) => shot(t, 'stream_key_help', push: const StreamKeyHelpScreen()));
+
+  // Facebook live, set up once in More, then on by itself for every match.
+  const clubPages = {
+    'live.dests': '[{"id":"0b6c1f2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e","name":"Lions CC page","kind":"page","key":"FB-1234567890-0-Ab9Q"},'
+        '{"id":"7e1d2c3b-4a59-4687-9a0b-1c2d3e4f5a6b","name":"Lions CC juniors","kind":"group","key":"FB-555-0-WXYZ"}]',
+  };
+  Map<String, dynamic> clubRow({bool open = true}) => {
+        'destination_id': '0b6c1f2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e',
+        'auto_start': true,
+        'show_strip': true,
+        'show_popups': true,
+        'end_after_result': true,
+        'camera_token': 'LIONS7K2345A',
+        'camera': {'device': 'Android phone', 'battery': {'level': 64}},
+        if (open) 'camera_seen_at': DateTime.now().toUtc().subtract(const Duration(seconds: 2)).toIso8601String(),
+      };
+  Future<void> fb(WidgetTester t, String name, Widget screen,
+      {Map<String, dynamic>? club,
+      Map<String, Object> prefs = const {},
+      bool pro = false,
+      Future<void> Function(WidgetTester t)? then}) async {
+    SharedPreferences.setMockInitialValues({'demo': true, 'lang': 'en', ...prefs});
+    final s = AppState();
+    await t.runAsync(() => s.init());
+    s.repo = FakeCameraDb()..clubLive = club;
+    if (pro) s.club.plan = Plan.pro;
+    t.view.physicalSize = const Size(1080, 2340);
+    t.view.devicePixelRatio = 2.75;
+    await t.pumpWidget(ChangeNotifierProvider.value(value: s, child: const CricketApp()));
+    await t.pumpAndSettle();
+    t.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => screen));
+    await t.pumpAndSettle();
+    if (then != null) {
+      await then(t);
+      await t.pumpAndSettle();
+    }
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
+    await t.pumpWidget(const SizedBox());
+  }
+
+  /// The last step of a new match, with the Facebook card above Start.
+  Widget startStep(FbStartChoice ch) => Builder(
+        builder: (context) => Scaffold(
+          appBar: AppBar(title: const Text('New match')),
+          body: ListView(padding: const EdgeInsets.all(16), children: [
+            const Text('Openers can be picked later, when scoring starts.', style: TextStyle(color: Color(0xFF53625C))),
+            FacebookStartCard(choice: ch),
+            Padding(
+              padding: const EdgeInsets.only(top: 24, bottom: 16),
+              child: FilledButton(onPressed: () {}, child: const Text('Start scoring')),
+            ),
+          ]),
+        ),
+      );
+
+  testWidgets('fb_live_intro', (t) => fb(t, 'fb_live_intro', const FacebookLiveScreen()));
+  testWidgets('fb_live_settings',
+      (t) => fb(t, 'fb_live_settings', const FacebookLiveScreen(), club: clubRow(), prefs: clubPages));
+  testWidgets('fb_live_key_guide',
+      (t) => fb(t, 'fb_live_key_guide', FbKeyGuideScreen(settings: LiveSettings(), firstTime: true)));
+  testWidgets('fb_live_key_paste', (t) => fb(t, 'fb_live_key_paste',
+      FbKeyPasteScreen(settings: LiveSettings(), firstTime: true),
+      then: (t) => t.enterText(find.byType(TextField).first, 'FB-1234567890123456-0-AbCdEfGhIjKl')));
+  testWidgets('fb_live_page_sheet', (t) => fb(t, 'fb_live_page_sheet', const FacebookLiveScreen(),
+      club: clubRow(), prefs: clubPages, then: (t) => t.tap(find.text('Lions CC page'))));
+  testWidgets('fb_start_ready', (t) => fb(t, 'fb_start_ready', startStep(FbStartChoice()),
+      club: clubRow(), prefs: clubPages, pro: true));
+  testWidgets('fb_start_camera_closed', (t) => fb(t, 'fb_start_camera_closed', startStep(FbStartChoice()),
+      club: clubRow(open: false), prefs: clubPages, pro: true));
   testWidgets('stream_overlay', (t) async {
     SharedPreferences.setMockInitialValues({'demo': true});
     final s = AppState();

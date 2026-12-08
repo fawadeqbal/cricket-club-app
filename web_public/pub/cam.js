@@ -55,7 +55,7 @@
   function token() {
     var h = (location.hash || '').replace(/^#/, '');
     var q = new URLSearchParams(location.search).get('k');
-    return String(h || q || '').toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 10);
+    return String(h || q || '').toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 12);
   }
 
   // ------------------------------------------------------------- state
@@ -76,8 +76,12 @@
     retryAt: 0, lastError: '',
     stats: { kbps: 0, height: 0, fps: 0, limit: '' }, maxHeight: 0,
     relay: {}, reportOk: 0, reportErr: 0,
-    endedBy: null, battery: null, backAt: 0
+    endedBy: null, battery: null, backAt: 0,
+    // Club camera: a 12-character link the filming phone keeps. It waits on
+    // the Ready screen and joins each match's link by itself.
+    club: '', clubInfo: null, joining: false, done: {}, last: null, soundOff: false
   };
+  if (S.token.length === 12) { S.club = S.token; S.token = ''; }
   window.__cam = S; // read by tests
 
   // ------------------------------------------------------------- media
@@ -342,7 +346,7 @@
     rpc('camera_report', { p_token: S.token, p_state: reportState(), p_camera: cameraInfo(), p_seq: S.seq })
       .then(function (d) {
         S.reportOk = Date.now();
-        if (!d || d.state === 'missing') { show('missing'); return; }
+        if (!d || d.state === 'missing') { if (S.club) end('scorer'); else show('missing'); return; }
         if (d.state === 'ended') { if (S.screen === 'live') end('scorer'); return; }
         var redraw = false;
         if (d.overlay && d.overlay_seq !== S.seq) { S.overlay = d.overlay; S.seq = d.overlay_seq; S.overlayAt = Date.now(); redraw = true; }
@@ -362,8 +366,12 @@
   // ------------------------------------------------------------- actions
   var wakeLock = null;
   function keepAwake() {
-    if (!('wakeLock' in navigator) || S.screen !== 'live') return;
-    navigator.wakeLock.request('screen').then(function (w) { wakeLock = w; }).catch(function () {});
+    if (!('wakeLock' in navigator) || wakeLock || !(S.screen === 'live' || S.screen === 'ready')) return;
+    wakeLock = 'asking';
+    navigator.wakeLock.request('screen').then(function (w) {
+      wakeLock = w;
+      w.addEventListener('release', function () { if (wakeLock === w) wakeLock = null; });
+    }).catch(function () { wakeLock = null; });
   }
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) {
@@ -388,6 +396,7 @@
 
   function end(by) {
     if (S.screen !== 'live') return;
+    if (S.club) return clubEnd(by);
     S.endedBy = by;
     markOffAir();
     clearTimeout(retryTimer); clearTimeout(dropTimer);
@@ -395,7 +404,7 @@
     if (outTrack) { outTrack.stop(); outTrack = null; }
     stopTracks(camStream); camStream = null;
     stopTracks(micStream); micStream = null;
-    if (wakeLock) { wakeLock.release().catch(function () {}); wakeLock = null; }
+    if (wakeLock && wakeLock.release) { wakeLock.release().catch(function () {}); wakeLock = null; }
     S.phase = 'idle';
     show('done');
     report();
@@ -430,12 +439,98 @@
     else if (a === 'strip') { S.strip = !S.strip; drawOverlay(); render(); }
     else if (a === 'retry-now') { if (S.screen === 'live') connect(); }
     else if (a === 'reload') location.reload();
+    else if (a === 'wake') wake();
   });
   app.addEventListener('change', function (e) {
     var t = e.target;
     if (t.name === 'cam') { S.camId = t.value; openCamera(); }
     else if (t.name === 'quality') { S.quality = t.value; render(); }
   });
+
+
+  // ------------------------------------------------------------- club camera
+  // The filming phone keeps one link. It reports every few seconds; when the
+  // scorer starts a match with Live on Facebook on, the answer names that
+  // match's link and the page joins it and goes live by itself.
+  var clubBusy = false;
+  function clubPoll() {
+    if (!S.club || clubBusy) return;
+    clubBusy = true;
+    rpc('club_camera_report', { p_token: S.club, p_camera: cameraInfo() })
+      .then(function (d) {
+        if (!d || d.state === 'missing') { if (S.screen !== 'live') show('missing'); return; }
+        S.clubInfo = d;
+        if (S.screen === 'loading' || S.screen === 'missing') {
+          document.title = (d.club || 'Club') + ' camera';
+          show('ready');
+          openCamera().then(arm);
+        }
+        var l = d.link;
+        if (l && l.token && S.screen === 'ready' && !S.done[l.token]) clubJoin(l);
+        render();
+      })
+      .catch(function () {
+        S.reportErr = Date.now();
+        if (S.screen === 'loading') {
+          app.innerHTML = fullPage('Couldn\'t open the camera link', 'Check the internet connection on this device.') +
+            '<div class="msg"><button type="button" class="btn primary" data-act="reload">Try again</button></div>';
+        } else render();
+      })
+      .then(function () { clubBusy = false; });
+  }
+
+  // Microphone, sound and screen-on, ready before a match starts. Browsers
+  // may keep the sound off until someone taps the page once.
+  function arm() {
+    return openMic().then(function () {
+      audioTrack();
+      if (audioCtx) {
+        audioCtx.onstatechange = function () { S.soundOff = audioCtx.state !== 'running'; render(); };
+        S.soundOff = audioCtx.state !== 'running';
+      }
+      keepAwake();
+      render();
+    });
+  }
+  function wake() {
+    if (audioCtx && audioCtx.state !== 'running') audioCtx.resume().catch(function () {});
+    keepAwake();
+  }
+
+  function clubJoin(l) {
+    if (S.joining || !camStream) return;
+    S.joining = true; render();
+    rpc('camera_join', { p_token: l.token }).then(function (d) {
+      if (!d || d.state === 'missing' || d.state === 'ended') { S.done[l.token] = true; return; }
+      if (S.screen !== 'ready') return;
+      S.token = l.token; S.info = d; S.last = null;
+      S.overlay = d.overlay || null; S.seq = d.overlay_seq == null ? -1 : d.overlay_seq;
+      S.strip = d.show_strip !== false; S.popups = d.show_popups !== false;
+      document.title = 'Camera · ' + (d.title || 'Club Manager');
+      drawOverlay();
+      goLive();
+    }).catch(function () {}).then(function () { S.joining = false; render(); });
+  }
+
+  // A match ended (by the scorer, by its result, or here): back to Ready,
+  // with the camera and microphone still on for the next match.
+  function clubEnd(by) {
+    markOffAir();
+    clearTimeout(retryTimer); clearTimeout(dropTimer);
+    closePc();
+    var tok = S.token;
+    S.done[tok] = true;
+    rpc('camera_report', { p_token: tok, p_state: 'ended', p_camera: cameraInfo(), p_seq: S.seq }).catch(function () {});
+    S.last = { by: by, onAir: S.onAir, score: S.overlay ? scoreLine() : '', title: (S.info && S.info.title) || '' };
+    S.token = ''; S.info = null; S.endedBy = by;
+    S.phase = 'idle'; S.attempt = 0; S.reconnects = 0; S.everLive = false;
+    S.liveSince = 0; S.onAir = 0; S.lastLiveAt = 0; S.retryAt = 0; S.lastError = '';
+    S.overlay = null; S.seq = -1; S.maxHeight = 0; S.relay = {};
+    document.title = ((S.clubInfo && S.clubInfo.club) || 'Club') + ' camera';
+    drawOverlay();
+    show('ready');
+    clubPoll();
+  }
 
   // ------------------------------------------------------------- views
   var shell = null, side = null, stageMsg = null;
@@ -459,29 +554,65 @@
   function setupSide() {
     var i = S.info || {};
     var ready = !!camStream && !!i.relay;
-    var cams = S.cams.length ? S.cams : [{ id: '', label: 'Back camera' }];
     var h = '<div class="head"><div class="ttl sg">Camera for ' + esc(i.title || 'this match') + '</div>' +
       '<div class="sub">' + icon('fb', 'fb') + 'Posts on <b>' + esc(dest()) + '</b></div>' +
       (i.subtitle ? '<div class="sub">' + esc(i.subtitle) + '</div>' : '') + '</div>';
     if (S.camErr) h += '<div class="note bad">' + icon('info') + '<span>' + esc(S.camErr) + '</span></div>';
     h += '<div class="note hint">' + icon('rotate') + '<span>Turn the phone sideways: the picture fills the whole video. Upright works too, cropped.</span></div>';
     if (!i.relay) h += '<div class="note bad">' + icon('info') + '<span>Streaming from a web page isn\'t set up for this club yet.</span></div>';
-    h += '<div class="pair">' +
+    h += pickers();
+    h += '<button type="button" class="tgl" data-act="mic" aria-pressed="' + S.mic + '"><span>Microphone</span><i class="sw' + (S.mic ? ' on' : '') + '"></i></button>';
+    h += '<button type="button" class="tgl" data-act="strip" aria-pressed="' + S.strip + '"><span>Score strip and pop-ups</span><i class="sw' + (S.strip ? ' on' : '') + '"></i></button>';
+    h += '<div class="checks">' +
+      '<div class="ck"><span class="dot ' + (S.overlay ? 'ok' : 'wait') + '"></span><span>' + (S.overlay ? 'Score connected · ' + esc(scoreLine()) : 'Score appears when the scorer taps a ball') + '</span></div>' +
+      batteryLine() + '</div>';
+    h += '<div class="grow"></div>';
+    h += '<button type="button" class="btn danger block golive" data-act="live"' + (ready ? '' : ' disabled') + '>● Go live on Facebook</button>';
+    h += '<div class="fine">Keep this page open. The screen stays on while live.</div>';
+    return h;
+  }
+
+  function batteryLine() {
+    var b = S.battery;
+    return b ? '<div class="ck">' + icon('battery', 's') + '<span>Battery ' + b.level + '%' + (b.charging ? ', charging' : b.level < 40 ? '. Plug in a power bank' : '') + '</span></div>' : '';
+  }
+
+  function pickers() {
+    var cams = S.cams.length ? S.cams : [{ id: '', label: 'Back camera' }];
+    return '<div class="pair">' +
       '<label class="fld"><span>Camera</span><select name="cam">' + cams.map(function (c) {
         return '<option value="' + esc(c.id) + '"' + (c.id === S.camId ? ' selected' : '') + '>' + esc(c.label) + '</option>';
       }).join('') + '</select></label>' +
       '<label class="fld"><span>Quality</span><select name="quality">' + Object.keys(QUALITY).map(function (k) {
         return '<option value="' + k + '"' + (k === S.quality ? ' selected' : '') + '>' + QUALITY[k].label + '</option>';
       }).join('') + '</select></label></div>';
-    h += '<button type="button" class="tgl" data-act="mic" aria-pressed="' + S.mic + '"><span>Microphone</span><i class="sw' + (S.mic ? ' on' : '') + '"></i></button>';
-    h += '<button type="button" class="tgl" data-act="strip" aria-pressed="' + S.strip + '"><span>Score strip and pop-ups</span><i class="sw' + (S.strip ? ' on' : '') + '"></i></button>';
+  }
+
+  function readySide() {
+    var c = S.clubInfo || {}, d = c.destination;
+    var ok = !!camStream && !!c.relay && !!d;
+    var h = '<div class="head"><div class="ttl sg">' + esc((c.club || 'Club') + ' camera') + '</div>' +
+      '<div class="sub">' + icon('fb', 'fb') + (d ? 'Posts on <b>' + esc(d.name) + '</b>' : 'No Facebook page saved yet') + '</div></div>';
+    if (S.camErr) h += '<div class="note bad">' + icon('info') + '<span>' + esc(S.camErr) + '</span></div>';
+    if (!c.relay) h += '<div class="note bad">' + icon('info') + '<span>Streaming from a web page isn\'t set up for this club yet.</span></div>';
+    else if (!d) h += '<div class="note bad">' + icon('info') + '<span>Add your Facebook page in the app first: More › Facebook live.</span></div>';
+    h += '<div class="ready' + (ok ? '' : ' off') + '"><span class="pulse"></span><div><b>' +
+      (S.joining ? 'Starting the match…' : ok ? 'Ready' : 'Not ready yet') + '</b><div>' +
+      (ok ? 'Goes live by itself when the scorer starts a match.' : 'Allow the camera, then keep this page open.') + '</div></div></div>';
+    h += '<div class="note hint">' + icon('rotate') + '<span>Turn the phone sideways: the picture fills the whole video.</span></div>';
+    if (S.soundOff) h += '<button type="button" class="btn primary block" data-act="wake">' + icon('mic', 's') + 'Tap once to turn the sound on</button>';
+    if (S.last) {
+      h += '<div class="note last">' + icon('check', 's') + '<span>Last match ended' + (S.last.score ? ': ' + esc(S.last.score) : '') +
+        '. On air ' + clock(S.last.onAir) + '.</span></div>';
+    }
     h += '<div class="checks">' +
-      '<div class="ck"><span class="dot ' + (S.overlay ? 'ok' : 'wait') + '"></span><span>' + (S.overlay ? 'Score connected · ' + esc(scoreLine()) : 'Score appears when the scorer taps a ball') + '</span></div>' +
-      (S.battery ? '<div class="ck">' + icon('battery', 's') + '<span>Battery ' + S.battery.level + '%' + (S.battery.charging ? ', charging' : S.battery.level < 40 ? '. Plug in a power bank' : '') + '</span></div>' : '') +
-      '</div>';
+      '<div class="ck"><span class="dot ' + (camStream ? 'ok' : 'wait') + '"></span><span>' + (camStream ? 'Camera on' : 'Camera off') + '</span></div>' +
+      '<div class="ck"><span class="dot ' + (micStream && S.mic ? 'ok' : 'wait') + '"></span><span>' + (S.micErr ? esc(S.micErr) : micStream && S.mic ? 'Microphone on' : 'Microphone off') + '</span></div>' +
+      batteryLine() + '</div>';
+    h += pickers();
+    h += '<button type="button" class="tgl" data-act="mic" aria-pressed="' + S.mic + '"><span>Microphone</span><i class="sw' + (S.mic ? ' on' : '') + '"></i></button>';
     h += '<div class="grow"></div>';
-    h += '<button type="button" class="btn danger block golive" data-act="live"' + (ready ? '' : ' disabled') + '>● Go live on Facebook</button>';
-    h += '<div class="fine">Keep this page open. The screen stays on while live.</div>';
+    h += '<div class="fine">Keep this page open and the phone plugged in. Add it to the home screen to open it fast next time.</div>';
     return h;
   }
 
@@ -528,7 +659,12 @@
   function render(force) {
     document.body.className = 'cam-body s-' + S.screen;
     if (S.screen === 'loading') { app.innerHTML = fullPage('Opening the camera link…', ''); return; }
-    if (S.screen === 'missing') { app.innerHTML = fullPage('This camera link doesn\'t work', 'Check that you opened the whole link, or ask the scorer to send a new one.'); return; }
+    if (S.screen === 'missing') {
+      app.innerHTML = S.club
+        ? fullPage('This club camera link doesn\'t work', 'Check that you opened the whole link. The club owner finds it in the app under More › Facebook live.')
+        : fullPage('This camera link doesn\'t work', 'Check that you opened the whole link, or ask the scorer to send a new one.');
+      return;
+    }
     if (S.screen === 'unsupported') { app.innerHTML = fullPage('This browser can\'t stream', 'Open the link in Chrome, Edge or Safari, on a phone or laptop.'); return; }
     if (S.screen === 'ended') {
       app.innerHTML = fullPage('This stream has ended', 'The scorer stopped this camera link. Ask them for a new one to film again.');
@@ -554,14 +690,14 @@
       stageMsg = shell.querySelector('.stage-msg');
     }
     shell.classList.toggle('is-live', S.screen === 'live');
-    var html = S.screen === 'live' ? liveSide() : setupSide();
+    var html = S.screen === 'live' ? liveSide() : S.screen === 'ready' ? readySide() : setupSide();
     if (side.__html !== html) {
       // Don't rebuild the setup panel while a menu is open in it.
       var a = document.activeElement;
-      if (!(S.screen === 'setup' && a && a.tagName === 'SELECT' && side.contains(a))) { side.innerHTML = html; side.__html = html; }
+      if (!(S.screen !== 'live' && a && a.tagName === 'SELECT' && side.contains(a))) { side.innerHTML = html; side.__html = html; }
     }
     var m = '';
-    if (S.screen === 'setup' && !camStream && !S.camErr) m = 'Allow the camera to see the picture';
+    if ((S.screen === 'setup' || S.screen === 'ready') && !camStream && !S.camErr) m = 'Allow the camera to see the picture';
     stageMsg.textContent = m;
     stageMsg.hidden = !m;
   }
@@ -572,6 +708,7 @@
   // ------------------------------------------------------------- start
   function start() {
     if (!window.RTCPeerConnection || !out.captureStream) { show('unsupported'); return; }
+    if (S.club) { render(); clubStart(); return; }
     if (!S.token || S.token.length !== 10) { show('missing'); return; }
     render();
     rpc('camera_join', { p_token: S.token }).then(function (d) {
@@ -589,14 +726,25 @@
       }
       openCamera();
       report();
-      if (navigator.getBattery) navigator.getBattery().then(function (b) {
-        function upd() { S.battery = { level: Math.round(b.level * 100), charging: b.charging }; render(); }
-        upd(); b.addEventListener('levelchange', upd); b.addEventListener('chargingchange', upd);
-      }).catch(function () {});
+      watchBattery();
     }).catch(function () {
       app.innerHTML = fullPage('Couldn\'t open the camera link', 'Check the internet connection on this device.') +
         '<div class="msg"><button type="button" class="btn primary" data-act="reload">Try again</button></div>';
     });
+  }
+  function watchBattery() {
+    if (navigator.getBattery) navigator.getBattery().then(function (b) {
+      function upd() { S.battery = { level: Math.round(b.level * 100), charging: b.charging }; render(); }
+      upd(); b.addEventListener('levelchange', upd); b.addEventListener('chargingchange', upd);
+    }).catch(function () {});
+  }
+  function clubStart() {
+    drawOverlay();
+    watchBattery();
+    clubPoll();
+    setInterval(clubPoll, 2500);
+    // A tap anywhere turns the sound on if the browser held it back.
+    document.addEventListener('pointerdown', function () { if (S.screen === 'ready' || S.screen === 'live') wake(); });
   }
   start();
 })();

@@ -181,65 +181,6 @@ class _LiveControlsState extends State<LiveControls> {
   }
 }
 
-/// Before going live: invites the scorer to stream, with ✕ to say no.
-class GoLiveCard extends StatelessWidget {
-  final VoidCallback onGoLive, onHide;
-  final bool isPro;
-  const GoLiveCard({super.key, required this.onGoLive, required this.onHide, required this.isPro});
-
-  @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(
-      color: C.g50,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: const Color(0xFF9FB5AB), width: 1.5),
-    ),
-    child: Stack(
-      children: [
-        Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const IconCircle(Icons.videocam_outlined),
-                const SizedBox(height: 8),
-                Text(context.tr('stream_this'), style: T.title, textAlign: TextAlign.center),
-                const SizedBox(height: 4),
-                Text(context.tr('stream_this_sub'), style: T.sub, textAlign: TextAlign.center),
-                const SizedBox(height: 10),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(backgroundColor: C.danger),
-                  onPressed: onGoLive,
-                  icon: const Icon(Icons.circle, size: 10),
-                  label: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(context.tr('go_live')),
-                      if (!isPro) ...[const SizedBox(width: 6), const StatusBadge.pro()],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(context.tr('not_streaming_hint'), style: T.help, textAlign: TextAlign.center),
-              ],
-            ),
-          ),
-        ),
-        PositionedDirectional(
-          top: 0,
-          end: 0,
-          child: IconButton(
-            tooltip: context.tr('not_streaming'),
-            icon: const Icon(Icons.close, color: C.muted, size: 20),
-            onPressed: onHide,
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
 /// Not streaming: the last few overs ball by ball, and what's needed.
 class RecentOversPanel extends StatelessWidget {
   final Innings inn;

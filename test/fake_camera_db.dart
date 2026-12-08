@@ -1,11 +1,32 @@
 import 'package:cricket_club/data/local_repository.dart';
 
-/// Stands in for the club's database: keeps live_cameras rows in memory.
+/// Stands in for the club's database: keeps live_cameras rows, and the
+/// club's Facebook live settings (club_live), in memory.
 class FakeCameraDb extends LocalRepository {
   final rows = <String, Map<String, dynamic>>{};
   final updates = <Map<String, dynamic>>[];
+  Map<String, dynamic>? clubLive;
   bool offline = false;
   int _n = 0;
+
+  @override
+  Future<Map<String, dynamic>?> loadClubLive() async => clubLive == null ? null : Map.of(clubLive!);
+
+  @override
+  Future<Map<String, dynamic>?> saveClubLive(Map<String, dynamic> fields) async {
+    if (offline) throw StateError('offline');
+    clubLive = {
+      'auto_start': true,
+      'show_strip': true,
+      'show_popups': true,
+      'end_after_result': true,
+      'camera_token': 'LIONS7K2345A',
+      'camera': <String, dynamic>{},
+      ...?clubLive,
+      ...fields,
+    };
+    return Map.of(clubLive!);
+  }
 
   @override
   bool get supportsCameraLinks => true;

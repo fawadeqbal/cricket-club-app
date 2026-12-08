@@ -19,7 +19,9 @@ class CameraLink {
   Map<String, dynamic> camera; // device, height, kbps, fps, attempt, reconnects, error ...
   Map<String, dynamic> relay; // state: sending | retrying | idle, note
   DateTime? seenAt, liveSince, endedAt;
+  DateTime? endAt; // set a minute after the result: the link stops by itself then
   bool stopRequested;
+  bool auto; // made by Start match for the club camera
   int seq;
   bool strip, popups;
 
@@ -35,7 +37,9 @@ class CameraLink {
     this.seenAt,
     this.liveSince,
     this.endedAt,
+    this.endAt,
     this.stopRequested = false,
+    this.auto = false,
     this.seq = 0,
     this.strip = true,
     this.popups = true,
@@ -49,6 +53,7 @@ class CameraLink {
         matchId: '${r['match_id'] ?? ''}',
         destinationId: r['destination_id'] as String?,
         createdAt: _time(r['created_at']) ?? DateTime.now(),
+        auto: r['auto'] == true,
       )..update(r);
 
   /// Takes the fresh values from a row read again from the database.
@@ -59,6 +64,7 @@ class CameraLink {
     seenAt = _time(r['camera_seen_at']) ?? seenAt;
     liveSince = _time(r['live_since']) ?? liveSince;
     endedAt = _time(r['ended_at']) ?? endedAt;
+    endAt = _time(r['end_at']) ?? endAt;
     stopRequested = r['stop_requested'] == true || stopRequested;
     if (r['overlay_seq'] is int && (r['overlay_seq'] as int) > seq) seq = r['overlay_seq'] as int;
     if (r['show_strip'] is bool) strip = r['show_strip'] as bool;
@@ -77,6 +83,7 @@ class CameraLink {
   CameraStatus status([DateTime? now]) {
     now ??= DateTime.now();
     if (stopRequested || state == 'ended') return CameraStatus.ended;
+    if (endAt != null && now.isAfter(endAt!)) return CameraStatus.ended;
     final age = seenAt == null ? null : now.difference(seenAt!).inSeconds;
     if (state == 'live' && age != null && age <= 10) return CameraStatus.live;
     if (age != null && age <= 60 && (state == 'live' || state == 'reconnecting')) return CameraStatus.reconnecting;
@@ -198,6 +205,15 @@ class CameraLinkController extends ChangeNotifier {
       'show_strip': ?strip,
       'show_popups': ?popups,
     });
+  }
+
+  /// Ends the link [after] from now (a minute after the result), even if
+  /// this phone is closed by then: the camera page stops at that time.
+  Future<void> endAfter(Duration after) async {
+    final l = active;
+    if (l == null) return;
+    l.endAt = DateTime.now().add(after);
+    await repo.updateCameraLink(l.id, {'end_at': l.endAt!.toUtc().toIso8601String()});
   }
 
   /// Stops the camera: its page ends the stream within a couple of seconds.

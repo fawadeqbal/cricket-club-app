@@ -1,5 +1,10 @@
+import 'package:cricket_club/data/seed.dart';
 import 'package:cricket_club/live/camera_link.dart';
+import 'package:cricket_club/live/club_live.dart';
+import 'package:cricket_club/live/live_stream.dart';
 import 'package:cricket_club/live/overlay.dart';
+import 'package:cricket_club/screens/matches/facebook_start_card.dart';
+import 'package:cricket_club/screens/more/facebook_live_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_camera_db.dart';
@@ -111,5 +116,83 @@ void main() {
       'bowlerFigures', 'bowlerOvers', 'ballsPerOver', 'equation', 'rates', 'ticker']) {
       expect(j.containsKey(k), isTrue, reason: k);
     }
+  });
+
+  test('the club camera: open while it reports, with device and battery', () {
+    final c = ClubLive.fromRow({
+      'destination_id': 'd1',
+      'auto_start': false,
+      'show_popups': false,
+      'camera_token': 'LIONS7K2345A',
+      'camera': {'device': 'Android phone', 'battery': {'level': 63.6, 'charging': false}},
+      'camera_seen_at': ago(4),
+    });
+    expect(c.autoStart, isFalse);
+    expect(c.strip, isTrue);
+    expect(c.popups, isFalse);
+    expect(c.endAfterResult, isTrue);
+    expect(c.cameraUrl, endsWith('/cam/#LIONS7K2345A'));
+    expect(c.cameraOpen(), isTrue);
+    expect(c.cameraDevice, 'Android phone');
+    expect(c.cameraBattery, 64);
+    expect(c.cameraOpen(DateTime.now().add(const Duration(seconds: 30))), isFalse);
+    expect(c.toRow(), {
+      'destination_id': 'd1',
+      'auto_start': false,
+      'show_strip': true,
+      'show_popups': false,
+      'end_after_result': true,
+    });
+  });
+
+  test('a link ends a set time after the result', () async {
+    final db = FakeCameraDb();
+    final c = CameraLinkController(db, 'match1', pollEvery: const Duration(hours: 1));
+    await c.init();
+    await c.create(destinationId: 'd1', title: 'Eagles vs Lions');
+    await c.endAfter(const Duration(minutes: 1));
+    final endAt = DateTime.parse(db.rows['cam1']!['end_at'] as String);
+    expect(endAt.difference(DateTime.now().toUtc()).inSeconds, inInclusiveRange(55, 60));
+    expect(c.active, isNotNull, reason: 'still on air for the minute');
+    final l = CameraLink.fromRow({...db.rows['cam1']!, 'end_at': ago(1)});
+    expect(l.status(), CameraStatus.ended);
+    c.dispose();
+  });
+
+  test('starting a match makes a link the club camera joins by itself', () async {
+    final db = FakeCameraDb();
+    final m = demoSnapshot().matches.firstWhere((m) => m.id == 'match_live');
+    final ch = FbStartChoice()
+      ..club = ClubLive.fromRow({'show_popups': false, 'camera_token': 'LIONS7K2345A'})
+      ..dest = LiveDestination(id: '0b6c1f2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e', name: 'Lions CC page', key: 'FB-1')
+      ..on = true;
+    expect(await ch.start(db, m, clubName: 'Lions CC', tournament: 'Winter Cup'), isTrue);
+    final row = db.rows['cam1']!;
+    expect(row['match_id'], 'match_live');
+    expect(row['destination_id'], '0b6c1f2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e');
+    expect(row['auto'], isTrue);
+    expect(row['show_strip'], isTrue);
+    expect(row['show_popups'], isFalse);
+    expect(row['title'], '${m.teamA} vs ${m.teamB}');
+    expect(row['subtitle'], startsWith('Winter Cup · ${m.format}'));
+    expect(row['overlay'], isA<Map>());
+    expect(row['overlay_seq'], 1);
+
+    // Switched off: no link. Offline: the match still starts, with a note.
+    final off = FbStartChoice()
+      ..club = ch.club
+      ..dest = ch.dest;
+    expect(await off.start(db, m, clubName: 'Lions CC'), isTrue);
+    expect(db.rows.length, 1);
+    db.offline = true;
+    expect(await ch.start(db, m, clubName: 'Lions CC'), isFalse);
+  });
+
+  test('a Facebook key looks like one', () {
+    expect(looksLikeFbKey('FB-1234567890-0-AbCdEfGh'), isTrue);
+    expect(looksLikeFbKey('  FB-123456789012345-0-Ab_c-D  '), isTrue);
+    expect(looksLikeFbKey('rtmps://live-api-s.facebook.com:443/rtmp/FB-1'), isTrue);
+    expect(looksLikeFbKey('hello there'), isFalse);
+    expect(looksLikeFbKey('FB-'), isFalse);
   });
 }

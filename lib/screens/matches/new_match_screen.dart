@@ -11,6 +11,7 @@ import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/player_picker.dart';
 import '../teams/teams_screens.dart';
+import 'facebook_start_card.dart';
 import 'scoring_screen.dart';
 
 /// Four steps: teams and format, playing XIs, captain/keeper/order, toss and openers.
@@ -59,6 +60,7 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
   String tossWinner = 'A', decision = 'bat';
   String? striker, nonStriker, bowler;
   final newNames = <String, String>{}; // temp id -> name typed at the toss
+  final fb = FbStartChoice(); // Live on Facebook, when the club set it up
 
   @override
   void initState() {
@@ -154,6 +156,7 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
     for (final c in teamSearch.values) {
       c.dispose();
     }
+    fb.dispose();
     super.dispose();
   }
 
@@ -224,6 +227,11 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
     ];
     m.innings = [evs];
     await s.saveMatch(m);
+    final repo = s.repo;
+    if (fb.ready && repo != null) {
+      final ok = await fb.start(repo, m, clubName: s.club.name, tournament: s.tournament(m.tournamentId)?.name ?? '');
+      if (!ok && mounted) toast(context, context.tr('fbl_start_failed'));
+    }
     if (!mounted) return;
     Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ScoringScreen(matchId: m.id)));
   }
@@ -762,6 +770,7 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
       field('${context.tr('opening_bowler')} ($bowlTeam)', 'bowler', bowler),
       const SizedBox(height: 8),
       Text(context.tr('openers_optional'), style: T.help),
+      FacebookStartCard(choice: fb),
       _bottom(context.tr('start_scoring'), _start),
     ]);
   }
