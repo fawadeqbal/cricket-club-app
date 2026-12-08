@@ -7,7 +7,8 @@
 //    (edited in the admin panel). The pages refresh them again on load.
 // 1. Copies web_public/pub (page script, styles, vendored supabase-js).
 // 2. Writes m/index.html and t/index.html, and a 404.html router so any
-//    /m/<code> or /t/<code> link opens the public page.
+//    /m/<code> or /t/<code> link opens the public page. Also cam/index.html,
+//    the camera page the scorer's app links to (/cam/#<token>).
 // 3. Asks Supabase for public matches and tournaments changed in the last
 //    RECENT_DAYS days and writes a real page for each one, with link-preview
 //    tags and a 1200x630 og.png, so WhatsApp shows the score in the preview.
@@ -133,7 +134,7 @@ const SITE_VER = createHash('sha1')
 const pubSrc = join(root, 'web_public/pub');
 cpSync(pubSrc, join(site, 'pub'), { recursive: true });
 const VER = createHash('sha1')
-  .update(['app.js', 'app.css', 'og.js'].map((f) => readFileSync(join(pubSrc, f))).join('\n'))
+  .update(['app.js', 'app.css', 'og.js', 'cam.js', 'cam.css', 'strip.js'].map((f) => readFileSync(join(pubSrc, f))).join('\n'))
   .digest('hex').slice(0, 10);
 const CFG = JSON.stringify({ url: SUPABASE_URL, key: SUPABASE_KEY, site: SITE_URL, apk: APK_URL });
 const template = readFileSync(join(root, 'web_public/page.html'), 'utf8');
@@ -169,6 +170,14 @@ const generic = {
 for (const k of ['m', 't']) {
   write(join(site, k, 'index.html'), pageHtml({ title: generic.title, meta: ogMeta({ ...generic, url: SITE_URL + k + '/' }) }));
 }
+
+// The camera page. The token is in the #hash, so one static page serves every
+// link and the token never reaches a server log.
+write(join(site, 'cam', 'index.html'), readFileSync(join(root, 'web_public/cam.html'), 'utf8')
+  .replaceAll('__BASE__', BASE)
+  .replaceAll('__VER__', VER)
+  .replaceAll('__SUPABASE__', SUPABASE_URL || 'https://supabase.co')
+  .replaceAll('__CFG__', CFG.replace(/</g, '\\u003c')));
 
 // ---------------------------------------------------------------- 404 router
 // GitHub Pages serves 404.html for any unknown path. /m/<code> and /t/<code>

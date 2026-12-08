@@ -1,0 +1,480 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../l10n/strings.dart';
+import '../../live/camera_link.dart';
+import '../../live/live_stream.dart';
+import '../../public/share_sheet.dart' show QrPainter;
+import '../../services/export_service.dart';
+import '../../theme/tokens.dart';
+import '../../widgets/ds.dart';
+import 'live_destinations.dart';
+
+String _clock(Duration d) {
+  final h = d.inHours, m = d.inMinutes % 60, s = d.inSeconds % 60;
+  String two(int v) => v.toString().padLeft(2, '0');
+  return h > 0 ? '$h:${two(m)}:${two(s)}' : '$m:${two(s)}';
+}
+
+String _quality(BuildContext context, CameraLink l) {
+  final k = l.kbps;
+  final word = k >= 1500 ? context.tr('cam_good') : k >= 700 ? context.tr('cam_fair') : context.tr('cam_weak');
+  return [if (k > 0) word, if (l.height > 0) '${l.height}p'].join(' · ');
+}
+
+String _device(BuildContext context, CameraLink l) =>
+    l.device.isEmpty ? context.tr('cam_the_camera') : l.device;
+
+/// The strip under the app bar: offers a camera link, then shows how the
+/// camera is doing. Tapping it opens the link or the camera's controls.
+class CameraLinkBar extends StatefulWidget {
+  final CameraLinkController controller;
+  final VoidCallback onCreate, onManage, onResend;
+  final bool compact; // phone sideways: one short line
+  const CameraLinkBar({
+    super.key,
+    required this.controller,
+    required this.onCreate,
+    required this.onManage,
+    required this.onResend,
+    this.compact = false,
+  });
+  @override
+  State<CameraLinkBar> createState() => _CameraLinkBarState();
+}
+
+class _CameraLinkBarState extends State<CameraLinkBar> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_changed);
+    // The on-air clock and "last seen" move every second.
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && widget.controller.active != null) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_changed);
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  Widget _pill(String text, Color bg, Color fg) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14)),
+        child: Text(text, style: T.inter(12, 700, fg), maxLines: 1),
+      );
+
+  Widget _bar({
+    required Color bg,
+    Widget? lead,
+    required String title,
+    String? sub,
+    required Color fg,
+    Color? subFg,
+    required Widget action,
+    VoidCallback? onTap,
+  }) {
+    final compact = widget.compact;
+    return Material(
+      color: bg,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(compact ? 10 : 14, compact ? 4 : 8, 8, compact ? 4 : 8),
+          child: Row(children: [
+            if (lead != null) ...[lead, const SizedBox(width: 10)],
+            Expanded(
+              child: compact
+                  ? Text(sub == null ? title : '$title · $sub',
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(13, 600, fg))
+                  : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(14, 600, fg)),
+                      if (sub != null)
+                        Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.inter(12, 400, subFg ?? fg)),
+                    ]),
+            ),
+            const SizedBox(width: 8),
+            action,
+          ]),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final l = c.active;
+    final now = DateTime.now();
+    final small = widget.compact;
+    ButtonStyle tight(Color bg, Color fg) => FilledButton.styleFrom(
+          backgroundColor: bg,
+          foregroundColor: fg,
+          minimumSize: Size(0, small ? 34 : 40),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          textStyle: T.inter(13, 600, fg),
+        );
+
+    if (l == null) {
+      return _bar(
+        bg: C.g50,
+        lead: small ? null : const IconCircle(Icons.videocam_outlined),
+        title: context.tr('cam_bar_title'),
+        sub: context.tr('cam_bar_sub'),
+        fg: C.ink,
+        subFg: C.muted,
+        onTap: c.loading ? null : widget.onCreate,
+        action: FilledButton.icon(
+          style: tight(C.g700, Colors.white),
+          onPressed: c.loading ? null : widget.onCreate,
+          icon: const Icon(Icons.link, size: 18),
+          label: Text(context.tr('cam_link')),
+        ),
+      );
+    }
+
+    switch (l.status(now)) {
+      case CameraStatus.live:
+        final onAir = now.difference(l.liveSince ?? now);
+        final fb = l.relayState == 'retrying'
+            ? context.tr('cam_fb_retrying')
+            : _quality(context, l);
+        return _bar(
+          bg: C.g900,
+          lead: _pill('● ${context.tr('cam_on_air')} ${_clock(onAir)}', C.danger, Colors.white),
+          title: _device(context, l),
+          sub: fb.isEmpty ? null : fb,
+          fg: Colors.white,
+          subFg: l.relayState == 'retrying' ? C.gold : const Color(0xFFCFE7DC),
+          onTap: widget.onManage,
+          action: FilledButton(
+              style: tight(const Color(0x33FFFFFF), Colors.white), onPressed: widget.onManage, child: Text(context.tr('cam_manage'))),
+        );
+      case CameraStatus.reconnecting:
+      case CameraStatus.lost:
+        final lost = l.status(now) == CameraStatus.lost;
+        final ago = l.seenAt == null ? '' : _clock(now.difference(l.seenAt!));
+        return _bar(
+          bg: const Color(0xFFFFF1D6),
+          lead: _pill(
+              lost
+                  ? context.tr('cam_lost')
+                  : context.trr('cam_reconnecting', {'n': '${l.attempt < 1 ? 1 : l.attempt}'}),
+              const Color(0xFF8A5200),
+              Colors.white),
+          title: lost ? context.trr('cam_last_seen', {'ago': ago}) : context.tr('cam_weak_signal'),
+          sub: small ? null : context.tr('cam_keep_scoring'),
+          fg: const Color(0xFF5C3600),
+          onTap: widget.onManage,
+          action: TextButton(onPressed: widget.onManage, child: Text(context.tr('cam_manage'))),
+        );
+      case CameraStatus.waiting:
+        final mins = now.difference(l.createdAt).inMinutes;
+        return _bar(
+          bg: C.g50,
+          lead: Container(
+              width: 10, height: 10, decoration: const BoxDecoration(color: C.success, shape: BoxShape.circle)),
+          title: context.tr('cam_waiting'),
+          sub: mins < 1 ? context.tr('cam_link_just_now') : context.trr('cam_link_ago', {'n': '$mins'}),
+          fg: C.ink,
+          subFg: C.muted,
+          onTap: widget.onManage,
+          action: TextButton(onPressed: widget.onResend, child: Text(context.tr('cam_send_again'))),
+        );
+      case CameraStatus.ended:
+        return const SizedBox.shrink();
+    }
+  }
+}
+
+/// Pick where the video goes, make the link, then send it to whoever films.
+class CameraLinkSheet extends StatefulWidget {
+  final CameraLinkController controller;
+  final LiveSettings settings;
+  final String title, subtitle;
+  final Map<String, dynamic> Function() overlay;
+  const CameraLinkSheet({
+    super.key,
+    required this.controller,
+    required this.settings,
+    required this.title,
+    required this.subtitle,
+    required this.overlay,
+  });
+  @override
+  State<CameraLinkSheet> createState() => _CameraLinkSheetState();
+}
+
+class _CameraLinkSheetState extends State<CameraLinkSheet> {
+  bool _busy = false;
+  String? _error;
+
+  CameraLink? get _link => widget.controller.active;
+
+  Future<void> _make() async {
+    final s = widget.settings;
+    var d = s.current;
+    if (d == null) {
+      setState(() => _error = context.tr('cam_pick_dest'));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      // The link points at the destination's row in the club's database.
+      if (!d.hasDbId || d.pending) {
+        await s.saveDestination(d);
+        await s.sync();
+        d = s.destinations.where((x) => x.id == s.currentId).firstOrNull ?? d;
+      }
+      if (!d.hasDbId || d.pending) throw StateError('destination not saved');
+      await widget.controller.create(
+        destinationId: d.id,
+        title: widget.title,
+        subtitle: widget.subtitle,
+        overlay: widget.overlay(),
+      );
+    } catch (e) {
+      if (mounted) setState(() => _error = context.tr('cam_make_failed'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _message(CameraLink l) => context.trr('cam_share_text', {'match': widget.title, 'link': l.url});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = _link;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(context.tr('cam_sheet_title'), style: T.h2),
+        const SizedBox(height: 4),
+        Text(context.tr('cam_sheet_sub'), style: T.sub),
+        const SizedBox(height: 14),
+        if (l == null) ...[
+          SectionLabel(context.tr('cam_step1')),
+          const SizedBox(height: 6),
+          DestinationList(settings: widget.settings, onChanged: () => setState(() {})),
+          const SizedBox(height: 14),
+          if (_error != null) ...[
+            Text(_error!, style: T.inter(13, 500, C.danger)),
+            const SizedBox(height: 8),
+          ],
+          FilledButton.icon(
+            onPressed: _busy || widget.settings.current == null ? null : _make,
+            icon: _busy
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Icon(Icons.link),
+            label: Text(context.tr('cam_make')),
+          ),
+        ] else ...[
+          SectionLabel(context.tr('cam_step2')),
+          const SizedBox(height: 6),
+          AppCard(
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              SizedBox(width: 112, height: 112, child: CustomPaint(painter: QrPainter(l.url))),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  SelectableText(l.url.replaceFirst(RegExp(r'^https?://'), ''),
+                      style: T.inter(13, 600, C.ink), textDirection: TextDirection.ltr),
+                  const SizedBox(height: 6),
+                  Text(context.tr('cam_scan_help'), style: T.sub),
+                ]),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1E8E5A)),
+                onPressed: () => ExportService.whatsapp(_message(l)),
+                icon: const Icon(Icons.chat_outlined, size: 18),
+                label: Text(context.tr('whatsapp')),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: l.url));
+                  toast(context, context.tr('link_copied'));
+                },
+                icon: const Icon(Icons.copy_rounded, size: 18),
+                label: Text(context.tr('copy')),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('done'))),
+        ],
+        const SizedBox(height: 8),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.lock_outline, size: 16, color: C.muted),
+          const SizedBox(width: 6),
+          Expanded(child: Text(context.tr('cam_key_safe'), style: T.help)),
+        ]),
+      ]),
+    );
+  }
+}
+
+/// The camera's controls for the scorer: how it's doing, the strip, send the
+/// link again, or end the stream.
+class CameraManageSheet extends StatefulWidget {
+  final CameraLinkController controller;
+  final VoidCallback onResend;
+  const CameraManageSheet({super.key, required this.controller, required this.onResend});
+  @override
+  State<CameraManageSheet> createState() => _CameraManageSheetState();
+}
+
+class _CameraManageSheetState extends State<CameraManageSheet> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_changed);
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => _changed());
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_changed);
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _end() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(context.tr('end_stream_q')),
+        content: Text(context.tr('cam_end_body')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: C.danger),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.tr('end_stream')),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    try {
+      await widget.controller.end();
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
+      if (mounted) toast(context, context.tr('cam_end_failed'));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = widget.controller.active;
+    if (l == null) {
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(context.tr('cam_ended'), style: T.title),
+      );
+    }
+    final now = DateTime.now();
+    final st = l.status(now);
+    final (String head, Color color) = switch (st) {
+      CameraStatus.live => ('● ${context.tr('cam_on_air')} ${_clock(now.difference(l.liveSince ?? now))}', C.danger),
+      CameraStatus.reconnecting => (context.trr('cam_reconnecting', {'n': '${l.attempt < 1 ? 1 : l.attempt}'}), const Color(0xFF8A5200)),
+      CameraStatus.lost => (context.tr('cam_lost'), const Color(0xFF8A5200)),
+      _ => (context.tr('cam_waiting'), C.g700),
+    };
+    final rows = <(String, String)>[
+      if (st != CameraStatus.waiting) (context.tr('cam_device'), _device(context, l)),
+      if (st == CameraStatus.live) (context.tr('cam_quality'), _quality(context, l)),
+      if (st != CameraStatus.waiting)
+        (
+          context.tr('cam_facebook'),
+          switch (l.relayState) {
+            'sending' => context.tr('cam_fb_sending'),
+            'retrying' => '${context.tr('cam_fb_retrying')}${l.relayNote.isEmpty ? '' : ': ${l.relayNote}'}',
+            _ => context.tr('cam_fb_waiting'),
+          }
+        ),
+      if (l.reconnects > 0) (context.tr('cam_reconnects'), '${l.reconnects}'),
+    ];
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(14)),
+            child: Text(head, style: T.inter(13, 700, Colors.white)),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        if (rows.isNotEmpty)
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Column(children: [
+              for (final (k, v) in rows)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    SizedBox(width: 110, child: Text(k, style: T.sub)),
+                    Expanded(child: Text(v, style: T.inter(14, 500, C.ink))),
+                  ]),
+                ),
+            ]),
+          ),
+        const SizedBox(height: 8),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(context.tr('cam_strip')),
+          value: l.strip,
+          onChanged: (v) => widget.controller.setStrip(strip: v),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(context.tr('cam_popups')),
+          value: l.popups,
+          onChanged: l.strip ? (v) => widget.controller.setStrip(popups: v) : null,
+        ),
+        const SizedBox(height: 4),
+        OutlinedButton.icon(
+          onPressed: widget.onResend,
+          icon: const Icon(Icons.link),
+          label: Text(context.tr('cam_send_again')),
+        ),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: C.danger),
+          onPressed: _end,
+          icon: const Icon(Icons.stop_rounded),
+          label: Text(context.tr('end_stream')),
+        ),
+      ]),
+    );
+  }
+}

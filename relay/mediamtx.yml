@@ -1,0 +1,44 @@
+# MediaMTX settings for the cricket camera relay. Only what differs from the
+# defaults is set here. __PUBLIC_IP__ is filled in by install.sh.
+
+logLevel: info
+logDestinations: [stdout]
+
+# Every action is checked by the worker: camera pages may publish to
+# cam_<token> while the token is valid; reading and the API are only for the
+# worker on the private network.
+authMethod: http
+authHTTPAddress: http://cricket-relay-worker:9000/auth
+
+api: true
+apiAddress: :9997
+metrics: false
+pprof: false
+playback: false
+
+# The worker reads each camera from here to send it on to Facebook.
+rtsp: true
+rtspTransports: [tcp]
+rtspAddress: :8554
+
+rtmp: false
+hls: false
+srt: false
+moq: false
+
+# WebRTC (WHIP) from the camera page. Signalling arrives through Caddy;
+# media goes straight to port 8189 on the public IP.
+webrtc: true
+webrtcAddress: :8889
+webrtcLocalUDPAddress: :8189
+webrtcLocalTCPAddress: :8189
+webrtcIPsFromInterfaces: false
+webrtcAdditionalHosts: [__PUBLIC_IP__]
+webrtcTrustedProxies: [172.16.0.0/12, 10.0.0.0/8, 192.168.0.0/16]
+
+pathDefaults:
+  # A camera that reconnects takes over from its own stale session.
+  overridePublisher: true
+
+paths:
+  "~^cam_[0-9A-Z]{10}$": {}

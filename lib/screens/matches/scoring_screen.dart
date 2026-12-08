@@ -18,8 +18,10 @@ import '../../widgets/ds.dart';
 import 'scorecard_screen.dart';
 import 'go_live_screen.dart';
 import 'live_panel.dart';
+import '../../live/camera_link.dart';
 import '../../live/live_stream.dart';
 import '../../live/overlay.dart';
+import 'camera_link_panel.dart';
 import '../../widgets/pro_gate.dart';
 
 /// Score on top, 15-key keypad below. Every tap is saved to the phone first.
@@ -43,6 +45,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
   Timer? _popupTimer;
   bool get _streamingThis => live.matchId == m.id && live.hasPreview;
 
+  // Camera link: another phone or laptop films through a web page.
+  CameraLinkController? _cam;
+  bool get _camOn => _cam?.active != null;
+
   @override
   void initState() {
     super.initState();
@@ -52,6 +58,11 @@ class _ScoringScreenState extends State<ScoringScreen> {
     inn = m.inningsAt(n);
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensure());
     live.addListener(_onLive);
+    final repo = context.read<AppState>().repo;
+    if (repo != null && repo.supportsCameraLinks) {
+      _cam = CameraLinkController(repo, m.id)..addListener(_onCam);
+      _cam!.init();
+    }
     LiveSettings.isHidden(m.id).then((h) {
       if (mounted && h) setState(() => _liveHidden = true);
     });
@@ -60,6 +71,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
   @override
   void dispose() {
     live.removeListener(_onLive);
+    _cam?.removeListener(_onCam);
+    _cam?.dispose();
     _popupTimer?.cancel();
     // The camera is only shown here: leaving the scorer ends the stream.
     if (live.matchId == m.id) live.close();
@@ -77,16 +90,30 @@ class _ScoringScreenState extends State<ScoringScreen> {
     setState(() {});
   }
 
-  /// Redraws the score strip on the stream after a change.
+  CameraStatus? _lastCam;
+  void _onCam() {
+    if (!mounted) return;
+    final st = _cam?.active?.status();
+    // A camera that just came on air gets the strip as it is now.
+    if (st != _lastCam && st == CameraStatus.live) _pushOverlay();
+    _lastCam = st;
+    setState(() {});
+  }
+
+  OverlayData _overlay({OverlayPopup? popup}) =>
+      OverlayData.fromMatch(m, n, club: context.read<AppState>().club.name, popup: popup);
+
+  /// Redraws the score strip on the stream after a change: on this phone's
+  /// stream, and for the camera page of a camera link.
   Future<void> _pushOverlay() async {
+    if (_camOn) _cam!.pushOverlay(_overlay(popup: _popup).toJson());
     if (!_streamingThis) return;
     final st = live.settings;
     if (!st.strip) {
       await live.setOverlay(null);
       return;
     }
-    final d = OverlayData.fromMatch(m, n,
-        club: context.read<AppState>().club.name, popup: st.popups ? _popup : null);
+    final d = _overlay(popup: st.popups ? _popup : null);
     final png = await renderOverlayPng(d, width: st.width, height: st.height);
     if (_streamingThis) await live.setOverlay(png);
   }
@@ -102,6 +129,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
   }
 
   Future<void> _goLive() async {
+    if (_camOn) {
+      toast(context, context.tr('cam_active_first'));
+      return;
+    }
     if (!await requirePro(context)) return;
     if (!mounted) return;
     final ok = await Navigator.push<bool>(
@@ -131,6 +162,49 @@ class _ScoringScreenState extends State<ScoringScreen> {
     if (yes == true) await live.close();
   }
 
+  String get _camTitle => '${m.teamA} ${context.tr('vs')} ${m.teamB}';
+  String get _camSubtitle {
+    final t = context.read<AppState>().tournament(m.tournamentId);
+    return [if (t != null) t.name, m.format, if (m.ground.isNotEmpty) m.ground].join(' · ');
+  }
+
+  /// Make a camera link (or send the current one again).
+  Future<void> _cameraLink() async {
+    final cam = _cam;
+    if (cam == null) {
+      toast(context, context.tr('cam_not_online'));
+      return;
+    }
+    if (_streamingThis) {
+      toast(context, context.tr('cam_phone_live_first'));
+      return;
+    }
+    if (cam.active == null && !await requirePro(context)) return;
+    if (!mounted) return;
+    final settings = await LiveSettings.load(repo: context.read<AppState>().repo);
+    if (!mounted) return;
+    await showAppSheet(
+      context,
+      CameraLinkSheet(
+        controller: cam,
+        settings: settings,
+        title: _camTitle,
+        subtitle: _camSubtitle,
+        overlay: () => _overlay().toJson(),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _manageCamera() async {
+    final cam = _cam;
+    if (cam == null) return;
+    await showAppSheet(context, CameraManageSheet(controller: cam, onResend: () {
+      Navigator.pop(context);
+      _cameraLink();
+    }));
+  }
+
   void _hideLive(bool hidden) {
     setState(() => _liveHidden = hidden);
     LiveSettings.setHidden(m.id, hidden);
@@ -156,7 +230,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
       return false;
     }
     HapticFeedback.lightImpact();
-    if (e is Ball && _streamingThis) _showPopup(OverlayPopup.forBall(m, inn, e, facing));
+    if (e is Ball && (_streamingThis || _camOn)) _showPopup(OverlayPopup.forBall(m, inn, e, facing));
     _commit();
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensure());
     return true;
@@ -661,11 +735,14 @@ class _ScoringScreenState extends State<ScoringScreen> {
             } else if (v == 'live') {
               _hideLive(false);
               _goLive();
+            } else if (v == 'camera') {
+              _cameraLink();
             }
           },
           itemBuilder: (_) => [
             PopupMenuItem(value: 'commentary', child: Text(context.tr('commentary'))),
-            if (!streaming) PopupMenuItem(value: 'live', child: Text(context.tr('go_live_fb'))),
+            if (!streaming && !_camOn) PopupMenuItem(value: 'live', child: Text(context.tr('go_live_fb'))),
+            if (!streaming && _cam != null) PopupMenuItem(value: 'camera', child: Text(context.tr('cam_menu'))),
             PopupMenuItem(value: 'end', child: Text(context.tr('end_innings'))),
           ],
         ),
@@ -739,7 +816,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
     /// The space between the score and the keypad when not streaming:
     /// Go live, or recent overs.
     Widget gap() {
-      if (!_liveHidden && LiveStream.supported) {
+      if (!_liveHidden && LiveStream.supported && !_camOn) {
         final card = GoLiveCard(onGoLive: _goLive, onHide: () => _hideLive(true), isPro: app.isPro);
         return land ? AspectRatio(aspectRatio: 16 / 9, child: card) : SizedBox(height: 230, child: card);
       }
@@ -764,6 +841,14 @@ class _ScoringScreenState extends State<ScoringScreen> {
     );
 
     final banners = [
+      if (_cam != null && !streaming && (!_liveHidden || _camOn))
+        CameraLinkBar(
+          controller: _cam!,
+          onCreate: _cameraLink,
+          onManage: _manageCamera,
+          onResend: _cameraLink,
+          compact: land,
+        ),
       if (app.offline) InfoBanner(context.tr('saved_offline')),
       if (inn.freeHitNext) InfoBanner(context.tr('free_hit_on'), kind: BannerKind.error),
     ];
@@ -890,7 +975,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
                       width: leftW,
                       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         Expanded(
-                          child: (!_liveHidden && LiveStream.supported)
+                          child: (!_liveHidden && LiveStream.supported && !_camOn)
                                   ? GoLiveCard(onGoLive: _goLive, onHide: () => _hideLive(true), isPro: app.isPro)
                                   : SingleChildScrollView(child: gap()),
                         ),

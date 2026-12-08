@@ -81,6 +81,22 @@ abstract class Repository {
   Future<void> saveLiveDestination(Map<String, dynamic> row) async {}
   Future<void> deleteLiveDestination(String id) async {}
 
+  /// Camera links (live_cameras): another phone or laptop films the match
+  /// through a web page while this phone scores. Only the club's database
+  /// can hold them, so storage on the phone says no.
+  bool get supportsCameraLinks => false;
+
+  /// Makes a link for [row] (match_id, destination_id, title, subtitle,
+  /// overlay) and returns the saved row with its token.
+  Future<Map<String, dynamic>?> createCameraLink(Map<String, dynamic> row) async => null;
+
+  /// The match's newest link that hasn't been stopped, if any.
+  Future<Map<String, dynamic>?> loadCameraLink(String matchId) async => null;
+
+  /// The link's row as it is now (state, camera, relay ...).
+  Future<Map<String, dynamic>?> cameraLinkStatus(String id) async => null;
+  Future<void> updateCameraLink(String id, Map<String, dynamic> fields) async {}
+
   /// Retry queued writes. Returns true when everything is synced.
   Future<bool> sync() async => true;
 }

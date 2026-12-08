@@ -1,0 +1,6 @@
+
+# Cricket camera relay: WHIP signalling from the camera web page.
+# Video itself goes straight to UDP/TCP 8189.
+cam.145-241-156-60.sslip.io {
+	reverse_proxy cricket-relay-mediamtx:8889
+}
