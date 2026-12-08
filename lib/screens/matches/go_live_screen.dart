@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/app_state.dart';
+import '../../data/repository.dart';
 import '../../l10n/strings.dart';
 import '../../live/live_stream.dart';
 import '../../live/overlay.dart';
@@ -40,7 +41,8 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
 
   Future<void> _go() async {
     final st = s!;
-    if (st.streamKey.trim().isEmpty) {
+    final dest = st.current;
+    if (dest == null || !dest.usable) {
       setState(() => err = context.trr('pick_destination'));
       return;
     }
@@ -52,7 +54,32 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
       busy = true;
       err = null;
     });
+    final app = context.read<AppState>();
     await st.save();
+    // A connected page: the server starts this match's live video on it,
+    // public as soon as the video arrives.
+    st.liveUrl = null;
+    if (dest.connected) {
+      final m = app.data.matches.firstWhere((x) => x.id == widget.matchId);
+      final t = app.tournament(m.tournamentId);
+      try {
+        st.liveUrl = await app.repo?.fbStreamUrl(
+          dest.id,
+          '${m.teamA} vs ${m.teamB}',
+          [if (t != null) t.name, m.format, if (m.ground.isNotEmpty) m.ground, app.club.name].join(' · '),
+        );
+        if (st.liveUrl == null) throw StateError('offline');
+      } catch (e) {
+        if (!mounted) return;
+        final why = e is ServerMessage ? e.message : context.trr('fbl_connect_failed');
+        setState(() {
+          busy = false;
+          err = context.trr('fbl_stream_failed', {'reason': why});
+        });
+        return;
+      }
+      if (!mounted) return;
+    }
     final live = LiveStream.instance;
     try {
       if (!await live.askPermissions()) {

@@ -14,15 +14,25 @@ const facebookServer = 'rtmps://live-api-s.facebook.com:443/rtmp/';
 enum LiveState { off, preview, connecting, live, reconnecting, failed }
 
 /// A saved place to stream to: a Facebook page, profile or group and its
-/// stream key. Set up once, then picked each time.
+/// stream key. Set up once, then picked each time. A page connected with
+/// Facebook Login has no key: the server starts a live video on it for each
+/// match, public straight away.
 class LiveDestination {
   String id;
   String name; // the scorer's own label, e.g. "Lions CC page"
   String kind; // page, profile, group
   String key; // stream key, or a full rtmp(s):// URL
+  String? fbPageId; // connected with Facebook Login
   bool pending; // changed on this phone, not yet saved to the club's database
 
-  LiveDestination({required this.id, this.name = '', this.kind = 'page', this.key = '', this.pending = false});
+  LiveDestination(
+      {required this.id, this.name = '', this.kind = 'page', this.key = '', this.fbPageId, this.pending = false});
+
+  /// Goes live by itself, with no Go live button in Facebook.
+  bool get connected => (fbPageId ?? '').isNotEmpty;
+
+  /// Something to stream to: a connected page or a key.
+  bool get usable => connected || key.trim().isNotEmpty;
 
   static String newId() => seed.newId();
 
@@ -35,22 +45,26 @@ class LiveDestination {
     return k.length <= 4 ? '••••' : '•••• ${k.substring(k.length - 4)}';
   }
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'kind': kind, 'key': key, 'pending': pending};
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'name': name, 'kind': kind, 'key': key, if (connected) 'fbPageId': fbPageId, 'pending': pending};
   factory LiveDestination.fromJson(Map<String, dynamic> j) => LiveDestination(
         id: j['id'] as String? ?? newId(),
         name: j['name'] as String? ?? '',
         kind: j['kind'] as String? ?? 'page',
         key: j['key'] as String? ?? '',
+        fbPageId: j['fbPageId'] as String?,
         pending: j['pending'] as bool? ?? false,
       );
 
   /// A row of the club's live_destinations table.
-  Map<String, dynamic> toRow() => {'id': id, 'name': name, 'kind': kind, 'stream_key': key.trim()};
+  Map<String, dynamic> toRow() =>
+      {'id': id, 'name': name, 'kind': kind, 'stream_key': key.trim(), if (connected) 'fb_page_id': fbPageId};
   factory LiveDestination.fromRow(Map<String, dynamic> r) => LiveDestination(
         id: r['id'] as String,
         name: r['name'] as String? ?? '',
         kind: r['kind'] as String? ?? 'page',
         key: r['stream_key'] as String? ?? '',
+        fbPageId: r['fb_page_id'] as String?,
       );
 }
 
@@ -177,8 +191,12 @@ class LiveSettings {
   int get width => switch (res) { 1080 => 1920, 480 => 848, _ => 1280 };
   int get bitrate => switch (res) { 1080 => 4500000, 480 => 1200000, _ => 2500000 };
 
+  /// A connected page's live video address for this match, from the server.
+  String? liveUrl;
+
   /// Full ingest URL. A pasted full URL is used as it is.
   String get url {
+    if (current?.connected == true && liveUrl != null) return liveUrl!;
     final k = streamKey.trim();
     if (k.startsWith('rtmp://') || k.startsWith('rtmps://')) return k;
     return '$facebookServer$k';

@@ -1,5 +1,14 @@
 import '../models/models.dart';
 
+/// A refusal the server explains in words a person can read (for example
+/// Facebook's reason for not starting a live video).
+class ServerMessage implements Exception {
+  final String message;
+  const ServerMessage(this.message);
+  @override
+  String toString() => message;
+}
+
 class Snapshot {
   Club club;
   List<Member> members;
@@ -101,6 +110,17 @@ abstract class Repository {
   /// when a match starts and ends, and the club camera link. Null when none
   /// is saved yet, or this storage can't hold it.
   Future<Map<String, dynamic>?> loadClubLive() async => null;
+
+  /// A one-time code for connecting the club's Facebook page (Facebook Login
+  /// through the fb-oauth Edge Function). Null where there is no server.
+  Future<String?> fbConnectStart() async => null;
+
+  /// The URL that starts Facebook Login for [state].
+  String fbConnectUrl(String state) => '';
+
+  /// A new live video on a connected page, for a phone streaming this match:
+  /// the address to send the video to.
+  Future<String?> fbStreamUrl(String destinationId, String title, String description) async => null;
 
   /// Saves [fields] (destination_id, auto_start, show_strip, show_popups,
   /// end_after_result) and returns the whole row, with the camera token.

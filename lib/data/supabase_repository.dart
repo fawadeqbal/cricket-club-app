@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide Snapshot;
 import 'package:uuid/uuid.dart';
 
+import '../config/env.dart';
 import '../models/models.dart';
 import 'local_repository.dart';
 import 'repository.dart';
@@ -151,10 +152,29 @@ class SupabaseRepository extends Repository {
   Future<List<Map<String, dynamic>>?> loadLiveDestinations() async {
     final rows = await db
         .from('live_destinations')
-        .select('id, name, kind, stream_key')
+        .select('id, name, kind, stream_key, fb_page_id')
         .eq('club_id', clubId)
         .order('created_at');
     return [for (final r in rows) Map<String, dynamic>.from(r)];
+  }
+
+  @override
+  Future<String?> fbConnectStart() async => await db.rpc('fb_connect_start', params: {'p_club_id': clubId}) as String?;
+
+  @override
+  String fbConnectUrl(String state) => '${Env.supabaseUrl}/functions/v1/fb-oauth?state=$state';
+
+  @override
+  Future<String?> fbStreamUrl(String destinationId, String title, String description) async {
+    try {
+      return await db.rpc('fb_stream_url', params: {
+        'p_destination_id': destinationId,
+        'p_title': title,
+        'p_description': description,
+      }) as String?;
+    } on PostgrestException catch (e) {
+      throw ServerMessage(e.message);
+    }
   }
 
   @override

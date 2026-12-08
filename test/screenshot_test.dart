@@ -212,11 +212,11 @@ void main() {
 
   // Facebook live, set up once in More, then on by itself for every match.
   const clubPages = {
-    'live.dests': '[{"id":"0b6c1f2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e","name":"Lions CC page","kind":"page","key":"FB-1234567890-0-Ab9Q"},'
+    'live.dests': '[{"id":"0b6c1f2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e","name":"Lions CC page","kind":"page","key":"","fbPageId":"104729388812345"},'
         '{"id":"7e1d2c3b-4a59-4687-9a0b-1c2d3e4f5a6b","name":"Lions CC juniors","kind":"group","key":"FB-555-0-WXYZ"}]',
   };
-  Map<String, dynamic> clubRow({bool open = true}) => {
-        'destination_id': '0b6c1f2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e',
+  Map<String, dynamic> clubRow({bool open = true, String dest = '0b6c1f2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e'}) => {
+        'destination_id': dest,
         'auto_start': true,
         'show_strip': true,
         'show_popups': true,
@@ -267,6 +267,8 @@ void main() {
   testWidgets('fb_live_intro', (t) => fb(t, 'fb_live_intro', const FacebookLiveScreen()));
   testWidgets('fb_live_settings',
       (t) => fb(t, 'fb_live_settings', const FacebookLiveScreen(), club: clubRow(), prefs: clubPages));
+  testWidgets('fb_live_key_default', (t) => fb(t, 'fb_live_key_default', const FacebookLiveScreen(),
+      club: clubRow(dest: '7e1d2c3b-4a59-4687-9a0b-1c2d3e4f5a6b'), prefs: clubPages));
   testWidgets('fb_live_key_guide',
       (t) => fb(t, 'fb_live_key_guide', FbKeyGuideScreen(settings: LiveSettings(), firstTime: true)));
   testWidgets('fb_live_key_paste', (t) => fb(t, 'fb_live_key_paste',

@@ -40,10 +40,11 @@ class FacebookLiveScreen extends StatefulWidget {
   State<FacebookLiveScreen> createState() => _FacebookLiveScreenState();
 }
 
-class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
+class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBindingObserver {
   LiveSettings? s;
   ClubLive? cl;
   bool failed = false;
+  bool _connecting = false; // Facebook Login is open in the browser
   Timer? _poll;
 
   Repository? get repo => context.read<AppState>().repo;
@@ -51,6 +52,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
     // The camera line shows when the filming phone has the link open.
     _poll = Timer.periodic(const Duration(seconds: 10), (_) => _refreshCamera());
@@ -58,8 +60,22 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     super.dispose();
+  }
+
+  /// Back from Facebook Login in the browser: show the connected page.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _connecting) {
+      _connecting = false;
+      final before = s?.destinations.where((d) => d.connected).length ?? 0;
+      _load().then((_) {
+        final after = s?.destinations.where((d) => d.connected).length ?? 0;
+        if (mounted && after > before) toast(context, context.tr('fbl_connected_toast'));
+      });
+    }
   }
 
   Future<void> _load() async {
@@ -102,6 +118,24 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
     return list.where((d) => d.id == cl?.destinationId).firstOrNull ?? list.firstOrNull;
   }
 
+  /// Facebook Login in the browser: the server keeps the page's token and
+  /// starts each match's live video on it, public straight away.
+  Future<void> _connect() async {
+    final r = repo;
+    if (r == null || !await requirePro(context)) return;
+    try {
+      final state = await r.fbConnectStart();
+      if (state == null || state.isEmpty) throw StateError('no code');
+      _connecting = true;
+      final ok = await launchUrl(Uri.parse(r.fbConnectUrl(state)), mode: LaunchMode.externalApplication);
+      if (!ok) throw StateError('no browser');
+    } catch (e) {
+      _connecting = false;
+      debugPrint('facebook connect failed: $e');
+      if (mounted) toast(context, context.tr('fbl_connect_failed'));
+    }
+  }
+
   Future<void> _addPage() async {
     if (!await requirePro(context)) return;
     if (!mounted) return;
@@ -124,6 +158,8 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
     final act = await showAppSheet<String>(context, FbPageSheet(dest: d, isDefault: isDefault));
     if (!mounted || act == null) return;
     switch (act) {
+      case 'reconnect':
+        await _connect();
       case 'key':
         final ok = await Navigator.push<bool>(
             context, MaterialPageRoute(builder: (_) => FbKeyPasteScreen(settings: s!, dest: d)));
@@ -230,25 +266,48 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
       const SizedBox(height: 16),
       AppCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(context.tr('fbl_three').toUpperCase(), style: T.label),
+          Text(context.tr('fbl_two').toUpperCase(), style: T.label),
           const SizedBox(height: 14),
-          row(1, Icons.key_outlined, context.tr('fbl_t1'), context.tr('fbl_t1_sub')),
+          row(1, Icons.link, context.tr('fbl_c1'), context.tr('fbl_c1_sub')),
           const SizedBox(height: 14),
-          row(2, Icons.content_paste, context.tr('fbl_t2'), context.tr('fbl_t2_sub')),
-          const SizedBox(height: 14),
-          row(3, Icons.videocam_outlined, context.tr('fbl_t3'), context.tr('fbl_t3_sub')),
+          row(2, Icons.videocam_outlined, context.tr('fbl_t3'), context.tr('fbl_t3_sub')),
         ]),
       ),
       const SizedBox(height: 14),
-      _lockLine(context.tr('fbl_key_safe')),
+      _lockLine(context.tr('fbl_connect_safe')),
       const SizedBox(height: 20),
-      FilledButton(
-        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-        onPressed: _addPage,
-        child: Text(context.tr('fbl_setup')),
-      ),
+      _connectButton(),
+      const SizedBox(height: 4),
+      TextButton(onPressed: _addPage, child: Text(context.tr('fbl_use_key'))),
+      Text(context.tr('fbl_use_key_sub'), style: T.help, textAlign: TextAlign.center),
     ]);
   }
+
+  Widget _connectButton() => FilledButton.icon(
+        style: FilledButton.styleFrom(backgroundColor: fbBlue, minimumSize: const Size.fromHeight(48)),
+        onPressed: _connect,
+        icon: const Icon(Icons.facebook, size: 22),
+        label: Text(context.tr('fbl_connect')),
+      );
+
+  /// A page with a stream key: Facebook holds the video until someone
+  /// presses Go live. Connecting it makes it go live by itself.
+  Widget _keyNote() => AppCard(
+        color: const Color(0xFFFFF8E8),
+        borderColor: const Color(0xFFF0DDAE),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.touch_app_outlined, color: Color(0xFF8A5200), size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(context.tr('fbl_key_note'), style: T.inter(13, 500, const Color(0xFF5C3600)).copyWith(height: 1.4)),
+            ),
+          ]),
+          const SizedBox(height: 10),
+          _connectButton(),
+        ]),
+      );
 
   Widget _settings() {
     final d = _default;
@@ -265,6 +324,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
             kind: BannerKind.ok,
           ),
         ),
+      if (d != null && !d.connected) ...[const SizedBox(height: 10), _keyNote()],
       const SizedBox(height: 14),
       SectionLabel(context.tr('fbl_posts_on')),
       const SizedBox(height: 6),
@@ -273,7 +333,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
           ListRow(
             leading: const Icon(Icons.facebook, color: fbBlue, size: 24),
             title: destinationTitle(context, x),
-            subtitle: context.tr('fbl_key_ends', {'kind': context.tr('dest_${x.kind}'), 'k': _last4(x.key)}),
+            subtitle: _pageLine(context, x),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               if (x.id == d?.id) StatusBadge(context.tr('fbl_default'), BadgeKind.paid),
               const SizedBox(width: 4),
@@ -284,7 +344,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
       ]),
       Align(
         alignment: AlignmentDirectional.centerStart,
-        child: TextButton.icon(onPressed: _addPage, icon: const Icon(Icons.add), label: Text(context.tr('fbl_add_page'))),
+        child: TextButton.icon(onPressed: _connect, icon: const Icon(Icons.add), label: Text(context.tr('fbl_add_page'))),
       ),
       if (c != null && c.cameraToken.isNotEmpty) ...[
         const SizedBox(height: 6),
@@ -365,7 +425,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
         ]),
       ],
       const SizedBox(height: 14),
-      _lockLine(context.tr('fbl_key_safe')),
+      _lockLine(context.tr(d?.connected == true ? 'fbl_connect_safe' : 'fbl_key_safe')),
     ]);
   }
 
@@ -376,6 +436,11 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
         subtitle: sub == null ? null : Text(sub, style: T.inter(12, 400, C.muted)),
       );
 }
+
+/// "Connected · goes live by itself", or the kind and the key's last four.
+String _pageLine(BuildContext context, LiveDestination d) => d.connected
+    ? context.tr('fbl_connected_sub')
+    : context.tr('fbl_key_ends', {'kind': context.tr('dest_${d.kind}'), 'k': _last4(d.key)});
 
 Widget _lockLine(String text) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Icon(Icons.lock_outline, size: 16, color: C.muted),
@@ -715,8 +780,8 @@ class _FbKeyPasteScreenState extends State<FbKeyPasteScreen> {
   }
 }
 
-/// Tap a page: change its key, rename it, make it the default, remove it.
-/// Pops 'key', 'rename', 'default' or 'remove'.
+/// Tap a page: change its key (or connect it again), rename it, make it the
+/// default, remove it. Pops 'key', 'reconnect', 'rename', 'default' or 'remove'.
 class FbPageSheet extends StatelessWidget {
   final LiveDestination dest;
   final bool isDefault;
@@ -750,13 +815,15 @@ class FbPageSheet extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(destinationTitle(context, dest), style: T.h2),
-                Text(context.tr('fbl_key_ends', {'kind': context.tr('dest_${dest.kind}'), 'k': _last4(dest.key)}),
-                    style: T.sub),
+                Text(_pageLine(context, dest), style: T.sub),
               ]),
             ),
           ]),
           const SizedBox(height: 8),
-          act('key', Icons.key_outlined, context.tr('fbl_change_key'), sub: context.tr('fbl_change_key_sub')),
+          if (dest.connected)
+            act('reconnect', Icons.link, context.tr('fbl_reconnect'), sub: context.tr('fbl_reconnect_sub'))
+          else
+            act('key', Icons.key_outlined, context.tr('fbl_change_key'), sub: context.tr('fbl_change_key_sub')),
           act('rename', Icons.edit_outlined, context.tr('fbl_rename')),
           act('default', Icons.star_outline, context.tr('fbl_make_default'),
               sub: isDefault ? context.tr('fbl_is_default') : null, enabled: !isDefault),
