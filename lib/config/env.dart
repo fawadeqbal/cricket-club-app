@@ -14,6 +14,11 @@ class Env {
   static const _kUrl = 'backend.supabase_url';
   static const _kKey = 'backend.supabase_anon_key';
 
+  /// Where the public match pages live (GitHub Pages). Links are
+  /// `<publicUrl>m/<code>` and `<publicUrl>t/<code>`.
+  static const publicUrl = String.fromEnvironment('PUBLIC_URL',
+      defaultValue: 'https://fawadeqbal.github.io/cricket-club-app/');
+
   static String supabaseUrl = '';
   static String supabaseAnonKey = '';
 

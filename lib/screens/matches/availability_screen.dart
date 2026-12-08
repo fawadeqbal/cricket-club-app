@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
+import '../../public/share_sheet.dart';
 import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
@@ -30,6 +31,11 @@ class AvailabilityScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('availability')), actions: [
+        IconButton(
+          tooltip: context.tr('share_link'),
+          icon: const Icon(Icons.link),
+          onPressed: () => showMatchShare(context, m),
+        ),
         IconButton(
           icon: const Icon(Icons.share),
           onPressed: () => ExportService.whatsapp(

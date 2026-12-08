@@ -6,6 +6,7 @@ import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
+import '../../public/share_sheet.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
 import '../matches/new_match_screen.dart';
@@ -36,6 +37,11 @@ class _TournamentScreenState extends State<TournamentScreen> {
         appBar: AppBar(
           title: Text(t.name),
           actions: [
+            IconButton(
+              tooltip: context.tr('share_link'),
+              icon: const Icon(Icons.link),
+              onPressed: () => showTournamentShare(context, t),
+            ),
             IconButton(
               tooltip: context.tr('tournament_awards'),
               icon: const Icon(Icons.emoji_events_outlined),

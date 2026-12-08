@@ -49,3 +49,5 @@ android/key.properties
 android/app/*.jks
 *.keystore
 env.json
+node_modules/
+test/failures/

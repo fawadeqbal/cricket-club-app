@@ -399,6 +399,10 @@ class MatchRecord {
   /// Planned XI size when not every player is named yet (players can be
   /// added when they arrive). Null means the named squad is the XI.
   int? xiSizeA, xiSizeB;
+  /// Ready-made public scorecard for the shared web page (see lib/public).
+  Map<String, dynamic>? publicCard;
+  /// Sections hidden on the public page: 'commentary', 'squads'.
+  List<String> publicHide;
 
   MatchRecord({
     required this.id,
@@ -435,7 +439,10 @@ class MatchRecord {
     Map<String, String>? awards,
     this.xiSizeA,
     this.xiSizeB,
+    this.publicCard,
+    List<String>? publicHide,
   })  : awards = awards ?? {},
+        publicHide = publicHide ?? [],
         squadA = squadA ?? [],
         squadB = squadB ?? [],
         innings = innings ?? [],
@@ -577,6 +584,8 @@ class MatchRecord {
         'awards': awards,
         'xi_size_a': xiSizeA,
         'xi_size_b': xiSizeB,
+        'public_card': publicCard,
+        'public_hide': publicHide,
       };
 
   factory MatchRecord.fromJson(Map<String, dynamic> j) => MatchRecord(
@@ -622,6 +631,8 @@ class MatchRecord {
         awards: Map<String, String>.from(j['awards'] as Map? ?? {}),
         xiSizeA: j['xi_size_a'] as int?,
         xiSizeB: j['xi_size_b'] as int?,
+        publicCard: j['public_card'] == null ? null : Map<String, dynamic>.from(j['public_card'] as Map),
+        publicHide: List<String>.from(j['public_hide'] as List? ?? []),
       );
 }
 
@@ -725,6 +736,8 @@ class Tournament {
   /// 'best_bowling', 'most_sixes') mapped to player ids.
   Map<String, String> awards;
   bool awardsPublished;
+  /// Ready-made public page data (see lib/public).
+  Map<String, dynamic>? publicCard;
   Tournament({
     required this.id,
     required this.name,
@@ -740,6 +753,7 @@ class Tournament {
     List<Fixture>? fixtures,
     Map<String, String>? awards,
     this.awardsPublished = false,
+    this.publicCard,
   })  : teams = teams ?? [],
         fixtures = fixtures ?? [],
         awards = awards ?? {};
@@ -773,6 +787,7 @@ class Tournament {
         'fixtures': fixtures.map((f) => f.toJson()).toList(),
         'awards': awards,
         'awards_published': awardsPublished,
+        'public_card': publicCard,
       };
   factory Tournament.fromJson(Map<String, dynamic> j) => Tournament(
         id: _s(j['id']),
@@ -793,7 +808,15 @@ class Tournament {
             .toList(),
         awards: Map<String, String>.from(j['awards'] as Map? ?? {}),
         awardsPublished: j['awards_published'] as bool? ?? false,
+        publicCard: j['public_card'] == null ? null : Map<String, dynamic>.from(j['public_card'] as Map),
       );
+}
+
+/// Short code used in public links: the first 8 hex digits of the id, the
+/// same as the `short_id` column in Supabase.
+String shortCode(String id) {
+  final hex = id.replaceAll('-', '').toLowerCase();
+  return hex.length <= 8 ? hex : hex.substring(0, 8);
 }
 
 class StandingRow {

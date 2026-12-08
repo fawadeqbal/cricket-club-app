@@ -1,8 +1,19 @@
-name: Admin panel (web)
+name: Website (admin panel and public match pages)
+
+# Builds the GitHub Pages site:
+#   /                 platform admin panel (Flutter web)
+#   /m/<code>         public live scorecard for a match
+#   /t/<code>         public tournament page
+# Every 10 minutes it also writes a page with a WhatsApp link preview (title,
+# score and a 1200x630 image) for each public match that changed recently.
+# The pages themselves update live from Supabase, so the schedule only matters
+# for link previews.
 
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -12,35 +23,90 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
+
+env:
+  SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL || 'https://anyrtgkbfhvmkgavyamw.supabase.co' }}
+  SUPABASE_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || 'sb_publishable_3KkDPIyl2xNjgRjXmziLzg_2jvMMtvT' }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+
+      # The admin panel only changes when the Dart code does, so scheduled
+      # runs reuse the last build instead of setting up Flutter.
+      - name: Cached admin build
+        id: admin
+        uses: actions/cache@v4
+        with:
+          path: build/admin-web
+          key: admin-web-${{ hashFiles('lib/**', 'web/**', 'pubspec.yaml', 'pubspec.lock') }}
+
+      - if: steps.admin.outputs.cache-hit != 'true'
+        uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.38.5'
           channel: stable
           cache: true
-      - run: flutter pub get
-      # Builds point at the project's Supabase. The publishable key is meant to ship
-      # in clients (row-level security protects the data). Override with
-      # SUPABASE_URL / SUPABASE_ANON_KEY secrets or variables.
+      # The publishable key is meant to ship in clients (row-level security
+      # protects the data). Override with SUPABASE_URL / SUPABASE_ANON_KEY
+      # secrets or variables.
       - name: Build admin web app
+        if: steps.admin.outputs.cache-hit != 'true'
         run: |
+          flutter pub get
           flutter build web --release -t lib/admin/admin_main.dart \
             --base-href /${{ github.event.repository.name }}/ \
-            --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL || vars.SUPABASE_URL || 'https://anyrtgkbfhvmkgavyamw.supabase.co' }} \
-            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || 'sb_publishable_3KkDPIyl2xNjgRjXmziLzg_2jvMMtvT' }}
-          cp build/web/index.html build/web/404.html
-      - uses: actions/upload-pages-artifact@v3
+            --dart-define=SUPABASE_URL=$SUPABASE_URL \
+            --dart-define=SUPABASE_ANON_KEY=$SUPABASE_KEY
+          rm -rf build/admin-web && cp -r build/web build/admin-web
+
+      - uses: actions/setup-node@v4
         with:
-          path: build/web
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tool/public_site/package-lock.json
+
+      - name: Build public pages and link previews
+        env:
+          BASE: /${{ github.event.repository.name }}/
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          APK_URL: https://github.com/${{ github.repository }}/releases/latest/download/cricket-club-manager.apk
+          OG_TZ: Asia/Karachi
+        run: |
+          npm ci --prefix tool/public_site --no-audit --no-fund
+          rm -rf site && cp -r build/admin-web site
+          node tool/public_site/build.mjs site
+
+      # Scheduled runs deploy only when a public page changed.
+      - name: Anything new?
+        id: check
+        env:
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          live=$(curl -fsS "${SITE_URL}pub/index.json?t=$(date +%s)" || echo '{}')
+          if node -e '
+            const a = JSON.parse(process.argv[1] || "{}"), b = require("./site/pub/index.json");
+            const same = JSON.stringify(a.items || null) === JSON.stringify(b.items) && a.ver === b.ver;
+            process.exit(same ? 0 : 1);' "$live"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"; echo "No public page changed."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.check.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
 
   deploy:
     needs: build
+    if: needs.build.outputs.changed == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
+import '../../public/share_sheet.dart';
 import '../../services/export_service.dart';
 import '../../stats/stats.dart';
 import '../../theme/tokens.dart';
@@ -224,7 +225,13 @@ class MatchResultScreen extends StatelessWidget {
     }
     final otherTeam = m.teamBId == null ? null : s.team(m.teamBId);
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('result'))),
+      appBar: AppBar(title: Text(context.tr('result')), actions: [
+        IconButton(
+          tooltip: context.tr('share_link'),
+          icon: const Icon(Icons.link),
+          onPressed: () => showMatchShare(context, m),
+        ),
+      ]),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         AppCard(
           color: C.g700,

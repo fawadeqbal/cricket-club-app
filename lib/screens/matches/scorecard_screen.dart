@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../public/share_sheet.dart';
 import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
@@ -42,6 +43,11 @@ class ScorecardScreen extends StatelessWidget {
         appBar: AppBar(
           title: Text(context.tr('scorecard')),
           actions: [
+            IconButton(
+              tooltip: context.tr('share_link'),
+              icon: const Icon(Icons.link),
+              onPressed: () => showMatchShare(context, m),
+            ),
             if (m.status == MatchStatus.live)
               IconButton(
                 tooltip: context.tr('open_scorer'),
@@ -230,35 +236,6 @@ class _Commentary extends StatelessWidget {
   final MatchRecord match;
   const _Commentary({required this.match});
 
-  String _describe(Ball b) {
-    if (b.wicket != null && b.wicket!.countsAsWicket) {
-      final how = switch (b.wicket!) {
-        Dismissal.bowled => 'bowled',
-        Dismissal.caught => 'caught',
-        Dismissal.lbw => 'LBW',
-        Dismissal.runOut => 'run out',
-        Dismissal.stumped => 'stumped',
-        Dismissal.hitWicket => 'hit wicket',
-        _ => b.wicket!.name,
-      };
-      return 'OUT! $how${b.runs > 0 ? ' (${b.runs} run${b.runs == 1 ? '' : 's'})' : ''}';
-    }
-    switch (b.extra) {
-      case Extra.wide:
-        return b.runs == 0 ? 'wide' : '${b.total} wides';
-      case Extra.noBall:
-        return 'no ball${b.runs > 0 ? ', ${b.runs} ${b.nbRunsAs == Extra.none ? 'off the bat' : b.nbRunsAs == Extra.bye ? 'byes' : 'leg byes'}' : ''}';
-      case Extra.bye:
-        return '${b.runs} bye${b.runs == 1 ? '' : 's'}';
-      case Extra.legBye:
-        return '${b.runs} leg bye${b.runs == 1 ? '' : 's'}';
-      case Extra.none:
-        if (b.boundary && b.runs == 4) return 'FOUR';
-        if (b.boundary && b.runs == 6) return 'SIX';
-        return b.runs == 0 ? 'no run' : '${b.runs} run${b.runs == 1 ? '' : 's'}';
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final m = match;
@@ -276,7 +253,7 @@ class _Commentary extends StatelessWidget {
         lines.add(ListRow(
           leading: SizedBox(width: 40, child: Text('$over.$ball', style: T.grotesk(14, 600, C.muted))),
           title: '${m.playerName(l.bowler)} to ${m.playerName(l.striker)}',
-          subtitle: _describe(l.ball),
+          subtitle: describeBall(l.ball),
           trailing: BallChip(l.ball.label),
         ));
         if (l.endOfOver) {

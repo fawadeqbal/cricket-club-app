@@ -1,0 +1,9 @@
+{
+  "name": "public-site",
+  "private": true,
+  "type": "module",
+  "description": "Builds the public match pages and their WhatsApp preview images for GitHub Pages.",
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1"
+  }
+}

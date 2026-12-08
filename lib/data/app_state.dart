@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide Snapshot;
 
 import '../config/env.dart';
 import '../models/models.dart';
+import '../public/public_card.dart';
 import '../stats/stats.dart';
 import 'seed.dart' show newId;
 import 'local_repository.dart';
@@ -66,9 +67,32 @@ class AppState extends ChangeNotifier {
     repo = r;
     _snap = await r.load();
     await _ensureOwnTeam();
+    for (final m in data.matches) {
+      _cardStatus[m.id] = m.status;
+    }
     offline = r.pending > 0;
     stage = Stage.ready;
     notifyListeners();
+    if (r.isRemote) _backfillCards();
+  }
+
+  /// Matches and tournaments saved before public pages existed get their
+  /// public card the first time this version opens the club.
+  Future<void> _backfillCards() async {
+    try {
+      final ms = data.matches.where((m) => m.isPublic && m.publicCard == null).toList()
+        ..sort((a, b) => b.startsAt.compareTo(a.startsAt));
+      for (final m in ms.take(60)) {
+        _refreshMatchCard(m);
+        if (m.publicCard != null) await repo!.saveMatch(m);
+      }
+      for (final t in data.tournaments.where((t) => t.isPublic && t.publicCard == null)) {
+        _refreshTournamentCard(t);
+        if (t.publicCard != null) await repo!.saveTournament(t);
+      }
+    } catch (e) {
+      debugPrint('public card backfill: $e');
+    }
   }
 
   Future<void> startDemo() async {
@@ -216,10 +240,62 @@ class AppState extends ChangeNotifier {
     return _after(repo!.saveGoal(g));
   }
 
-  Future<void> saveMatch(MatchRecord m) {
+  Future<void> saveMatch(MatchRecord m) async {
     _upsert(data.matches, m, (x) => x.id);
+    _refreshMatchCard(m);
     notifyListeners();
-    return _after(repo!.saveMatch(m));
+    await _after(repo!.saveMatch(m));
+    // A public tournament page lists its matches as live or done, so it is
+    // rebuilt when one of them starts or finishes.
+    final before = _cardStatus[m.id];
+    _cardStatus[m.id] = m.status;
+    final t = tournament(m.tournamentId);
+    if (t != null && t.isPublic && before != m.status) await saveTournament(t);
+  }
+
+  final Map<String, MatchStatus> _cardStatus = {};
+
+  Tournament? tournament(String? id) =>
+      id == null ? null : data.tournaments.where((t) => t.id == id).firstOrNull;
+
+  /// Rebuilds the ready-made public scorecard that the web page shows.
+  void _refreshMatchCard(MatchRecord m) {
+    if (!m.isPublic) {
+      m.publicCard = null;
+      return;
+    }
+    try {
+      final t = tournament(m.tournamentId);
+      List<String> names(String? teamId) =>
+          teamId == null ? const [] : [for (final p in squadOf(teamId)) p.name];
+      m.publicCard = buildMatchCard(m,
+          clubName: club.name,
+          teamA: team(m.teamAId),
+          teamB: team(m.teamBId),
+          tournament: t,
+          history: data.matches,
+          squadNames: m.status == MatchStatus.upcoming ? {'A': names(m.teamAId), 'B': names(m.teamBId)} : const {});
+    } catch (e) {
+      // The match still saves; the web page keeps its last good card.
+      debugPrint('public card for ${m.id} failed: $e');
+    }
+  }
+
+  void _refreshTournamentCard(Tournament t) {
+    if (!t.isPublic) {
+      t.publicCard = null;
+      return;
+    }
+    try {
+      t.publicCard = buildTournamentCard(t,
+          clubName: club.name,
+          matches: data.matches,
+          stats: stats(StatsScope.tournament(t.id)),
+          playerName: playerName,
+          teamOf: teamNameOf);
+    } catch (e) {
+      debugPrint('public card for tournament ${t.id} failed: $e');
+    }
   }
 
   Future<void> deleteMatch(MatchRecord m) {
@@ -230,6 +306,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> saveTournament(Tournament t) {
     _upsert(data.tournaments, t, (x) => x.id);
+    _refreshTournamentCard(t);
     notifyListeners();
     return _after(repo!.saveTournament(t));
   }

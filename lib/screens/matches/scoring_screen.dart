@@ -11,6 +11,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../scoring/engine.dart';
 import '../../theme/tokens.dart';
+import '../../public/share_sheet.dart';
 import '../../widgets/ds.dart';
 import 'scorecard_screen.dart';
 
@@ -535,6 +536,11 @@ class _ScoringScreenState extends State<ScoringScreen> {
       appBar: AppBar(
         title: Text('${m.teamA} ${context.tr('vs')} ${m.teamB}'),
         actions: [
+          IconButton(
+            tooltip: context.tr('share_link'),
+            icon: const Icon(Icons.link),
+            onPressed: () => showMatchShare(context, m),
+          ),
           IconButton(
             tooltip: context.tr('scorecard'),
             icon: const Icon(Icons.table_chart_outlined),

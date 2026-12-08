@@ -1,0 +1,900 @@
+/* Public match (/m/<code>) and tournament (/t/<code>) pages.
+ *
+ * The scorer's app saves a ready-made `public_card` with every ball. This page
+ * reads it through the public_match / public_tournament functions, then
+ * listens to Supabase Realtime and fetches the card again whenever the match
+ * row changes, so the score moves without a refresh. If the live connection
+ * drops it falls back to polling.
+ */
+(function () {
+  'use strict';
+  var CFG = window.PUBLIC_CFG || {};
+  var app = document.getElementById('app');
+  if (!app) { app = document.createElement('div'); app.id = 'app'; document.body.appendChild(app); }
+
+  // ------------------------------------------------------------ helpers
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function first(name) { return String(name || '').trim().split(/\s+/)[0]; }
+  function initials(name) {
+    var p = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!p.length) return '?';
+    return (p.length === 1 ? p[0].slice(0, 2) : p[0][0] + p[p.length - 1][0]).toUpperCase();
+  }
+  var ICONS = {
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+    wifi: '<path d="M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M5 12.5a10 10 0 0 1 5-2.7M12 20h.01"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/>',
+    check: '<path d="M5 12l5 5 9-10"/>',
+    cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    pin: '<path d="M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+    wa: '<path d="M4 20l1.3-4A8 8 0 1 1 8 18.7z"/>',
+    img: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/>',
+    copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+    trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/>',
+    refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>'
+  };
+  function icon(n, cls) { return '<svg class="i ' + (cls || 's') + '" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '</svg>'; }
+
+  function ago(iso) {
+    var t = Date.parse(iso);
+    if (!t) return '';
+    var s = Math.max(0, Math.round((Date.now() - t) / 1000));
+    if (s < 5) return 'just now';
+    if (s < 60) return s + ' seconds ago';
+    var m = Math.round(s / 60);
+    if (m < 60) return m + ' min ago';
+    var h = Math.round(m / 60);
+    if (h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
+    return fmt(iso, { day: 'numeric', month: 'short' });
+  }
+  // Dates read "Sat 12 Dec 2026", times "9:00 AM", in the viewer's time zone.
+  function fmt(iso, o, locale) {
+    try { return new Intl.DateTimeFormat(locale || 'en-GB', o).format(new Date(iso)).replace(',', ''); } catch (e) { return ''; }
+  }
+  function time(iso, zone) {
+    return fmt(iso, zone ? { hour: 'numeric', minute: '2-digit', hour12: true, timeZoneName: 'short' } : { hour: 'numeric', minute: '2-digit', hour12: true }, 'en-US');
+  }
+  function when(iso) {
+    return fmt(iso, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' + time(iso, true);
+  }
+  function shortWhen(iso) {
+    return fmt(iso, { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + time(iso);
+  }
+  function countdown(iso) {
+    var s = Math.round((Date.parse(iso) - Date.now()) / 1000);
+    if (!(s > 0)) return null;
+    var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+    if (d > 0) return d + 'd ' + h + 'h ' + m + 'm';
+    if (h > 0) return h + 'h ' + m + 'm';
+    return m + 'm ' + (x < 10 ? '0' : '') + x + 's';
+  }
+  function site() { var s = CFG.site || (location.origin + '/'); return s.charAt(s.length - 1) === '/' ? s : s + '/'; }
+  function pageUrl(kind, code) { return site() + kind + '/' + code; }
+  function apk() { return CFG.apk || 'https://github.com/fawadeqbal/cricket-club-app/releases/latest'; }
+
+  function rpc(fn, args) {
+    if (window.PUBLIC_MOCK) return Promise.resolve(window.PUBLIC_MOCK(fn, args));
+    return fetch(CFG.url + '/rest/v1/rpc/' + fn, {
+      method: 'POST',
+      headers: { apikey: CFG.key, 'Content-Type': 'application/json' },
+      body: JSON.stringify(args),
+      cache: 'no-store'
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+  }
+
+  function loadScript(src) {
+    return new Promise(function (ok, fail) {
+      var s = document.createElement('script');
+      s.src = src; s.async = true; s.onload = ok; s.onerror = fail;
+      document.head.appendChild(s);
+    });
+  }
+
+  // ------------------------------------------------------------- state
+
+  function route() {
+    var p = location.pathname, q = new URLSearchParams(location.search);
+    var m = p.match(/\/(m|t)\/([A-Za-z0-9-]{4,40})\/?(?:index\.html)?$/);
+    if (m) return { kind: m[1], code: m[2].toLowerCase() };
+    if (q.get('m')) return { kind: 'm', code: q.get('m').toLowerCase() };
+    if (q.get('t')) return { kind: 't', code: q.get('t').toLowerCase() };
+    var k = p.match(/\/(m|t)\/?(?:index\.html)?$/);
+    return { kind: k ? k[1] : 'm', code: '' };
+  }
+
+  var mq = window.matchMedia('(min-width: 900px)');
+  var S = {
+    r: route(),
+    data: null,      // last good answer from the server
+    err: null,       // last fetch error (kept while showing older data)
+    tab: null,
+    inn: null,       // innings picked on the scorecard tab
+    conn: 'idle',    // idle | live | lost | none
+    lastFetch: 0,
+    flash: null,     // {text, until}
+    wide: mq.matches
+  };
+
+  function card() { return S.data && S.data.card; }
+  function legalBalls(c) {
+    return (c && c.innings || []).reduce(function (a, i) { return a + (i.balls || 0); }, 0);
+  }
+
+  // ------------------------------------------------------------- loading
+
+  var loading = null;
+  function load() {
+    if (!S.r.code) { S.data = { state: 'missing' }; render(); return Promise.resolve(); }
+    if (loading) return loading;
+    var fn = S.r.kind === 't' ? 'public_tournament' : 'public_match';
+    loading = rpc(fn, { code: S.r.code }).then(function (d) {
+      S.lastFetch = Date.now();
+      var hadErr = !!S.err;
+      S.err = null;
+      var old = S.data;
+      if (old && old.state === d.state && old.updated_at === d.updated_at &&
+          JSON.stringify(old.matches || null) === JSON.stringify(d.matches || null)) {
+        if (hadErr) renderBanners();
+        return;
+      }
+      // A jump of several balls at once means the scorer was offline and
+      // just synced, or this page missed updates.
+      if (old && old.card && d.card && S.r.kind === 'm') {
+        var n = legalBalls(d.card) - legalBalls(old.card);
+        if (n >= 2) S.flash = { text: 'Back live · ' + n + ' new balls added', until: Date.now() + 6000 };
+      }
+      S.data = d;
+      render();
+    }).catch(function (e) {
+      S.err = e || new Error('failed');
+      S.lastFetch = Date.now();
+      if (!S.data) render(); else renderBanners();
+    }).then(function () { loading = null; });
+    return loading;
+  }
+
+  var debounce = null;
+  function changed() {
+    clearTimeout(debounce);
+    debounce = setTimeout(load, S.r.kind === 't' ? 1200 : 250);
+  }
+
+  var channel = null;
+  function connect() {
+    if (channel || CFG.noRealtime || window.PUBLIC_MOCK || !S.data || S.data.state !== 'ok' || !S.data.id) return;
+    S.conn = 'connecting';
+    var src = (CFG.vendor || 'pub/vendor/supabase.js');
+    (window.supabase ? Promise.resolve() : loadScript(src)).then(function () {
+      var sb = window.supabase.createClient(CFG.url, CFG.key, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+      });
+      var id = S.data.id;
+      channel = sb.channel('public-' + S.r.kind + '-' + id);
+      if (S.r.kind === 'm') {
+        channel.on('postgres_changes', { event: '*', schema: 'public', table: 'matches', filter: 'id=eq.' + id }, changed);
+      } else {
+        channel.on('postgres_changes', { event: '*', schema: 'public', table: 'tournaments', filter: 'id=eq.' + id }, changed);
+        channel.on('postgres_changes', { event: '*', schema: 'public', table: 'matches', filter: 'tournament_id=eq.' + id }, changed);
+      }
+      channel.subscribe(function (status) {
+        if (status === 'SUBSCRIBED') {
+          var was = S.conn;
+          S.conn = 'live';
+          if (was === 'lost') load();
+          renderBanners();
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          S.conn = 'lost';
+          renderBanners();
+        }
+      });
+    }).catch(function () { S.conn = 'none'; });
+  }
+
+  // Polling backs up the live connection: often when it is down, rarely
+  // when it is up, and never while the tab is hidden.
+  function pollEvery() {
+    var st = S.data && S.data.status;
+    var live = S.r.kind === 't' || st === 'live';
+    var up = S.conn === 'live';
+    if (live) return up ? 60000 : 15000;
+    if (st === 'upcoming') return up ? 120000 : 60000;
+    return 300000;
+  }
+  setInterval(function () {
+    if (document.hidden || !S.data || S.data.state === 'missing') return;
+    if (Date.now() - S.lastFetch > pollEvery()) load();
+  }, 5000);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && Date.now() - S.lastFetch > 8000) load();
+  });
+  window.addEventListener('online', function () { load(); });
+  window.addEventListener('offline', function () { S.err = new Error('offline'); renderBanners(); });
+  var onMq = function () { if (S.wide !== mq.matches) { S.wide = mq.matches; render(); } };
+  if (mq.addEventListener) mq.addEventListener('change', onMq); else mq.addListener(onMq);
+
+  // Ticking text: "Updated 12 seconds ago" and the countdown.
+  setInterval(function () {
+    var a = app.querySelectorAll('[data-ago]');
+    for (var i = 0; i < a.length; i++) a[i].textContent = 'Updated ' + ago(a[i].getAttribute('data-ago'));
+    var c = app.querySelectorAll('[data-countdown]');
+    for (var j = 0; j < c.length; j++) {
+      var left = countdown(c[j].getAttribute('data-countdown'));
+      c[j].textContent = left || 'Starting soon';
+    }
+    if (S.flash && Date.now() > S.flash.until) { S.flash = null; renderBanners(); }
+    else if (S.data && S.data.status === 'live') renderBanners(true);
+  }, 1000);
+
+  // ------------------------------------------------------------- banners
+
+  var lastBanners = '';
+  function bannersHtml() {
+    var out = '';
+    var d = S.data;
+    if (S.err && d && d.state === 'ok') {
+      out += '<div class="banner offline" role="status">' + icon('wifi') +
+        '<span class="grow">Connection lost. Showing score from ' + esc(ago(d.updated_at)) + '.</span>' +
+        '<button type="button" data-act="retry">Retry</button></div>';
+    } else if (d && d.status === 'live' && d.card && !inningsBreak(d.card) &&
+               Date.now() - Date.parse(d.updated_at) > 5 * 60000) {
+      out += '<div class="banner idle" role="status">' + icon('clock') +
+        '<span class="grow">Scorer is offline. Balls will appear when they reconnect.</span></div>';
+    }
+    if (S.flash) out += '<div class="banner ok" role="status">' + icon('check') + '<span class="grow">' + esc(S.flash.text) + '</span></div>';
+    return out;
+  }
+  function renderBanners(quiet) {
+    var el = app.querySelector('.banners');
+    if (!el) return;
+    var html = bannersHtml();
+    if (html === lastBanners && quiet) return;
+    lastBanners = html;
+    el.innerHTML = html;
+  }
+
+  // ------------------------------------------------------------- pieces
+
+  function header(club, extra) {
+    var name = (club && club.name) || (S.data && S.data.club) || 'Club Manager';
+    return '<header class="top"><div class="in">' +
+      '<div class="avatar" aria-hidden="true">' + esc((club && club.initials) || initials(name)) + '</div>' +
+      '<div class="who"><div class="club">' + esc(name) + '</div><div class="tag">Club Manager · public scorecard</div></div>' +
+      (extra || '') +
+      '<a class="btn secondary sm" href="#get">Get the app</a></div></header>';
+  }
+  function footer() {
+    var tz = '';
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { /* ignore */ }
+    return '<footer class="foot"><div class="in">' +
+      (S.wide
+        ? '<span>Scored live with Club Manager · <a href="' + esc(apk()) + '">Score your own matches free</a></span><span>Times shown in your time zone' + (tz ? ' (' + esc(tz) + ')' : '') + '</span>'
+        : 'Scored live with Club Manager · <a href="' + esc(apk()) + '">Score your own matches free</a>') +
+      '</div></footer>';
+  }
+  function getCard() {
+    return '<div class="card dark-card ' + (S.wide ? 'stack' : 'row') + '" id="get">' +
+      '<div class="grow"><div class="t">Run your own club?</div><div class="sub">' +
+      (S.wide ? 'Free live scoring, team money with WhatsApp statements, and tournaments.' : 'Free scoring, team money and tournaments') +
+      '</div></div><a class="btn gold ' + (S.wide ? 'md' : 'sm') + '" href="' + esc(apk()) + '">' + (S.wide ? 'Get the app' : 'Get app') + '</a></div>';
+  }
+  function ballChip(b) {
+    var k = { four: 'b4', six: 'b6', wicket: 'bw', extra: 'bx' }[b.kind] || '';
+    return '<span class="ball ' + k + '">' + esc(b.label) + '</span>';
+  }
+  function tabsHtml(tabs) {
+    return '<nav class="tabs" aria-label="Sections"><div class="in" role="tablist">' + tabs.map(function (t) {
+      if (t.href) return '<a class="tab" href="' + esc(t.href) + '">' + esc(t.label) + '</a>';
+      return '<button type="button" role="tab" class="tab' + (S.tab === t.id ? ' on' : '') + '" aria-selected="' + (S.tab === t.id) +
+        '" data-tab="' + t.id + '">' + esc(t.label) + '</button>';
+    }).join('') + '</div></nav>';
+  }
+  function stateCard(ill, title, text, btn) {
+    return '<div class="card empty">' + ill + '<div class="h2">' + esc(title) + '</div><div class="sub">' + esc(text) + '</div>' + (btn || '') + '</div>';
+  }
+  function page(head, hero, nav, body) {
+    return head + (hero || '') + (nav || '') +
+      '<div class="content"><div class="in">' + '<div class="banners">' + bannersHtml() + '</div>' + body + '</div></div>' + footer();
+  }
+
+  // ------------------------------------------------------------- match
+
+  function inningsOf(c, side) {
+    var r = null;
+    (c.innings || []).forEach(function (i) { if (i.side === side) r = i; });
+    return r;
+  }
+  function inningsBreak(c) {
+    if (c.status !== 'live' || c.live) return false;
+    var inn = c.innings || [];
+    return inn.length > 0 && inn[inn.length - 1].complete;
+  }
+  function teamName(c, side) { return (c.teams && c.teams[side] && c.teams[side].name) || side; }
+  function needLine(need) {
+    var m = String(need).match(/^(.*? need )(.*)$/);
+    return m ? esc(m[1]) + '<b>' + esc(m[2]) + '</b>' : '<b>' + esc(need) + '</b>';
+  }
+
+  function heroLine(c) {
+    var l = c.live;
+    if (c.status === 'completed') {
+      if (c.no_result) return '<div class="line"><span class="badge void">No result</span> ' + esc(c.result) + '</div>';
+      return '<div class="line"><span class="result">' + esc(c.result) + '</span></div>';
+    }
+    if (c.status === 'live') {
+      if (l && l.need) return '<div class="line">' + needLine(l.need) + (l.rrr ? ' · RRR ' + esc(l.rrr) : '') + ' · CRR ' + esc(l.crr) + '</div>';
+      if (l) return '<div class="line">CRR ' + esc(l.crr) + (c.toss && (c.innings || []).length === 1 ? ' · ' + esc(c.toss) : '') + '</div>';
+      if (inningsBreak(c)) {
+        var last = c.innings[c.innings.length - 1];
+        var other = last.side === 'A' ? 'B' : 'A';
+        return '<div class="line">Innings break · ' + needLine(teamName(c, other) + ' need ' + (last.score + 1) + ' to win') + '</div>';
+      }
+      return '<div class="line">' + esc(c.toss || 'Waiting for the first ball') + '</div>';
+    }
+    return '';
+  }
+
+  function badgeFor(c) {
+    if (c.status === 'live') return '<span class="badge live">● Live</span>';
+    if (c.status === 'completed') return '<span class="badge light">' + (c.no_result ? 'No result' : 'Result') + '</span>';
+    return '<span class="badge light">Upcoming</span>';
+  }
+
+  function matchHero(c, d) {
+    var comp = c.comp + (c.status === 'completed' ? ' · ' + fmt(c.starts_at, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+    if (c.status === 'upcoming') {
+      var A = c.teams.A, B = c.teams.B;
+      var side = function (t) {
+        var col = t.color || '#0F5C46';
+        return '<div class="side"><div class="avatar" style="color:' + esc(col) + '">' + esc(t.short || initials(t.name)) + '</div><div class="nm">' + esc(t.name) + '</div></div>';
+      };
+      return '<section class="hero"><div class="in">' +
+        '<div class="between"><span class="comp">' + esc(c.comp) + '</span>' + badgeFor(c) + '</div>' +
+        '<div class="vs">' + side(A) + '<span class="mid">vs</span>' + side(B) + '</div>' +
+        '<div class="line">' + esc(when(c.starts_at)) + (c.venue ? ' · ' + esc(c.venue) : '') + '</div>' +
+        '</div></section>';
+    }
+    var lead = (c.summary && c.summary.lead) || 'A';
+    var other = lead === 'A' ? 'B' : 'A';
+    var i1 = inningsOf(c, lead), i2 = inningsOf(c, other);
+    var upd = c.status === 'live'
+      ? '<div class="upd"><span class="dot pulse' + (Date.now() - Date.parse(d.updated_at) > 300000 ? ' stale' : '') + '"></span><span data-ago="' + esc(d.updated_at) + '">Updated ' + esc(ago(d.updated_at)) + '</span></div>'
+      : '';
+    if (S.wide) {
+      var l = c.live;
+      var box = l ? '<div class="overbox"><div class="between"><span class="lbl">' + esc(l.over_label) + '</span><span class="upd">' +
+          '<span data-ago="' + esc(d.updated_at) + '">Updated ' + esc(ago(d.updated_at)) + '</span></span></div>' +
+          '<div class="balls">' + (l.this_over || []).map(ballChip).join('') + (l.this_over && l.this_over.length ? '' : '<span class="sub">New over</span>') + '</div>' +
+          '<div class="sub">' + overSub(l) + '</div></div>' : '';
+      var otherLine = i2 ? esc(teamName(c, other)) + ' ' + esc(i2.score + '/' + i2.wkts) + ' (' + esc(i2.overs) + ')' : '';
+      var ln = heroLine(c).replace('<div class="line">', '<div class="line">' + (otherLine ? otherLine + ' · ' : ''));
+      return '<section class="hero"><div class="in"><div class="main">' +
+        '<div class="row" style="gap:10px;flex-wrap:wrap"><span class="comp">' + esc(comp) + (c.venue ? ' · ' + esc(c.venue) : '') + '</span>' + badgeFor(c) + '</div>' +
+        '<div class="big"><span class="team">' + esc(teamName(c, lead)) + '</span>' +
+        (i1 ? '<span class="score num">' + esc(i1.score + '/' + i1.wkts) + '</span><span class="ov">(' + esc(i1.overs) + ' ov)</span>' : '<span class="ov">Yet to bat</span>') +
+        '</div>' + ln + (l ? '' : upd) + '</div>' + box + '</div></section>';
+    }
+    function teamRow(side, inn, cls) {
+      return '<div class="between ' + cls + '"><span class="team">' + esc(teamName(c, side)) + '</span>' +
+        (inn ? '<span class="score num">' + esc(inn.score + '/' + inn.wkts) + ' <small>(' + esc(inn.overs) + ')</small></span>' : '<span class="ov">Yet to bat</span>') + '</div>';
+    }
+    return '<section class="hero"><div class="in">' +
+      '<div class="between"><span class="comp">' + esc(comp) + '</span>' + badgeFor(c) + '</div>' +
+      teamRow(lead, i1, '') + teamRow(other, i2, 'second') + heroLine(c) + upd +
+      '</div></section>';
+  }
+
+  function overSub(l) {
+    var parts = [];
+    if (l.partnership) parts.push('Partnership ' + esc(l.partnership));
+    if (l.last_wicket) parts.push('Last wicket: ' + esc(l.last_wicket));
+    return parts.join(' · ');
+  }
+
+  function battingTable(rows, title, withHow) {
+    return '<div class="tw' + (withHow ? ' join' : '') + '"><table class="tbl"><thead><tr><th scope="col">' + esc(title) + '</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr></thead><tbody>' +
+      rows.map(function (b) {
+        return '<tr><td class="nm"><b>' + esc(b.name) + (b.star ? '*' : '') + '</b>' + (withHow ? '<span class="how">' + esc(b.how) + '</span>' : '') + '</td>' +
+          '<td><b>' + esc(b.r) + '</b></td><td>' + esc(b.b) + '</td><td>' + esc(b['4s']) + '</td><td>' + esc(b['6s']) + '</td><td>' + esc(b.sr) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  function bowlingTable(rows, title, full) {
+    return '<div class="tw"><table class="tbl"><thead><tr><th scope="col">' + esc(title) + '</th><th>O</th><th>M</th><th>R</th><th>W</th>' + (full ? '<th>NB</th><th>WD</th>' : '') + '<th>Econ</th></tr></thead><tbody>' +
+      rows.map(function (b) {
+        return '<tr><td class="nm"><b>' + esc(b.name) + '</b></td><td>' + esc(b.o) + '</td><td>' + esc(b.m) + '</td><td>' + esc(b.r) + '</td><td><b>' + esc(b.w) + '</b></td>' +
+          (full ? '<td>' + esc(b.nb) + '</td><td>' + esc(b.wd) + '</td>' : '') + '<td>' + esc(b.econ) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+
+  function commentaryRows(list, limit) {
+    var c = card(), out = '', lastInn = null;
+    var items = limit ? list.slice(0, limit) : list;
+    items.forEach(function (e) {
+      if (!limit && e.inn !== lastInn) {
+        var inn = (c.innings || [])[e.inn - 1];
+        out += '<div class="li inn">' + esc(inn ? inn.team + ' innings · ' + inn.score + '/' + inn.wkts + ' (' + inn.overs + ')' : 'Innings ' + e.inn) + '</div>';
+        lastInn = e.inn;
+      }
+      if (e.end_over && !limit) out += '<div class="li band">' + esc(e.end_over) + '</div>';
+      var text = esc(e.text).replace(/\b(FOUR|SIX|OUT!?)(?=\W|$)/g, '<b>$1</b>');
+      out += '<div class="li top-al"><span class="ov num">' + esc(e.over) + '</span>' + ballChip(e) +
+        '<div class="grow sub ink">' + text + (e.free_hit ? ' <span class="badge paid">Free hit</span>' : '') + '</div></div>';
+    });
+    return out || '<div class="li"><span class="sub">No balls yet.</span></div>';
+  }
+
+  function shareButtons(c, label) {
+    return '<button type="button" class="btn wa block" data-act="share">' + icon('wa') + esc(label) + '</button>';
+  }
+
+  function liveTab(c) {
+    var l = c.live, out = '';
+    if (inningsBreak(c)) {
+      var last = c.innings[c.innings.length - 1];
+      var other = last.side === 'A' ? 'B' : 'A';
+      out += '<div class="card stack"><div class="label">Innings break</div><div class="t">' + esc(last.team) + ' ' + esc(last.score + '/' + last.wkts) + ' (' + esc(last.overs) + ' ov)</div>' +
+        '<div class="sub">' + esc(teamName(c, other)) + ' need ' + esc(last.score + 1) + ' to win. This page goes on as soon as the chase starts.</div></div>';
+    } else if (!l) {
+      out += '<div class="card stack"><div class="label">About to start</div><div class="sub ink">' + esc(c.toss || 'The toss is done. Waiting for the first ball.') + '</div></div>';
+    }
+    if (l) {
+      var bats = [];
+      if (l.striker) bats.push(Object.assign({ star: true }, l.striker));
+      if (l.non_striker) bats.push(l.non_striker);
+      if (bats.length) out += battingTable(bats, 'Batter', false);
+      if (l.bowler) out += bowlingTable([l.bowler], 'Bowler', false);
+      out += '<div class="card tight stack"><div class="between"><span class="label">' + esc(l.over_label) + '</span><span class="sub">' + esc(l.this_over_runs) + ' run' + (l.this_over_runs === 1 ? '' : 's') + '</span></div>' +
+        '<div class="balls">' + ((l.this_over || []).map(ballChip).join('') || '<span class="sub">New over</span>') + '</div>' +
+        (l.free_hit ? '<div><span class="badge paid">Free hit next ball</span></div>' : '') +
+        '<div class="sub">' + overSub(l) + '</div></div>';
+    }
+    if (c.commentary) {
+      out += '<div class="label">Commentary</div><div class="list">' + commentaryRows(c.commentary, 6) + '</div>';
+      if (c.commentary.length > 6) out += '<button type="button" class="btn ghost" data-tab="commentary">All commentary ›</button>';
+    }
+    out += shareButtons(c, 'Share live score');
+    out += getCard();
+    return out;
+  }
+
+  function pickInnings(c) {
+    var inn = c.innings || [];
+    if (S.inn != null && inn[S.inn]) return S.inn;
+    return Math.max(0, inn.length - 1);
+  }
+
+  function scorecardTab(c, withSquads) {
+    var inns = c.innings || [];
+    if (!inns.length) return '<div class="card"><div class="sub">The scorecard starts with the first ball.</div></div>';
+    var k = pickInnings(c), i = inns[k], out = '';
+    if (inns.length > 1) {
+      out += '<div class="chips" role="tablist">' + inns.map(function (x, n) {
+        return '<button type="button" class="chip' + (n === k ? ' on' : '') + '" data-inn="' + n + '">' + esc(x.team + ' ' + x.score + '/' + x.wkts) + '</button>';
+      }).join('') + '</div>';
+    }
+    var bats = (i.batting || []).map(function (b) { return Object.assign({ star: b.striker }, b); });
+    var e = i.extras || {};
+    var ex = ['b', 'lb', 'w', 'nb', 'pen'].filter(function (x) { return e[x]; }).map(function (x) { return x + ' ' + e[x]; }).join(', ');
+    out += '<div>' + battingTable(bats, S.wide ? i.team + ' batting' : 'Batter', true) +
+      '<div class="tfoot">Extras <b>' + esc(e.total || 0) + '</b>' + (ex ? ' (' + esc(ex) + ')' : '') + '</div>' +
+      '<div class="tfoot"><b>Total ' + esc(i.score + '/' + i.wkts) + '</b> <span class="sub">(' + esc(i.overs) + ' ov, RR ' + esc(i.rr) + ')</span></div>' +
+      ((i.dnb || []).length ? '<div class="tfoot sub">' + (i.complete ? 'Did not bat: ' : 'Yet to bat: ') + esc(i.dnb.join(', ')) + '</div>' : '') +
+      '</div>';
+    if ((i.fow || []).length) {
+      out += '<div><div class="band">Fall of wickets</div><div class="tfoot" style="line-height:20px">' + esc(i.fow.map(function (f) {
+        return f.n + '-' + f.score + ' (' + first(f.name) + ', ' + f.over + ' ov)';
+      }).join(', ')) + '</div></div>';
+    }
+    if ((i.bowling || []).length) out += bowlingTable(i.bowling, S.wide ? (teamName(c, i.side === 'A' ? 'B' : 'A') + ' bowling') : 'Bowler', true);
+    if ((i.partnerships || []).length) {
+      out += '<div><div class="band">Partnerships</div><div class="tfoot" style="line-height:22px">' + esc(i.partnerships.map(function (p) {
+        return ordinal(p.n) + ' ' + p.runs + ' (' + p.balls + ') ' + p.a + '–' + p.b;
+      }).join(' · ')) + '</div></div>';
+    }
+    if (c.toss) out += '<div class="sub">Toss: ' + esc(c.toss) + '</div>';
+    if (withSquads && c.squads) out += squadsCard(c, true);
+    return out;
+  }
+  function ordinal(n) {
+    var s = ['th', 'st', 'nd', 'rd'], v = n % 100;
+    return n + (s[(v - 20) % 10] || s[v] || s[0]);
+  }
+
+  function commentaryTab(c) {
+    if (!c.commentary) return '<div class="card"><div class="sub">The club has turned commentary off for this match.</div></div>';
+    return '<div class="list">' + commentaryRows(c.commentary, 0) + '</div>';
+  }
+
+  function squadsCard(c, playing) {
+    var sq = c.squads || {};
+    function side(s) {
+      var x = sq[s] || { count: 0, names: [] };
+      var names = x.names || [];
+      var shown = playing || names.length <= 7 ? names : names.slice(0, 6).concat(['+' + (names.length - 6)]);
+      return '<div class="between"><span class="sub">' + esc(teamName(c, s)) + '</span><span class="sub">' +
+        (x.count ? esc(x.count) + (x.squad ? ' in squad' : (playing ? ' players' : ' confirmed')) : 'Not announced') + '</span></div>' +
+        (names.length ? '<div class="sub ink">' + esc(shown.join(', ')) + '</div>' : '');
+    }
+    return '<div class="card stack"><div class="t">' + (playing ? 'Playing XI' : 'Squads') + '</div>' + side('A') +
+      '<div style="height:1px;background:var(--line)"></div>' + side('B') + '</div>';
+  }
+
+  function upcomingBody(c) {
+    var left = countdown(c.starts_at);
+    var out = '<div class="card stack" style="text-align:center;gap:6px"><div class="label">Starts in</div>' +
+      '<div class="count num" data-countdown="' + esc(c.starts_at) + '">' + esc(left || 'Starting soon') + '</div>' +
+      '<div class="sub">This page turns live when the first ball is scored. No refresh needed.</div></div>';
+    out += '<div class="btns"><button type="button" class="btn secondary" data-act="ics">' + icon('cal') + 'Add to calendar</button>' +
+      (c.venue ? '<a class="btn secondary" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(c.venue) + '">' + icon('pin') + 'Directions</a>' : '') + '</div>';
+    if (c.squads) out += squadsCard(c, false);
+    if (c.h2h) out += '<div class="card stack" style="gap:6px"><div class="t">Head to head</div><div class="sub">' + esc(c.h2h) + '</div></div>';
+    if (c.toss) out += '<div class="card"><div class="sub ink">' + esc(c.toss) + '</div></div>';
+    if (!S.wide) out += shareButtons(c, 'Share this match') + getCard();
+    return out;
+  }
+
+  function summaryTab(c) {
+    var out = '';
+    if (c.no_result) out += '<div class="card row"><span class="badge void">No result</span><div class="grow sub ink">' + esc(c.result) + '</div></div>';
+    if (c.pom) {
+      out += '<div class="card pom row"><div class="ph">' + esc(c.pom.initials || initials(c.pom.name)) + '</div><div class="grow">' +
+        '<div class="k">PLAYER OF THE MATCH</div><div class="nm">' + esc(c.pom.name) + '</div><div class="ln">' +
+        esc([c.pom.team, c.pom.line].filter(Boolean).join(' · ')) + '</div></div></div>';
+    }
+    if (c.top_batter || c.best_bowling) {
+      var box = function (lbl, x) {
+        return x ? '<div class="card tight"><div class="label">' + lbl + '</div><div class="t">' + esc(x.name) + '</div><div class="sub">' + esc(x.team + ' · ' + x.line) + '</div></div>' : '<div></div>';
+      };
+      out += '<div class="grid2">' + box('Top batter', c.top_batter) + box('Best bowling', c.best_bowling) + '</div>';
+    }
+    if ((c.awards || []).length) {
+      out += '<div class="list">' + c.awards.map(function (a) {
+        return '<div class="li"><div class="grow"><div class="label">' + esc(a.title) + '</div><div class="t">' + esc(a.name) + '</div></div></div>';
+      }).join('') + '</div>';
+    }
+    if (c.summary_text) out += '<div class="card tight stack" style="gap:6px"><div class="t">Match summary</div><div class="sub ink" style="line-height:20px">' + esc(c.summary_text) + '</div></div>';
+    if (c.standing) {
+      var t = c.tournament;
+      out += '<div class="card tight row"><div class="grow"><div class="t">Group ' + esc(c.standing.group) + ' after this match</div><div class="sub">' + esc(c.standing.line) + '</div></div>' +
+        (t && t.public ? '<a class="chip" href="' + esc(pageUrl('t', t.code)) + '">Table</a>' : '') + '</div>';
+    }
+    if (!S.wide) {
+      out += '<div class="btns"><button type="button" class="btn secondary" data-act="image">' + icon('img') + 'Result image</button>' +
+        '<button type="button" class="btn wa" data-act="share">' + icon('wa') + 'Share</button></div>';
+      out += getCard();
+    }
+    return out;
+  }
+
+  function asideHtml(c) {
+    var out = '';
+    if (c.status === 'live' && c.commentary && S.tab !== 'commentary') {
+      out += '<div class="card stack" style="gap:10px"><div class="t">Commentary</div>' +
+        '<div class="list" style="border:0;border-radius:0">' + commentaryRows(c.commentary, 5) + '</div>' +
+        '<button type="button" class="btn ghost sm" data-tab="commentary" style="align-self:flex-start;padding:0">All commentary ›</button></div>';
+    }
+    out += '<div class="card stack" style="gap:10px"><div class="t">Share this match</div><div class="btns">' +
+      '<a class="btn wa md" target="_blank" rel="noopener" href="' + esc(waLink()) + '">' + icon('wa') + 'WhatsApp</a>' +
+      '<button type="button" class="btn secondary md" data-act="copy">' + icon('copy') + 'Copy link</button></div>' +
+      (c.status === 'completed' ? '<button type="button" class="btn secondary md" data-act="image">' + icon('img') + 'Result image</button>' : '') +
+      '</div>';
+    out += getCard();
+    return out;
+  }
+
+  function matchView(d) {
+    var c = d.card;
+    var tour = c.tournament && c.tournament.public
+      ? '<a class="btn ghost md" href="' + esc(pageUrl('t', c.tournament.code)) + '">' + esc(c.tournament.name) + '</a>' : '';
+    var head = header(c.club, S.wide ? tour : '');
+    var hero = matchHero(c, d);
+    if (c.status === 'upcoming') {
+      var body = upcomingBody(c);
+      if (S.wide) body = '<div class="cols"><div class="mainc">' + body + '</div><aside>' + asideHtml(c) + '</aside></div>';
+      return page(head, hero, '', body);
+    }
+    var tabs = c.status === 'live'
+      ? [{ id: 'live', label: 'Live' }, { id: 'scorecard', label: 'Scorecard' }]
+      : [{ id: 'summary', label: 'Summary' }, { id: 'scorecard', label: S.wide ? 'Scorecard' : 'Scorecard' }];
+    if (c.commentary) tabs.push({ id: 'commentary', label: 'Commentary' });
+    if (S.wide && c.squads) tabs.push({ id: 'squads', label: 'Squads' });
+    if (S.wide && c.tournament && c.tournament.public) tabs.push({ label: 'Points table', href: pageUrl('t', c.tournament.code) });
+    if (!tabs.some(function (t) { return t.id === S.tab; })) S.tab = tabs[0].id;
+    var main;
+    switch (S.tab) {
+      case 'scorecard': main = scorecardTab(c, !S.wide); break;
+      case 'commentary': main = commentaryTab(c); break;
+      case 'squads': main = squadsCard(c, true); break;
+      case 'summary': main = summaryTab(c); break;
+      default: main = S.wide ? scorecardTab(c, false) : liveTab(c);
+    }
+    if (S.wide) main = '<div class="cols"><div class="mainc">' + main + '</div><aside>' + asideHtml(c) + '</aside></div>';
+    else if (S.tab === 'scorecard' || S.tab === 'commentary') main += shareButtons(c, c.status === 'live' ? 'Share live score' : 'Share');
+    return page(head, hero, tabsHtml(tabs), main);
+  }
+
+  function matchTitle(c) {
+    var s = c.summary || {};
+    var a = s.a || {}, b = s.b || {};
+    var lead = s.lead === 'B' ? b : a;
+    if (c.status === 'live') return (lead.score ? lead.name + ' ' + lead.score + ' (' + lead.overs + ') · ' : '') + 'LIVE · ' + a.name + ' v ' + b.name;
+    if (c.status === 'completed') return c.result + ' · ' + a.name + ' v ' + b.name;
+    return a.name + ' v ' + b.name + ' · ' + shortWhen(c.starts_at);
+  }
+
+  function shareText() {
+    var c = card();
+    if (!c) return document.title;
+    if (S.r.kind === 't') return c.name + ': fixtures, results and points table';
+    var s = c.summary || {}, a = s.a || {}, b = s.b || {};
+    var score = function (x) { return x.score ? x.name + ' ' + x.score + ' (' + x.overs + ')' : ''; };
+    if (c.status === 'live') {
+      var lead = s.lead === 'B' ? b : a;
+      return a.name + ' v ' + b.name + ' is LIVE. ' + (lead.score ? score(lead) + '. ' : '') + (c.live && c.live.need ? c.live.need + '. ' : '') + 'Follow ball by ball:';
+    }
+    if (c.status === 'completed') return c.result + '. ' + [score(a), score(b)].filter(Boolean).join(', ') + '. Full scorecard:';
+    return a.name + ' v ' + b.name + ' · ' + shortWhen(c.starts_at) + (c.venue ? ' · ' + c.venue : '') + '. Watch live here:';
+  }
+  function shareUrl() { return pageUrl(S.r.kind, (S.data && S.data.code) || S.r.code); }
+  function waLink() { return 'https://wa.me/?text=' + encodeURIComponent(shareText() + '\n' + shareUrl()); }
+
+  // ------------------------------------------------------------- tournament
+
+  function mergedFixtures(d) {
+    var c = d.card, byCode = {};
+    (d.matches || []).forEach(function (m) { byCode[m.code] = m; });
+    return (c.fixtures || []).map(function (f) {
+      var m = f.match_code && byCode[f.match_code];
+      if (!m) return f;
+      var s = m.summary || {}, x = Object.assign({}, f);
+      if (m.status === 'live') x.status = 'live';
+      if (s.a && s.b) {
+        var swap = s.a.name === f.b && s.b.name === f.a;
+        var A = swap ? s.b : s.a, B = swap ? s.a : s.b;
+        if (A.score) { x.a_score = A.score; x.a_overs = A.overs; }
+        if (B.score) { x.b_score = B.score; x.b_overs = B.overs; }
+        x.lead_is_b = (s.lead === 'B') !== swap;
+      }
+      if (m.status === 'live') x.line = s.line;
+      if (m.status === 'completed' && s.line && !x.result) x.result = s.line;
+      return x;
+    });
+  }
+
+  function tournamentView(d) {
+    var c = d.card;
+    var fx = mergedFixtures(d);
+    var live = fx.filter(function (f) { return f.status === 'live'; });
+    var done = fx.filter(function (f) { return f.status === 'done'; }).reverse();
+    var next = fx.filter(function (f) { return f.status !== 'done' && f.status !== 'live'; });
+    var pct = c.total ? Math.round(100 * c.played / c.total) : 0;
+    var hero = '<section class="hero dark"><div class="in" style="gap:8px">' +
+      '<div class="row" style="gap:8px">' + '<span style="color:var(--gold)">' + icon('trophy', '') + '</span><h1 class="sg" style="margin:0;font-size:20px">' + esc(c.name) + '</h1></div>' +
+      '<div class="sub" style="color:#C9D6D0">' + esc([c.teams_count + ' teams', c.format, c.dates, 'organised by ' + c.organiser].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="bar" role="progressbar" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100"><span style="width:' + pct + '%"></span></div>' +
+      '<div style="font-size:12px;color:#C9D6D0">' + esc(c.played + ' of ' + c.total + ' matches played') + '</div>' +
+      (c.champion ? '<div class="row" style="gap:6px;color:var(--gold);font-weight:700">' + icon('trophy') + 'Champions: ' + esc(c.champion) + '</div>' : '') +
+      '</div></section>';
+
+    function link(f, inner, cls) {
+      return f.match_code
+        ? '<a class="' + cls + '" href="' + esc(pageUrl('m', f.match_code)) + '">' + inner + '</a>'
+        : '<div class="' + cls + '">' + inner + '</div>';
+    }
+    function sc(score, overs) { return score ? esc(score) + (overs ? ' <span class="sub">(' + esc(overs) + ')</span>' : '') : '<span class="sub">Yet to bat</span>'; }
+    var matches = '';
+    live.forEach(function (f) {
+      var rows = [['a', f.a, f.a_score, f.a_overs], ['b', f.b, f.b_score, f.b_overs]];
+      if (f.lead_is_b) rows.reverse();
+      matches += link(f, '<div class="between"><span class="sub">' + esc(f.stage) + ' · now</span><span class="badge live">● Live</span></div>' +
+        rows.map(function (r, n) { return '<div class="between"><span class="t"' + (n ? ' style="color:var(--muted)"' : '') + '>' + esc(r[1]) + '</span><span class="num t">' + sc(r[2], r[3]) + '</span></div>'; }).join('') +
+        (f.line ? '<div class="sub">' + esc(f.line) + '</div>' : ''), 'card stack live-card');
+    });
+    if (done.length) {
+      matches += '<div class="label">Results</div><div class="list">' + done.map(function (f) {
+        return link(f, '<div class="grow"><div class="t">' + esc(f.a) + ' ' + esc(f.a_score) + '</div><div class="t">' + esc(f.b) + ' ' + esc(f.b_score) + '</div>' +
+          '<div class="sub">' + esc([f.result, fmt(f.starts_at, { weekday: 'short', day: 'numeric', month: 'short' })].filter(Boolean).join(' · ')) + '</div></div>' +
+          '<span class="badge paid">Result</span>', 'li top-al');
+      }).join('') + '</div>';
+    }
+    if (next.length) {
+      matches += '<div class="label">Upcoming</div><div class="list">' + next.map(function (f) {
+        return link(f, '<div class="grow"><div class="t">' + esc(f.a + ' vs ' + f.b) + '</div><div class="sub">' +
+          esc([f.stage, shortWhen(f.starts_at), f.venue].filter(Boolean).join(' · ')) + '</div></div><span class="badge grey">Upcoming</span>', 'li');
+      }).join('') + '</div>';
+    }
+    if (!fx.length) matches += '<div class="card"><div class="sub">Fixtures will appear here once the organiser adds them.</div></div>';
+
+    var table = (c.tables || []).map(function (g) {
+      return '<div><div class="band">Group ' + esc(g.group) + ' table</div><div class="tw" style="border-radius:0 0 10px 10px;border-top:0"><table class="tbl"><thead><tr><th scope="col">Team</th><th>P</th><th>W</th><th>L</th><th>NR</th><th>Pts</th><th>NRR</th></tr></thead><tbody>' +
+        g.rows.map(function (r) {
+          return '<tr><td><b>' + esc(r.pos) + '</b> ' + esc(r.team) + '</td><td>' + esc(r.p) + '</td><td>' + esc(r.w) + '</td><td>' + esc(r.l) + '</td><td>' + esc(r.nr) + '</td><td><b>' + esc(r.pts) + '</b></td><td>' + esc(r.nrr) + '</td></tr>';
+        }).join('') + '</tbody></table></div></div>';
+    }).join('') || '<div class="card"><div class="sub">The points table appears after the first group match.</div></div>';
+
+    function leaders(title, rows) {
+      if (!rows || !rows.length) return '';
+      return '<div class="label">' + esc(title) + '</div><div class="list">' + rows.map(function (p, n) {
+        return '<div class="li"><span class="rank">' + (n + 1) + '</span><div class="grow"><div class="t">' + esc(p.name) + '</div><div class="sub">' + esc(p.team) + '</div></div><span class="num t">' + esc(p.value) + '</span></div>';
+      }).join('') + '</div>';
+    }
+    var stats = '';
+    if ((c.awards || []).length) {
+      stats += '<div class="label">Awards</div><div class="list">' + c.awards.map(function (a) {
+        return '<div class="li"><div class="grow"><div class="label" style="color:var(--g700)">' + esc(a.title) + '</div><div class="t">' + esc(a.name) + '</div><div class="sub">' + esc([a.team, a.line].filter(Boolean).join(' · ')) + '</div></div></div>';
+      }).join('') + '</div>';
+    }
+    stats += leaders('Top run scorers', c.top_runs) + leaders('Top wicket takers', c.top_wickets);
+    if (!stats) stats = '<div class="card"><div class="sub">Player stats appear after the first match.</div></div>';
+
+    var head = header(c.club);
+    var share = '<button type="button" class="btn wa block" data-act="share">' + icon('wa') + 'Share tournament</button>';
+    if (S.wide) {
+      return page(head, hero, '', '<div class="cols"><div class="mainc">' + matches + '</div><aside>' + table + stats + share + getCard() + '</aside></div>');
+    }
+    var tabs = [{ id: 'matches', label: 'Matches' }, { id: 'table', label: 'Table' }, { id: 'stats', label: 'Stats' }];
+    if (!tabs.some(function (t) { return t.id === S.tab; })) S.tab = 'matches';
+    var body = S.tab === 'table' ? table : S.tab === 'stats' ? stats : matches;
+    return page(head, hero, tabsHtml(tabs), body + share + getCard());
+  }
+
+  // ------------------------------------------------------------- states
+
+  function skeleton() {
+    return header(null) +
+      '<section class="hero"><div class="in"><div class="skel" style="height:14px;width:50%;background:#2E7A62"></div>' +
+      '<div class="skel" style="height:28px;width:70%;background:#2E7A62"></div><div class="skel" style="height:12px;width:40%;background:#2E7A62"></div></div></section>' +
+      '<div class="content"><div class="in">' +
+      '<div class="card stack"><div class="skel" style="height:14px;width:50%"></div><div class="skel" style="height:28px;width:70%"></div><div class="skel" style="height:12px;width:40%"></div></div>' +
+      '<div class="card stack"><div class="skel" style="height:12px"></div><div class="skel" style="height:12px;width:85%"></div><div class="skel" style="height:12px;width:70%"></div></div>' +
+      '</div></div>' + footer();
+  }
+
+  function stateView(d) {
+    var what = S.r.kind === 't' ? 'tournament' : 'match';
+    var body;
+    if (!d) {
+      body = stateCard('<div class="ill">' + icon('wifi', 'l') + '</div>', 'Can\'t load the score', 'Check your internet connection and try again.',
+        '<button type="button" class="btn secondary" data-act="retry">' + icon('refresh') + 'Try again</button>');
+    } else if (d.state === 'private') {
+      body = stateCard('<div class="ill">' + icon('lock', 'l') + '</div>', 'This ' + what + ' is private',
+        (d.club || 'The club') + ' hasn\'t made this ' + (what === 'match' ? 'scorecard' : 'tournament') + ' public. Ask the club to share it.',
+        '<a class="btn secondary" href="' + esc(apk()) + '">Open in the app</a>');
+    } else if (d.state === 'ok' && !d.card) {
+      body = stateCard('<div class="ill">' + icon('clock', 'l') + '</div>', 'Scorecard coming soon',
+        'This page fills in the next time the scorer saves the ' + what + ' with the latest app. It updates by itself.', '');
+    } else {
+      body = stateCard('<div class="ill red">' + icon('search', 'l') + '</div>', (what === 'match' ? 'Match' : 'Tournament') + ' not found',
+        'The link may be wrong or the ' + what + ' was deleted. Check the link in your WhatsApp message.',
+        '<a class="btn secondary" href="' + esc(apk()) + '">Get the app</a>');
+    }
+    return page(header(null), '', '', body);
+  }
+
+  // ------------------------------------------------------------- render
+
+  function render() {
+    var d = S.data, html, title = 'Club Manager';
+    document.body.classList.toggle('wide', S.wide);
+    if (!d && !S.err) html = skeleton();
+    else if (!d || d.state !== 'ok' || !d.card) html = stateView(d);
+    else if (S.r.kind === 't') { html = tournamentView(d); title = d.card.name + ' · Club Manager'; }
+    else { html = matchView(d); title = matchTitle(d.card) + ' · Club Manager'; }
+    document.title = title;
+    var y = window.scrollY;
+    app.innerHTML = html;
+    lastBanners = bannersHtml();
+    if (Math.abs(window.scrollY - y) > 2) window.scrollTo(0, y);
+    connect();
+  }
+
+  // ------------------------------------------------------------- actions
+
+  function toast(text) {
+    var t = document.createElement('div');
+    t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = text;
+    document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, 2500);
+  }
+
+  function copyLink() {
+    var url = shareUrl();
+    var done = function () { toast('Link copied'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, function () { prompt('Copy this link', url); });
+    else prompt('Copy this link', url);
+  }
+
+  function share() {
+    var text = shareText(), url = shareUrl();
+    if (navigator.share) {
+      navigator.share({ title: document.title, text: text, url: url }).catch(function () { /* closed */ });
+    } else {
+      window.open(waLink(), '_blank', 'noopener');
+    }
+  }
+
+  function resultImage() {
+    var c = card();
+    if (!c || !window.PublicOG) return;
+    var cv = document.createElement('canvas');
+    cv.width = PublicOG.W; cv.height = PublicOG.H;
+    var ready = document.fonts && document.fonts.load
+      ? Promise.all(['700 40px "Space Grotesk"', '600 30px Inter', '400 30px Inter'].map(function (f) { return document.fonts.load(f); })).catch(function () { })
+      : Promise.resolve();
+    ready.then(function () {
+      PublicOG.drawMatch(cv.getContext('2d'), Object.assign({ initials: c.club && c.club.initials }, c.summary));
+      cv.toBlob(function (blob) {
+        if (!blob) return;
+        var name = 'score-' + (S.data.code || S.r.code) + '.png';
+        var file = typeof File === 'function' ? new File([blob], name, { type: 'image/png' }) : null;
+        if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+          navigator.share({ files: [file], text: shareText() + ' ' + shareUrl() }).catch(function () { });
+          return;
+        }
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = name;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+      }, 'image/png');
+    });
+  }
+
+  function ics() {
+    var c = card();
+    if (!c) return;
+    var start = new Date(c.starts_at);
+    var mins = Math.max(120, Math.round((c.overs || 20) * 2 * 5.5 + 30));
+    var end = new Date(start.getTime() + mins * 60000);
+    var z = function (d) { return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); };
+    var t = function (s) { return String(s || '').replace(/([,;\\])/g, '\\$1').replace(/\n/g, '\\n'); };
+    var body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Club Manager//Public scorecard//EN', 'BEGIN:VEVENT',
+      'UID:' + (S.data.code || S.r.code) + '@club-manager', 'DTSTAMP:' + z(new Date()), 'DTSTART:' + z(start), 'DTEND:' + z(end),
+      'SUMMARY:' + t(c.teams.A.name + ' v ' + c.teams.B.name), 'LOCATION:' + t(c.venue),
+      'DESCRIPTION:' + t(c.comp + '. Live score: ' + shareUrl()), 'URL:' + shareUrl(), 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([body], { type: 'text/calendar' }));
+    a.download = 'match-' + (S.data.code || S.r.code) + '.ics';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  app.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-tab],[data-inn],[data-act]');
+    if (!t) return;
+    if (t.hasAttribute('data-tab')) {
+      S.tab = t.getAttribute('data-tab');
+      render();
+      var nav = app.querySelector('.tabs');
+      if (nav && nav.getBoundingClientRect().top < 0) nav.scrollIntoView();
+    } else if (t.hasAttribute('data-inn')) {
+      S.inn = +t.getAttribute('data-inn');
+      render();
+    } else {
+      var a = t.getAttribute('data-act');
+      if (a === 'retry') { S.err = null; render(); load(); }
+      else if (a === 'share') share();
+      else if (a === 'copy') copyLink();
+      else if (a === 'image') resultImage();
+      else if (a === 'ics') ics();
+    }
+  });
+
+  // Keyboard: arrow keys move between tabs.
+  app.addEventListener('keydown', function (e) {
+    if (!e.target.classList || !e.target.classList.contains('tab') || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
+    var tabs = Array.prototype.slice.call(app.querySelectorAll('button.tab'));
+    var i = tabs.indexOf(e.target) + (e.key === 'ArrowRight' ? 1 : -1);
+    if (tabs[i]) { tabs[i].click(); var n = app.querySelectorAll('button.tab')[i]; if (n) n.focus(); }
+  });
+
+  render();
+  load();
+})();

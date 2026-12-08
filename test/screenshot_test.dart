@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:cricket_club/data/app_state.dart';
 import 'package:cricket_club/main.dart';
+import 'package:cricket_club/public/share_sheet.dart';
 import 'package:cricket_club/screens/matches/awards_screens.dart';
 import 'package:cricket_club/screens/matches/new_match_screen.dart';
 import 'package:cricket_club/screens/matches/scorecard_screen.dart';
@@ -35,7 +36,8 @@ void main() {
     await _font('MaterialIcons', '$sdk/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
   });
 
-  Future<void> shot(WidgetTester t, String name, {String lang = 'en', Widget? push, int tab = -1}) async {
+  Future<void> shot(WidgetTester t, String name,
+      {String lang = 'en', Widget? push, int tab = -1, Future<void> Function(WidgetTester t, AppState s)? then}) async {
     SharedPreferences.setMockInitialValues({'demo': true, 'lang': lang});
     final s = AppState();
     await t.runAsync(() => s.init());
@@ -51,10 +53,25 @@ void main() {
       t.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => push));
       await t.pumpAndSettle();
     }
+    if (then != null) {
+      await then(t, s);
+      await t.pumpAndSettle();
+    }
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
   }
 
   testWidgets('home', (t) => shot(t, 'home'));
+  testWidgets('share_link', (t) => shot(t, 'share_link',
+      push: const ScoringScreen(matchId: 'match_live'),
+      then: (t, s) async {
+        showMatchShare(t.element(find.byType(ScoringScreen)), s.data.matches.firstWhere((m) => m.id == 'match_live'));
+      }));
+  testWidgets('share_link_urdu', (t) => shot(t, 'share_link_urdu',
+      lang: 'ur',
+      push: const ScoringScreen(matchId: 'match_live'),
+      then: (t, s) async {
+        showMatchShare(t.element(find.byType(ScoringScreen)), s.data.matches.firstWhere((m) => m.id == 'match_live'));
+      }));
   testWidgets('home_urdu', (t) => shot(t, 'home_urdu', lang: 'ur'));
   testWidgets('money', (t) => shot(t, 'money', tab: 1));
   testWidgets('matches', (t) => shot(t, 'matches', tab: 2));

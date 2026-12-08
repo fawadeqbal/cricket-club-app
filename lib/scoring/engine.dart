@@ -667,6 +667,36 @@ class Innings {
   }
 }
 
+/// Short commentary text for one delivery, such as "FOUR" or "2 leg byes".
+String describeBall(Ball b) {
+  if (b.wicket != null && b.wicket!.countsAsWicket) {
+    final how = switch (b.wicket!) {
+      Dismissal.bowled => 'bowled',
+      Dismissal.caught => 'caught',
+      Dismissal.lbw => 'LBW',
+      Dismissal.runOut => 'run out',
+      Dismissal.stumped => 'stumped',
+      Dismissal.hitWicket => 'hit wicket',
+      _ => b.wicket!.name,
+    };
+    return 'OUT! $how${b.runs > 0 ? ' (${b.runs} run${b.runs == 1 ? '' : 's'})' : ''}';
+  }
+  switch (b.extra) {
+    case Extra.wide:
+      return b.runs == 0 ? 'wide' : '${b.total} wides';
+    case Extra.noBall:
+      return 'no ball${b.runs > 0 ? ', ${b.runs} ${b.nbRunsAs == Extra.none ? 'off the bat' : b.nbRunsAs == Extra.bye ? 'byes' : 'leg byes'}' : ''}';
+    case Extra.bye:
+      return '${b.runs} bye${b.runs == 1 ? '' : 's'}';
+    case Extra.legBye:
+      return '${b.runs} leg bye${b.runs == 1 ? '' : 's'}';
+    case Extra.none:
+      if (b.boundary && b.runs == 4) return 'FOUR';
+      if (b.boundary && b.runs == 6) return 'SIX';
+      return b.runs == 0 ? 'no run' : '${b.runs} run${b.runs == 1 ? '' : 's'}';
+  }
+}
+
 /// Text shown in the dismissal column of a batting scorecard.
 String dismissalText(BatterCard c, String Function(String id) name) {
   final b = c.bowler == null ? '' : name(c.bowler!);
