@@ -61,15 +61,39 @@ jobs:
           keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
           PROPS
 
+      # Phones only install an update signed with the same key as the app they
+      # have, so a published APK must always use the release key. Without it
+      # every runner makes a new debug key and the update fails with
+      # "package conflicts with an existing package".
+      - name: Require the release key for published builds
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::error::Set the ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD secrets. Without them each build is signed with a new debug key and phones can't update the app."
+            exit 1
+          fi
+
       # Builds point at the project's Supabase. The publishable key is meant to ship
       # in clients (row-level security protects the data). Override with
       # SUPABASE_URL / SUPABASE_ANON_KEY secrets or variables.
       - name: Build release APK
         run: |
+          # A higher version code on every build, so Android installs it as an update.
           flutter build apk --release \
+            --build-number=${{ github.run_number }} \
+            --build-name=1.0.${{ github.run_number }} \
             --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL || vars.SUPABASE_URL || 'https://anyrtgkbfhvmkgavyamw.supabase.co' }} \
             --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || 'sb_publishable_3KkDPIyl2xNjgRjXmziLzg_2jvMMtvT' }}
           cp build/app/outputs/flutter-apk/app-release.apk cricket-club-manager.apk
+
+      - name: Show the signing certificate
+        run: |
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          if [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs cricket-club-manager.apk | grep -E 'DN|SHA-256'
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
