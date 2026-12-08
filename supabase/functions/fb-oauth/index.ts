@@ -9,8 +9,9 @@
 //    becomes a long-lived token, and each page's own token (which doesn't
 //    expire) is saved through fb_connect_save(). Tokens never reach a phone.
 //
-// Settings (Edge Function secrets): FB_APP_ID, FB_APP_SECRET. Supabase
-// provides SUPABASE_URL and the project's secret key.
+// Settings (Edge Function secrets): FB_APP_SECRET, and FB_APP_ID to use a
+// different Meta app (the App ID is public: it is in every login link).
+// Supabase provides SUPABASE_URL and the project's secret key.
 // Deployed with verify_jwt off: Facebook's redirect carries no Supabase
 // login; the one-time state code is the check.
 
@@ -20,7 +21,7 @@ const SCOPES = 'pages_show_list,pages_read_engagement,pages_manage_posts';
 
 const SB = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/+$/, '');
 const SELF = `${SB}/functions/v1/fb-oauth`;
-const APP_ID = Deno.env.get('FB_APP_ID') ?? '';
+const APP_ID = Deno.env.get('FB_APP_ID') || '1834097141073592';
 const APP_SECRET = Deno.env.get('FB_APP_SECRET') ?? '';
 // The project's secret key (bypasses RLS; fb_connect_save is granted only to
 // it). Newer projects have SUPABASE_SECRET_KEYS; older ones the legacy JWT.

@@ -393,9 +393,9 @@ end;
 $$;
 
 revoke all on all functions in schema fb_private from public;
-revoke all on function public.fb_connect_start(uuid) from public;
+revoke all on function public.fb_connect_start(uuid) from public, anon;
 revoke all on function public.fb_connect_save(text, text, jsonb) from public, anon, authenticated;
-revoke all on function public.fb_stream_url(uuid, text, text) from public;
+revoke all on function public.fb_stream_url(uuid, text, text) from public, anon;
 revoke all on function public.relay_target(text, text) from public;
 revoke all on function public.relay_report(text, text, text, text) from public;
 grant execute on function public.fb_connect_start(uuid) to authenticated;
