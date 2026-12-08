@@ -1,0 +1,847 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
+
+import '../config/env.dart';
+import '../screens/more/backend_screen.dart';
+import '../theme/tokens.dart';
+import '../widgets/ds.dart';
+import 'admin_main.dart';
+import 'admin_models.dart';
+import 'admin_widgets.dart';
+
+final _date = DateFormat('d MMM yyyy');
+final _month = DateFormat('MMM');
+
+class AdminShell extends StatefulWidget {
+  const AdminShell({super.key});
+  @override
+  State<AdminShell> createState() => _AdminShellState();
+}
+
+class _AdminShellState extends State<AdminShell> {
+  int page = 0;
+  static const _items = [
+    (Icons.space_dashboard_outlined, 'Dashboard'),
+    (Icons.groups_outlined, 'Clubs'),
+    (Icons.payments_outlined, 'Billing'),
+    (Icons.workspace_premium_outlined, 'Plans'),
+    (Icons.campaign_outlined, 'Announcements'),
+    (Icons.history, 'Audit log'),
+    (Icons.settings_outlined, 'Settings'),
+  ];
+
+  Widget _body() => switch (page) {
+        0 => DashboardPage(onOpenClubs: () => setState(() => page = 1)),
+        1 => const ClubsPage(),
+        2 => const BillingPage(),
+        3 => const PlansPage(),
+        4 => const AnnouncementsPage(),
+        5 => const AuditPage(),
+        _ => const SettingsPage(),
+      };
+
+  Widget _sidebar(BuildContext context, {bool drawer = false}) => Container(
+        width: 240,
+        color: C.g900,
+        child: SafeArea(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+              child: Row(children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+                  child: const Icon(Icons.sports_cricket, color: C.g700, size: 22),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Cricket Club', style: T.grotesk(16, 700, Colors.white)),
+                    Text('Admin', style: T.inter(12, 500, C.tabInactive)),
+                  ]),
+                ),
+              ]),
+            ),
+            for (var i = 0; i < _items.length; i++)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                child: Material(
+                  color: page == i ? C.g700 : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () {
+                      setState(() => page = i);
+                      if (drawer) Navigator.pop(context);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                      child: Row(children: [
+                        Icon(_items[i].$1, color: page == i ? Colors.white : C.tabInactive, size: 20),
+                        const SizedBox(width: 12),
+                        Expanded(child: Text(_items[i].$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(14, page == i ? 600 : 500, page == i ? Colors.white : C.tabInactive))),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            const Spacer(),
+            if (context.watch<AdminState>().repo.isDemo)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text('Demo data. Connect Supabase in Settings.', style: T.inter(12, 400, C.tabInactive)),
+              ),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.of(context).size.width >= 900;
+    final s = context.watch<AdminState>();
+    return Scaffold(
+      drawer: wide ? null : Drawer(child: _sidebar(context, drawer: true)),
+      appBar: wide
+          ? null
+          : AppBar(title: Text(_items[page].$2), actions: [
+              IconButton(icon: const Icon(Icons.refresh), onPressed: s.reload),
+            ]),
+      body: Row(children: [
+        if (wide) _sidebar(context),
+        Expanded(
+          child: Column(children: [
+            if (wide)
+              Container(
+                height: 64,
+                color: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Row(children: [
+                  Text(_items[page].$2, style: T.grotesk(20, 700, C.ink)),
+                  const SizedBox(width: 12),
+                  if (s.repo.isDemo) const StatusBadge('DEMO DATA', BadgeKind.due),
+                  const Spacer(),
+                  IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: s.reload),
+                  if (!s.repo.isDemo)
+                    TextButton.icon(onPressed: s.signOut, icon: const Icon(Icons.logout), label: const Text('Sign out')),
+                ]),
+              ),
+            if (wide) const Divider(height: 1),
+            Expanded(child: _body()),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+// ---------------------------------------------------------------- dashboard
+
+class DashboardPage extends StatelessWidget {
+  final VoidCallback onOpenClubs;
+  const DashboardPage({super.key, required this.onOpenClubs});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AdminState>();
+    final clubs = s.clubs;
+    final now = DateTime.now();
+    final paying = clubs.where((c) => c.isPaying).length;
+    final trial = clubs.where((c) => c.inTrial).length;
+    final active = clubs.where((c) => c.activeRecently && c.status == 'active').length;
+    final mrr = paying * s.proPrice;
+    final monthStart = DateTime(now.year, now.month, 1);
+    final revenueMonth = s.billing
+        .where((b) => b.kind == 'payment' && !b.at.isBefore(monthStart))
+        .fold<int>(0, (a, b) => a + b.amount);
+    final tracked = clubs.fold<int>(0, (a, c) => a + c.moneyIn);
+    final matchesMonth = clubs.fold<int>(0, (a, c) => a + c.matchesThisMonth);
+    final conversion = clubs.isEmpty ? 0 : paying * 100 / clubs.length;
+
+    final months = [for (var i = 11; i >= 0; i--) DateTime(now.year, now.month - i, 1)];
+    final signups = [
+      for (final m in months)
+        clubs.where((c) => c.createdAt.year == m.year && c.createdAt.month == m.month).length
+    ];
+    final endingTrials = clubs
+        .where((c) => c.inTrial && c.trialEndsAt!.difference(now).inDays <= 7)
+        .toList()
+      ..sort((a, b) => a.trialEndsAt!.compareTo(b.trialEndsAt!));
+    final atRisk = clubs
+        .where((c) => c.isPaying && now.difference(c.lastActivity).inDays > 21)
+        .toList()
+      ..sort((a, b) => a.lastActivity.compareTo(b.lastActivity));
+
+    Widget clubLine(AdminClub c, String trailing, {Color? color}) => ListRow(
+          leading: Avatar(c.name.substring(0, 1)),
+          title: c.name,
+          subtitle: '${c.city} · ${c.ownerName}',
+          trailing: Text(trailing, style: T.inter(13, 600, color ?? C.ink)),
+          onTap: () => showClubPanel(context, c),
+        );
+
+    return ListView(padding: const EdgeInsets.all(24), children: [
+      TileGrid(children: [
+        StatTile(label: 'Clubs', value: '${clubs.length}', sub: '$active active in the last 30 days'),
+        StatTile(label: 'Paying Pro', value: '$paying', sub: '${conversion.toStringAsFixed(1)}% of clubs', subColor: C.success),
+        StatTile(label: 'In trial', value: '$trial', sub: '${endingTrials.length} end within 7 days'),
+        StatTile(label: 'MRR', value: 'PKR ${pkr(mrr)}', sub: 'ARR PKR ${compactPkr(mrr * 12)}'),
+        StatTile(label: 'Collected this month', value: 'PKR ${pkr(revenueMonth)}', sub: 'Google Play and manual'),
+        StatTile(label: 'Money tracked by clubs', value: 'PKR ${compactPkr(tracked)}', sub: 'all-time income in ledgers'),
+        StatTile(label: 'Matches this month', value: '$matchesMonth', sub: 'scored across all clubs'),
+        StatTile(
+            label: 'Suspended',
+            value: '${clubs.where((c) => c.status == 'suspended').length}',
+            sub: 'read-only clubs'),
+      ]),
+      const SizedBox(height: 16),
+      LayoutBuilder(builder: (context, c) {
+        final chart = PanelCard(
+          title: 'New clubs per month',
+          child: ColumnChart(
+            labels: [for (final m in months) _month.format(m)],
+            values: signups,
+            format: (v) => '$v',
+          ),
+        );
+        final mix = PanelCard(
+          title: 'Plan mix',
+          child: Column(children: [
+            for (final (label, n) in [
+              ('Pro', paying),
+              ('Trial', trial),
+              ('Free', clubs.length - paying - trial),
+            ])
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(children: [
+                  SizedBox(width: 56, child: Text(label, style: T.inter(13, 600, C.ink))),
+                  Expanded(child: ProgressBar(clubs.isEmpty ? 0 : n / clubs.length)),
+                  SizedBox(width: 48, child: Text('$n', textAlign: TextAlign.end, style: T.inter(13, 600, C.ink))),
+                ]),
+              ),
+          ]),
+        );
+        if (c.maxWidth < 900) return Column(children: [chart, const SizedBox(height: 16), mix]);
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(flex: 3, child: chart),
+          const SizedBox(width: 16),
+          Expanded(flex: 2, child: mix),
+        ]);
+      }),
+      const SizedBox(height: 16),
+      LayoutBuilder(builder: (context, c) {
+        final trials = PanelCard(
+          title: 'Trials ending soon',
+          action: TextButton(onPressed: onOpenClubs, child: const Text('All clubs')),
+          child: endingTrials.isEmpty
+              ? Text('No trials end this week.', style: T.sub)
+              : ListGroup(children: [
+                  for (final c in endingTrials.take(6))
+                    clubLine(c, 'in ${c.trialEndsAt!.difference(now).inDays + 1} d', color: C.warn)
+                ]),
+        );
+        final risk = PanelCard(
+          title: 'Paying clubs gone quiet',
+          child: atRisk.isEmpty
+              ? Text('Every paying club was active in the last 3 weeks.', style: T.sub)
+              : ListGroup(children: [
+                  for (final c in atRisk.take(6))
+                    clubLine(c, '${now.difference(c.lastActivity).inDays} d idle', color: C.danger)
+                ]),
+        );
+        if (c.maxWidth < 900) return Column(children: [trials, const SizedBox(height: 16), risk]);
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: trials),
+          const SizedBox(width: 16),
+          Expanded(child: risk),
+        ]);
+      }),
+    ]);
+  }
+}
+
+// -------------------------------------------------------------------- clubs
+
+class ClubsPage extends StatefulWidget {
+  const ClubsPage({super.key});
+  @override
+  State<ClubsPage> createState() => _ClubsPageState();
+}
+
+class _ClubsPageState extends State<ClubsPage> {
+  String query = '';
+  String filter = 'All';
+  int sortCol = 0;
+  bool asc = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AdminState>();
+    var list = s.clubs.where((c) {
+      final q = query.toLowerCase();
+      final match = q.isEmpty || '${c.name} ${c.city} ${c.ownerName} ${c.ownerEmail}'.toLowerCase().contains(q);
+      final f = switch (filter) {
+        'Pro' => c.isPaying,
+        'Trial' => c.inTrial,
+        'Free' => !c.isPaying && !c.inTrial,
+        'Suspended' => c.status == 'suspended',
+        'Inactive' => !c.activeRecently,
+        _ => true,
+      };
+      return match && f;
+    }).toList();
+    final keys = <Comparable Function(AdminClub)>[
+      (c) => c.createdAt,
+      (c) => c.name.toLowerCase(),
+      (c) => c.members,
+      (c) => c.moneyIn,
+      (c) => c.matches,
+      (c) => c.lastActivity,
+    ];
+    list.sort((a, b) => asc ? keys[sortCol](a).compareTo(keys[sortCol](b)) : keys[sortCol](b).compareTo(keys[sortCol](a)));
+
+    DataColumn col(String label, int i, {bool numeric = false}) => DataColumn(
+          label: Text(label),
+          numeric: numeric,
+          onSort: (_, a) => setState(() {
+            sortCol = i;
+            asc = a;
+          }),
+        );
+
+    return ListView(padding: const EdgeInsets.all(24), children: [
+      Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        SizedBox(
+          width: 320,
+          child: TextField(
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search club, city, owner or email'),
+            onChanged: (v) => setState(() => query = v),
+          ),
+        ),
+        for (final f in ['All', 'Pro', 'Trial', 'Free', 'Inactive', 'Suspended'])
+          AppChip(label: f, selected: filter == f, onTap: () => setState(() => filter = f)),
+      ]),
+      const SizedBox(height: 16),
+      Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(R.card),
+          border: Border.all(color: C.line),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: DataTable(
+            sortColumnIndex: sortCol == 0 ? 6 : sortCol == 5 ? 7 : sortCol,
+            sortAscending: asc,
+            headingRowColor: const WidgetStatePropertyAll(C.g600),
+            headingTextStyle: T.inter(13, 600, Colors.white),
+            dataTextStyle: T.inter(13, 400, C.ink),
+            columns: [
+              const DataColumn(label: Text('Plan')),
+              col('Club', 1),
+              col('Members', 2, numeric: true),
+              col('Money in (PKR)', 3, numeric: true),
+              col('Matches', 4, numeric: true),
+              const DataColumn(label: Text('Owner')),
+              col('Joined', 0),
+              col('Last active', 5),
+            ],
+            rows: [
+              for (final (i, c) in list.indexed)
+                DataRow(
+                  color: WidgetStatePropertyAll(i.isOdd ? C.g50 : Colors.white),
+                  onSelectChanged: (_) => showClubPanel(context, c),
+                  cells: [
+                    DataCell(Row(mainAxisSize: MainAxisSize.min, children: [
+                      StatusBadge(c.planLabel.toUpperCase(), planBadge(c.planLabel)),
+                      if (c.status == 'suspended') ...[
+                        const SizedBox(width: 4),
+                        const StatusBadge('SUSPENDED', BadgeKind.over),
+                      ],
+                    ])),
+                    DataCell(Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [Text(c.name, style: T.inter(13, 700, C.ink)), Text(c.city, style: T.sub)])),
+                    DataCell(Text('${c.members}')),
+                    DataCell(Text(pkr(c.moneyIn))),
+                    DataCell(Text('${c.matches}')),
+                    DataCell(Text(c.ownerName)),
+                    DataCell(Text(_date.format(c.createdAt))),
+                    DataCell(Text(_ago(c.lastActivity))),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 8),
+      Text('${list.length} of ${s.clubs.length} clubs', style: T.sub),
+    ]);
+  }
+}
+
+String _ago(DateTime d) {
+  final days = DateTime.now().difference(d).inDays;
+  if (days == 0) return 'today';
+  if (days == 1) return 'yesterday';
+  return '$days days ago';
+}
+
+Future<void> showClubPanel(BuildContext context, AdminClub c) => showDialog(
+      context: context,
+      builder: (_) => Dialog(
+        insetPadding: const EdgeInsets.all(24),
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: _ClubPanel(club: c)),
+      ),
+    );
+
+class _ClubPanel extends StatefulWidget {
+  final AdminClub club;
+  const _ClubPanel({required this.club});
+  @override
+  State<_ClubPanel> createState() => _ClubPanelState();
+}
+
+class _ClubPanelState extends State<_ClubPanel> {
+  late final notes = TextEditingController(text: widget.club.notes);
+  bool busy = false;
+
+  Future<void> _do(Future<void> Function() f, String done) async {
+    setState(() => busy = true);
+    try {
+      await f();
+      if (mounted) toast(context, done);
+    } catch (e) {
+      if (mounted) toast(context, 'Failed: $e');
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AdminState>();
+    final c = s.clubs.firstWhere((x) => x.id == widget.club.id, orElse: () => widget.club);
+    Widget kv(String k, String v) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(children: [
+            SizedBox(width: 150, child: Text(k, style: T.sub)),
+            Expanded(child: Text(v, style: T.inter(14, 500, C.ink))),
+          ]),
+        );
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Avatar(c.name.substring(0, 1), size: 48),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(c.name, style: T.h2),
+              Text('${c.city} · joined ${_date.format(c.createdAt)}', style: T.sub),
+            ]),
+          ),
+          StatusBadge(c.planLabel.toUpperCase(), planBadge(c.planLabel)),
+          const SizedBox(width: 8),
+          if (c.status == 'suspended') const StatusBadge('SUSPENDED', BadgeKind.over),
+          const CloseButton(),
+        ]),
+        const SizedBox(height: 16),
+        TileGrid(minWidth: 130, children: [
+          StatTile(label: 'Members', value: '${c.members}'),
+          StatTile(label: 'Entries', value: '${c.transactions}'),
+          StatTile(label: 'Matches', value: '${c.matches}', sub: '${c.matchesThisMonth} this month'),
+          StatTile(label: 'Tournaments', value: '${c.tournaments}'),
+        ]),
+        const SizedBox(height: 16),
+        kv('Owner', '${c.ownerName} · ${c.ownerEmail}'),
+        kv('Money in / out', 'PKR ${pkr(c.moneyIn)} / ${pkr(c.moneyOut)}'),
+        kv('Trial ends', c.trialEndsAt == null ? '—' : _date.format(c.trialEndsAt!)),
+        kv('Pro until', c.plan == 'pro' ? (c.planExpiresAt == null ? 'No end date' : _date.format(c.planExpiresAt!)) : '—'),
+        kv('Last active', _ago(c.lastActivity)),
+        const SizedBox(height: 16),
+        const SectionLabel('Plan and billing'),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          FilledButton.icon(
+            icon: const Icon(Icons.workspace_premium_outlined),
+            label: const Text('Give Pro for 1 year'),
+            onPressed: busy
+                ? null
+                : () => _do(() => s.run((r) => r.setPlan(c.id, 'pro', DateTime.now().add(const Duration(days: 365)), 'manual')),
+                    'Pro until ${_date.format(DateTime.now().add(const Duration(days: 365)))}'),
+          ),
+          OutlinedButton(
+            onPressed: busy ? null : () => _do(() => s.run((r) => r.extendTrial(c.id, 14)), 'Trial extended by 14 days'),
+            child: const Text('Extend trial 14 days'),
+          ),
+          OutlinedButton(
+            onPressed: busy || c.plan == 'free'
+                ? null
+                : () => _do(() => s.run((r) => r.setPlan(c.id, 'free', null, 'downgrade')), 'Moved to Free'),
+            child: const Text('Move to Free'),
+          ),
+          OutlinedButton(
+            onPressed: busy ? null : () => _recordPayment(context, s, c),
+            child: const Text('Record payment'),
+          ),
+        ]),
+        const SizedBox(height: 16),
+        const SectionLabel('Support notes'),
+        const SizedBox(height: 8),
+        TextField(controller: notes, minLines: 2, maxLines: 5),
+        const SizedBox(height: 8),
+        Row(children: [
+          TextButton(
+            onPressed: busy ? null : () => _do(() => s.run((r) => r.setNotes(c.id, notes.text)), 'Notes saved'),
+            child: const Text('Save notes'),
+          ),
+          const Spacer(),
+          if (c.status == 'active')
+            TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: C.danger),
+              icon: const Icon(Icons.block),
+              label: const Text('Suspend club'),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (_) => AlertDialog(
+                          title: Text('Suspend ${c.name}?'),
+                          content: const Text('Members keep read access but cannot add entries or score matches.'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+                            FilledButton(
+                              style: FilledButton.styleFrom(backgroundColor: C.danger),
+                              onPressed: () => Navigator.pop(context, true),
+                              child: const Text('Suspend'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (ok == true) await _do(() => s.run((r) => r.setStatus(c.id, 'suspended', 'admin')), 'Club suspended');
+                    },
+            )
+          else
+            TextButton.icon(
+              icon: const Icon(Icons.check_circle_outline),
+              label: const Text('Reactivate'),
+              onPressed: busy ? null : () => _do(() => s.run((r) => r.setStatus(c.id, 'active', null)), 'Club reactivated'),
+            ),
+        ]),
+      ]),
+    );
+  }
+
+  Future<void> _recordPayment(BuildContext context, AdminState s, AdminClub c) async {
+    final amount = TextEditingController(text: '${s.proPrice}');
+    final note = TextEditingController(text: 'JazzCash · Pro monthly');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text('Payment from ${c.name}'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: amount, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (PKR)')),
+          const SizedBox(height: 8),
+          TextField(controller: note, decoration: const InputDecoration(labelText: 'Note')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Record')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await _do(() => s.run((r) => r.recordPayment(c.id, int.tryParse(amount.text) ?? 0, note.text)), 'Payment recorded');
+    }
+  }
+}
+
+// ------------------------------------------------------------------ billing
+
+class BillingPage extends StatelessWidget {
+  const BillingPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AdminState>();
+    final now = DateTime.now();
+    final months = [for (var i = 11; i >= 0; i--) DateTime(now.year, now.month - i, 1)];
+    final revenue = [
+      for (final m in months)
+        s.billing
+            .where((b) => b.kind == 'payment' && b.at.year == m.year && b.at.month == m.month)
+            .fold<int>(0, (a, b) => a + b.amount)
+    ];
+    final total12 = revenue.fold<int>(0, (a, b) => a + b);
+    return ListView(padding: const EdgeInsets.all(24), children: [
+      TileGrid(children: [
+        StatTile(label: 'This month', value: 'PKR ${pkr(revenue.last)}'),
+        StatTile(label: 'Last 12 months', value: 'PKR ${pkr(total12)}'),
+        StatTile(label: 'Paying clubs', value: '${s.clubs.where((c) => c.isPaying).length}'),
+        StatTile(
+            label: 'Pro renewals in 30 days',
+            value:
+                '${s.clubs.where((c) => c.isPaying && c.planExpiresAt != null && c.planExpiresAt!.difference(now).inDays <= 30).length}'),
+      ]),
+      const SizedBox(height: 16),
+      PanelCard(
+        title: 'Revenue per month (PKR)',
+        child: ColumnChart(
+          labels: [for (final m in months) _month.format(m)],
+          values: revenue,
+          format: (v) => compactPkr(v),
+        ),
+      ),
+      const SizedBox(height: 16),
+      PanelCard(
+        title: 'Billing events',
+        child: DsTable(
+          header: const ['Club', 'Event', 'Note', 'Date', 'PKR'],
+          flex: const [3, 2, 3, 2, 2],
+          rows: [
+            for (final b in s.billing.take(100))
+              [b.clubName, b.kind.replaceAll('_', ' '), b.note, _date.format(b.at), b.amount == 0 ? '' : pkr(b.amount)]
+          ],
+        ),
+      ),
+    ]);
+  }
+}
+
+// -------------------------------------------------------------------- plans
+
+class PlansPage extends StatelessWidget {
+  const PlansPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AdminState>();
+    return ListView(padding: const EdgeInsets.all(24), children: [
+      Text('Limits are enforced in the app and in the database (RLS and triggers). '
+          'Changing a number here updates the plans table.', style: T.sub),
+      const SizedBox(height: 16),
+      TileGrid(minWidth: 360, children: [for (final p in s.plans) _PlanCard(plan: p)]),
+    ]);
+  }
+}
+
+class _PlanCard extends StatefulWidget {
+  final PlanDef plan;
+  const _PlanCard({required this.plan});
+  @override
+  State<_PlanCard> createState() => _PlanCardState();
+}
+
+class _PlanCardState extends State<_PlanCard> {
+  late final p = widget.plan;
+  late final month = TextEditingController(text: '${p.priceMonth}');
+  late final year = TextEditingController(text: '${p.priceYear}');
+  late final members = TextEditingController(text: p.maxMembers?.toString() ?? '');
+  late final matches = TextEditingController(text: p.maxMatchesMonth?.toString() ?? '');
+  late final tours = TextEditingController(text: p.maxActiveTournaments?.toString() ?? '');
+  late final teams = TextEditingController(text: p.maxTournamentTeams?.toString() ?? '');
+
+  @override
+  Widget build(BuildContext context) {
+    Widget field(String label, TextEditingController c) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: TextField(
+            controller: c,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(labelText: label, helperText: c == month || c == year ? null : 'Empty = unlimited'),
+          ),
+        );
+    return PanelCard(
+      title: p.name,
+      action: p.id == 'pro' ? const StatusBadge.pro() : null,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: field('Price / month (PKR)', month)),
+          const SizedBox(width: 8),
+          Expanded(child: field('Price / year (PKR)', year)),
+        ]),
+        field('Max members', members),
+        field('Scored matches / month', matches),
+        Row(children: [
+          Expanded(child: field('Active tournaments', tours)),
+          const SizedBox(width: 8),
+          Expanded(child: field('Teams per tournament', teams)),
+        ]),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('PDF / Excel exports'), value: p.exports,
+            onChanged: (v) => setState(() => p.exports = v)),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Fund goals'), value: p.fundGoals,
+            onChanged: (v) => setState(() => p.fundGoals = v)),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Automatic reminders'), value: p.autoReminders,
+            onChanged: (v) => setState(() => p.autoReminders = v)),
+        const SizedBox(height: 8),
+        FilledButton(
+          onPressed: () async {
+            int? n(TextEditingController c) => c.text.trim().isEmpty ? null : int.tryParse(c.text.trim());
+            p
+              ..priceMonth = n(month) ?? 0
+              ..priceYear = n(year) ?? 0
+              ..maxMembers = n(members)
+              ..maxMatchesMonth = n(matches)
+              ..maxActiveTournaments = n(tours)
+              ..maxTournamentTeams = n(teams);
+            final s = context.read<AdminState>();
+            await s.run((r) => r.savePlan(p));
+            if (context.mounted) toast(context, '${p.name} plan saved');
+          },
+          child: const Text('Save plan'),
+        ),
+      ]),
+    );
+  }
+}
+
+// ------------------------------------------------------------ announcements
+
+class AnnouncementsPage extends StatefulWidget {
+  const AnnouncementsPage({super.key});
+  @override
+  State<AnnouncementsPage> createState() => _AnnouncementsPageState();
+}
+
+class _AnnouncementsPageState extends State<AnnouncementsPage> {
+  final title = TextEditingController();
+  final body = TextEditingController();
+  String audience = 'all';
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AdminState>();
+    return ListView(padding: const EdgeInsets.all(24), children: [
+      PanelCard(
+        title: 'New announcement',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          TextField(controller: title, decoration: const InputDecoration(labelText: 'Title')),
+          const SizedBox(height: 8),
+          TextField(controller: body, minLines: 3, maxLines: 6, decoration: const InputDecoration(labelText: 'Message')),
+          const SizedBox(height: 8),
+          ChoiceChips<String>(
+            value: audience,
+            onChanged: (v) => setState(() => audience = v),
+            options: const [('all', 'All clubs'), ('free', 'Free clubs'), ('pro', 'Pro clubs')],
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton(
+              onPressed: () async {
+                if (title.text.trim().isEmpty) return;
+                await s.run((r) => r.saveAnnouncement(Announcement(
+                      id: const Uuid().v4(),
+                      title: title.text.trim(),
+                      body: body.text.trim(),
+                      audience: audience,
+                      published: true,
+                      createdAt: DateTime.now(),
+                    )));
+                title.clear();
+                body.clear();
+                if (context.mounted) toast(context, 'Announcement published');
+              },
+              child: const Text('Publish'),
+            ),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 16),
+      ListGroup(children: [
+        for (final a in s.announcements)
+          ListRow(
+            leading: const IconCircle(Icons.campaign_outlined),
+            title: a.title,
+            subtitle: '${a.body}\n${a.audience} · ${_date.format(a.createdAt)}',
+            trailing: a.published ? const StatusBadge('LIVE', BadgeKind.paid) : const StatusBadge('DRAFT', BadgeKind.voided),
+          ),
+      ]),
+    ]);
+  }
+}
+
+// --------------------------------------------------------------------- audit
+
+class AuditPage extends StatefulWidget {
+  const AuditPage({super.key});
+  @override
+  State<AuditPage> createState() => _AuditPageState();
+}
+
+class _AuditPageState extends State<AuditPage> {
+  String q = '';
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AdminState>();
+    final rows = s.audit
+        .where((r) => q.isEmpty || '${r.club} ${r.actor} ${r.summary} ${r.table}'.toLowerCase().contains(q))
+        .toList();
+    return ListView(padding: const EdgeInsets.all(24), children: [
+      SizedBox(
+        width: 320,
+        child: TextField(
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Filter by club, person or text'),
+          onChanged: (v) => setState(() => q = v.toLowerCase()),
+        ),
+      ),
+      const SizedBox(height: 16),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(R.card),
+        child: DsTable(
+          header: const ['When', 'Club', 'By', 'Change'],
+          flex: const [2, 3, 2, 5],
+          rows: [
+            for (final r in rows)
+              [DateFormat('d MMM, h:mm a').format(r.at), r.club, r.actor, '${r.action.toLowerCase()} · ${r.summary}']
+          ],
+        ),
+      ),
+    ]);
+  }
+}
+
+// ------------------------------------------------------------------ settings
+
+class SettingsPage extends StatelessWidget {
+  const SettingsPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AdminState>();
+    return ListView(padding: const EdgeInsets.all(24), children: [
+      PanelCard(
+        title: 'Backend',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(Env.hasSupabase ? 'Connected to ${Env.supabaseUrl}' : 'Showing demo data. No Supabase project is connected.',
+              style: T.body),
+          const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BackendScreen())),
+            child: const Text('Supabase settings'),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 16),
+      PanelCard(
+        title: 'Give someone admin access',
+        child: SelectableText(
+          "insert into public.platform_admins (user_id, role)\n"
+          "select id, 'support' from auth.users where email = 'person@example.com';\n\n"
+          "-- roles: owner (everything), billing (plans and payments), support (clubs, notes, announcements)",
+          style: T.inter(13, 400, C.ink).copyWith(fontFamily: 'monospace'),
+        ),
+      ),
+      if (!s.repo.isDemo) ...[
+        const SizedBox(height: 16),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(onPressed: s.signOut, icon: const Icon(Icons.logout), label: const Text('Sign out')),
+        ),
+      ],
+    ]);
+  }
+}

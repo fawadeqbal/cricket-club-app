@@ -9,10 +9,12 @@ The app runs without a backend: on first launch, **Try with demo data** opens a 
 
 ## 2. Apply the schema
 
-The schema, row-level security and helper functions are in
-[`supabase/migrations/20261208000000_init.sql`](../supabase/migrations/20261208000000_init.sql).
+Two migration files, applied in order:
 
-**Option A, SQL editor (easiest):** open *SQL Editor > New query*, paste the whole file, press *Run*.
+1. [`20261208000000_init.sql`](../supabase/migrations/20261208000000_init.sql): the app schema, row-level security and helper functions.
+2. [`20261208010000_platform_admin.sql`](../supabase/migrations/20261208010000_platform_admin.sql): the SaaS layer for the admin panel (platform admins, plans, billing events, announcements, club suspension).
+
+**Option A, SQL editor (easiest):** open *SQL Editor > New query*, paste the first file, press *Run*, then do the same with the second.
 
 **Option B, Supabase CLI:**
 
@@ -68,6 +70,23 @@ Either:
 1. Sign in with your email and the code.
 2. Choose **Create a club**. You become its owner; the club gets a 14-day Pro trial.
 3. Add members under *More > Members*. Share the invite code (*More > Invite members*); a member who joins with the same phone number is linked to their existing member record.
+
+## 6. Admin panel (SaaS owner)
+
+The admin panel is a web app in the same repo (`lib/admin/`). It is deployed to GitHub Pages on every push to `main` by the *Admin panel (web)* workflow, at `https://<user>.github.io/cricket-club-app/`. Without Supabase it shows demo data.
+
+1. Sign in once (in the app or the admin) with your email so your user exists.
+2. Make yourself a platform admin in the SQL editor:
+   ```sql
+   insert into platform_admins (user_id, role)
+   select id, 'owner' from auth.users where email = 'you@example.com';
+   ```
+   Roles: `owner` (everything), `billing` (plans, payments, trials), `support` (read, notes, suspend).
+3. Open the admin, go to *Settings > Backend*, paste the same URL and anon key (or add the repo secrets so the build has them), reload and sign in with the email code.
+
+What it does: dashboard (clubs, paying Pro, trials, MRR, activity), a clubs table with search and filters, a club panel (give Pro, extend trial, move to Free, record a manual payment, support notes, suspend or reactivate), billing history, plan prices and limits, announcements shown in the app, and the audit log. A suspended club becomes read-only for its members; this is enforced by RLS.
+
+Run it locally with `flutter run -d chrome -t lib/admin/admin_main.dart`.
 
 ## How sync works
 

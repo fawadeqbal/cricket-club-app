@@ -6,6 +6,12 @@ A Flutter Android app for local cricket clubs: team money, a ball-by-ball live s
 
 Every push to `main` builds the APK and publishes it under **Releases** (latest: https://github.com/fawadeqbal/cricket-club-app/releases/latest/download/cricket-club-manager.apk).
 
+## Admin panel (SaaS)
+
+A web admin for running the app as a service: dashboard (clubs, paying Pro, trials, MRR, activity), clubs table with search and filters, per-club actions (give Pro, extend trial, move to Free, record payment, notes, suspend), billing, plans, announcements and the audit log. Every push to `main` deploys it to GitHub Pages: https://fawadeqbal.github.io/cricket-club-app/ (demo data until Supabase is connected). Setup: [docs/SUPABASE.md](docs/SUPABASE.md#6-admin-panel-saas-owner).
+
+![Admin dashboard](test/shots/admin_dashboard.png)
+
 ## Modules
 
 | Module | Screens |
@@ -32,7 +38,8 @@ lib/
   data/         AppState, LocalRepository (demo), SupabaseRepository (+ outbox), demo seed
   services/     PDF, Excel, PNG export, sharing, WhatsApp
   screens/      auth, home, money, matches, tournaments, more
-supabase/migrations/   schema, RLS, helper functions
+  admin/        SaaS admin web app (entry: admin_main.dart)
+supabase/migrations/   schema, RLS, helper functions, platform admin
 docs/SUPABASE.md       how to connect Supabase
 ```
 
@@ -42,6 +49,7 @@ docs/SUPABASE.md       how to connect Supabase
 flutter pub get
 flutter test --exclude-tags screenshots
 flutter run
+flutter run -d chrome -t lib/admin/admin_main.dart   # admin panel
 # re-render screenshots in test/shots/
 flutter test test/screenshot_test.dart --update-goldens
 ```
