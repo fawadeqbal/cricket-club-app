@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:cricket_club/live/live_stream.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +13,7 @@ void main() {
       return c.method == 'open' ? 7 : null;
     });
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockStreamHandler(const EventChannel('cricket_club/live/events'), MockStreamHandler.inline(onListen: (_, __) {}));
+        .setMockStreamHandler(const EventChannel('cricket_club/live/events'), MockStreamHandler.inline(onListen: (_, _) {}));
     final live = LiveStream.instance;
     final png = Uint8List.fromList([1, 2, 3]);
 
