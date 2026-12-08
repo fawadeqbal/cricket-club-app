@@ -12,6 +12,8 @@ import '../money/dues_screen.dart';
 import '../money/fund_goals_screen.dart';
 import '../money/members_screen.dart';
 import '../money/statement_screen.dart';
+import '../players/player_screens.dart';
+import '../teams/teams_screens.dart';
 import 'backend_screen.dart';
 import 'exports_screen.dart';
 import 'notifications_screen.dart';
@@ -44,6 +46,18 @@ class MoreScreen extends StatelessWidget {
               TextButton(onPressed: s.switchClub, child: Text(context.tr('switch_club'))),
           ]),
         ),
+        const SizedBox(height: 12),
+        ListGroup(children: [
+          ListRow(
+              leading: const IconCircle(Icons.shield_outlined),
+              title: context.tr('teams_players'),
+              subtitle: context.tr('teams_count', {'n': '${s.teams.length}'}),
+              onTap: () => open(const TeamsScreen())),
+          ListRow(
+              leading: const IconCircle(Icons.leaderboard_outlined),
+              title: context.tr('stats_leaderboards'),
+              onTap: () => open(const LeaderboardsScreen())),
+        ]),
         const SizedBox(height: 12),
         ListGroup(children: [
           ListRow(leading: const IconCircle(Icons.groups_outlined), title: context.tr('members'),

@@ -44,12 +44,15 @@ RLS is on for every table. `has_club_role(club_id, roles[])` decides who may wri
 
 The app signs in with a 6-digit code sent by email (no SMS cost).
 
-1. *Authentication > Sign In / Providers > Email*: enabled.
-2. *Authentication > Emails > Magic Link* template: make sure the body contains `{{ .Token }}` so the email shows the code, for example:
+1. *Authentication > Sign In / Providers > Email*: enabled. Set **Email OTP Length** to 6 (some projects start at 8) and **Email OTP Expiration** to 600 seconds.
+2. *Authentication > Emails*: put the code, and no link, in **both** the *Magic Link* and the *Confirm sign up* templates. Existing users get *Magic Link*; a new email gets *Confirm sign up* on its first sign-in. Remove `{{ .ConfirmationURL }}` so the email only carries the code:
    ```html
-   <h2>Your Cricket Club code</h2>
-   <p>Enter this code in the app: <b>{{ .Token }}</b></p>
+   <h2>Your sign-in code</h2>
+   <p>Enter this code in the Cricket Club app:</p>
+   <p style="font-size:32px;font-weight:700;letter-spacing:6px">{{ .Token }}</p>
+   <p>It expires in 10 minutes. If you didn't ask for it, ignore this email.</p>
    ```
+   Subject: `Your Cricket Club sign-in code`.
 3. The built-in email sender is rate-limited; for real use add your own SMTP under *Authentication > Emails > SMTP settings*.
 
 Phone OTP can be added later by enabling the Phone provider with Twilio and switching `SupabaseAuth.sendCode` to `signInWithOtp(phone: ...)`.

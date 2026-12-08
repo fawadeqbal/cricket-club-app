@@ -87,8 +87,12 @@ class SupabaseRepository extends Repository {
         .from('tournaments')
         .select('*, tournament_teams(*), fixtures(*)')
         .eq('club_id', clubId);
+    final teams = await db.from('teams').select().eq('club_id', clubId).order('created_at');
+    final players = await db.from('players').select().eq('club_id', clubId).order('created_at');
 
     return Snapshot(
+      teams: teams.map(Team.fromJson).toList(),
+      players: players.map(ClubPlayer.fromJson).toList(),
       club: Club.fromJson(club),
       members: members.map(Member.fromJson).toList(),
       entries: tx.map(MoneyEntry.fromJson).toList(),
@@ -256,6 +260,31 @@ class SupabaseRepository extends Repository {
   }
 
   @override
+  Future<void> saveTeam(Team t) async {
+    await cache.saveTeam(t);
+    await _write('team', t.id, () => _pushTeam(t));
+  }
+
+  Future<void> _pushTeam(Team t) => db.from('teams').upsert({...t.toJson(), 'club_id': clubId});
+
+  @override
+  Future<void> savePlayers(List<ClubPlayer> players) async {
+    if (players.isEmpty) return;
+    await cache.savePlayers(players);
+    try {
+      await _pushPlayers(players);
+    } catch (_) {
+      for (final pl in players) {
+        await _queue('player', pl.id);
+      }
+    }
+  }
+
+  Future<void> _pushPlayers(List<ClubPlayer> players) => db.from('players').upsert([
+        for (final pl in players) {...pl.toJson(), 'club_id': clubId, 'team_id': pl.teamId.isEmpty ? null : pl.teamId}
+      ]);
+
+  @override
   Future<bool> sync() async {
     if (_outbox.isEmpty) return true;
     final snap = await cache.load();
@@ -278,6 +307,10 @@ class SupabaseRepository extends Repository {
             await db.from('matches').delete().eq('id', id);
           case 'tournament':
             await _pushTournament(snap.tournaments.firstWhere((x) => x.id == id));
+          case 'team':
+            await _pushTeam(snap.teams.firstWhere((x) => x.id == id));
+          case 'player':
+            await _pushPlayers([snap.players.firstWhere((x) => x.id == id)]);
         }
         _outbox.remove(o);
       } on StateError {

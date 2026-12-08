@@ -4,6 +4,8 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide Snapshot;
 
 import '../config/env.dart';
 import '../models/models.dart';
+import '../stats/stats.dart';
+import 'seed.dart' show newId;
 import 'local_repository.dart';
 import 'repository.dart';
 import 'supabase_repository.dart';
@@ -63,6 +65,7 @@ class AppState extends ChangeNotifier {
   Future<void> _open(Repository r) async {
     repo = r;
     _snap = await r.load();
+    await _ensureOwnTeam();
     offline = r.pending > 0;
     stage = Stage.ready;
     notifyListeners();
@@ -192,10 +195,19 @@ class AppState extends ChangeNotifier {
     return saveEntry(e);
   }
 
-  Future<void> saveMember(Member m) {
+  Future<void> saveMember(Member m) async {
     _upsert(data.members, m, (x) => x.id);
     notifyListeners();
-    return _after(repo!.saveMember(m));
+    await _after(repo!.saveMember(m));
+    // Every active member is in the club's own squad.
+    final own = ownTeam;
+    final pl = data.players.where((p) => p.memberId == m.id).firstOrNull;
+    if (pl == null && m.active && own != null) {
+      await savePlayers([ClubPlayer(id: newId(), teamId: own.id, name: m.name, memberId: m.id)]);
+    } else if (pl != null && pl.name != m.name) {
+      pl.name = m.name;
+      await savePlayers([pl]);
+    }
   }
 
   Future<void> saveGoal(FundGoal g) {
@@ -220,6 +232,182 @@ class AppState extends ChangeNotifier {
     _upsert(data.tournaments, t, (x) => x.id);
     notifyListeners();
     return _after(repo!.saveTournament(t));
+  }
+
+  // ------------------------------------------------------ teams and players
+
+  List<Team> get teams => data.teams;
+  Team? get ownTeam => data.teams.where((t) => t.isOwn).firstOrNull;
+  Team? team(String? id) => id == null ? null : data.teams.where((t) => t.id == id).firstOrNull;
+
+  /// The club's own side, with a player for each active member. Created the
+  /// first time a club opens with this version.
+  Future<void> _ensureOwnTeam() async {
+    var own = ownTeam;
+    if (own == null) {
+      final name = club.name.replaceAll(RegExp(r'\s*(cricket\s*)?club\s*$', caseSensitive: false), '').trim();
+      own = Team(id: newId(), name: name.isEmpty ? club.name : name, isOwn: true);
+      data.teams.add(own);
+      await repo!.saveTeam(own);
+    }
+    final linked = data.players.map((p) => p.memberId).whereType<String>().toSet();
+    final add = [
+      for (final m in data.members.where((m) => m.active && !linked.contains(m.id)))
+        ClubPlayer(id: newId(), teamId: own.id, name: m.name, memberId: m.id)
+    ];
+    if (add.isNotEmpty) {
+      data.players.addAll(add);
+      await repo!.savePlayers(add);
+    }
+  }
+
+  Future<void> saveTeam(Team t) {
+    _upsert(data.teams, t, (x) => x.id);
+    notifyListeners();
+    return _after(repo!.saveTeam(t));
+  }
+
+  Future<void> savePlayers(List<ClubPlayer> players) {
+    for (final p in players) {
+      _upsert(data.players, p, (x) => x.id);
+    }
+    notifyListeners();
+    return _after(repo!.savePlayers(players));
+  }
+
+  ClubPlayer? clubPlayer(String? id) => id == null ? null : data.players.where((p) => p.id == id).firstOrNull;
+
+  /// Active players in a team squad, sorted by name (merged players hidden).
+  List<ClubPlayer> squadOf(String teamId, {bool includeInactive = false}) => data.players
+      .where((p) => p.teamId == teamId && !p.isMerged && (includeInactive || p.active))
+      .toList()
+    ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
+  /// Follows merges: a merged player's id maps to the player it joined.
+  String resolve(String id) {
+    var cur = id;
+    for (var i = 0; i < 5; i++) {
+      final p = clubPlayer(cur);
+      if (p?.mergedInto == null) return cur;
+      cur = p!.mergedInto!;
+    }
+    return cur;
+  }
+
+  /// Display name for any player id: saved players first, then match squads.
+  String playerName(String id) {
+    final p = clubPlayer(resolve(id));
+    if (p != null) return p.name;
+    for (final m in data.matches) {
+      final x = m.player(id);
+      if (x != null) return x.name;
+    }
+    return id;
+  }
+
+  /// Team a player belongs to (saved squad first, then the side they played for).
+  String teamNameOf(String id) {
+    final p = clubPlayer(resolve(id));
+    final t = team(p?.teamId);
+    if (t != null) return t.name;
+    for (final m in data.matches) {
+      final side = m.sideOf(id);
+      if (side != null) return m.team(side);
+    }
+    return '';
+  }
+
+  /// Saves a new player to a squad and returns it.
+  Future<ClubPlayer> addPlayer(String teamId, String name,
+      {PlayerRole role = PlayerRole.none, String? matchId}) async {
+    final p = ClubPlayer(id: newId(), teamId: teamId, name: name.trim(), role: role, addedInMatch: matchId);
+    await savePlayers([p]);
+    return p;
+  }
+
+  /// Adds a player to a match side. With [saveToSquad] (the default) a new
+  /// player is also saved to that team's squad. Pass [existing] to use a
+  /// squad player instead of creating one.
+  Future<Player> addMatchPlayer(MatchRecord m, String side, String name,
+      {ClubPlayer? existing, bool saveToSquad = true, bool sub = false}) async {
+    var cp = existing;
+    final teamId = m.teamId(side);
+    if (cp == null && saveToSquad && teamId != null) {
+      cp = await addPlayer(teamId, name, matchId: m.id);
+    }
+    final p = Player(cp?.id ?? newId(), cp?.name ?? name.trim(), memberId: cp?.memberId, sub: sub);
+    m.squad(side).add(p);
+    return p;
+  }
+
+  /// Players in [teamId] whose names look like [name].
+  List<ClubPlayer> similarIn(String teamId, String name) =>
+      squadOf(teamId).where((p) => namesLookSame(p.name, name)).toList();
+
+  /// Pairs in a squad that may be the same person.
+  List<(ClubPlayer, ClubPlayer)> duplicatesIn(String teamId) {
+    final l = squadOf(teamId);
+    final out = <(ClubPlayer, ClubPlayer)>[];
+    for (var i = 0; i < l.length; i++) {
+      for (var j = i + 1; j < l.length; j++) {
+        if (namesLookSame(l[i].name, l[j].name)) out.add((l[i], l[j]));
+      }
+    }
+    return out;
+  }
+
+  /// Merges [drop] into [keep]. Stats add up; scorecards show the kept name.
+  /// Undo with [unmerge] within 30 days.
+  Future<void> mergePlayers(ClubPlayer keep, ClubPlayer drop) async {
+    drop
+      ..mergedInto = keep.id
+      ..mergedAt = DateTime.now();
+    if (keep.memberId == null && drop.memberId != null) keep.memberId = drop.memberId;
+    await savePlayers([keep, drop]);
+    await _renameInMatches(drop.id, keep.name);
+  }
+
+  Future<void> unmerge(ClubPlayer drop) async {
+    drop
+      ..mergedInto = null
+      ..mergedAt = null;
+    await savePlayers([drop]);
+    await _renameInMatches(drop.id, drop.name);
+  }
+
+  /// Renames a player in their squad and in every match they played.
+  Future<void> renamePlayer(ClubPlayer p, String name) async {
+    p.name = name.trim();
+    await savePlayers([p]);
+    await _renameInMatches(p.id, p.name);
+    for (final d in data.players.where((x) => x.mergedInto == p.id)) {
+      await _renameInMatches(d.id, p.name);
+    }
+  }
+
+  Future<void> _renameInMatches(String id, String name) async {
+    for (final m in data.matches) {
+      final x = m.player(id);
+      if (x != null && x.name != name) {
+        x.name = name;
+        await saveMatch(m);
+      }
+    }
+  }
+
+  /// Stats for every player, merges applied.
+  Map<String, PlayerStats> stats([StatsScope scope = const StatsScope.all()]) =>
+      playerStats(data.matches, scope: scope, resolve: resolve);
+
+  /// Last time a team played, if ever.
+  DateTime? lastPlayed(String teamId) {
+    DateTime? d;
+    for (final m in data.matches) {
+      if (m.teamAId == teamId || m.teamBId == teamId) {
+        if (d == null || m.startsAt.isAfter(d)) d = m.startsAt;
+      }
+    }
+    return d;
   }
 
   /// Local trial switch. In production the plan comes from Google Play

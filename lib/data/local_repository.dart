@@ -101,4 +101,18 @@ class LocalRepository extends Repository {
     _upsert(_snap!.tournaments, t, (x) => x.id);
     await _persist();
   }
+
+  @override
+  Future<void> saveTeam(Team t) async {
+    _upsert(_snap!.teams, t, (x) => x.id);
+    await _persist();
+  }
+
+  @override
+  Future<void> savePlayers(List<ClubPlayer> players) async {
+    for (final pl in players) {
+      _upsert(_snap!.players, pl, (x) => x.id);
+    }
+    await _persist();
+  }
 }

@@ -8,9 +8,11 @@ import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
+import '../players/player_screens.dart';
+import '../teams/teams_screens.dart';
+import 'awards_screens.dart';
 import 'availability_screen.dart';
 import 'new_match_screen.dart';
-import 'scorecard_screen.dart';
 import 'scoring_screen.dart';
 
 class MatchesScreen extends StatelessWidget {
@@ -54,6 +56,18 @@ class MatchesScreen extends StatelessWidget {
       child: Scaffold(
         appBar: AppBar(
           title: Text(context.tr('matches')),
+          actions: [
+            IconButton(
+              tooltip: context.tr('teams_players'),
+              icon: const Icon(Icons.shield_outlined),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeamsScreen())),
+            ),
+            IconButton(
+              tooltip: context.tr('stats_leaderboards'),
+              icon: const Icon(Icons.leaderboard_outlined),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeaderboardsScreen())),
+            ),
+          ],
           bottom: GreenTabs([context.tr('live'), context.tr('upcoming'), context.tr('completed')]),
         ),
         floatingActionButton: FloatingActionButton(
@@ -95,7 +109,7 @@ class MatchCard extends StatelessWidget {
       onTap: () {
         final page = switch (m.status) {
           MatchStatus.live => ScoringScreen(matchId: m.id),
-          MatchStatus.completed => ScorecardScreen(matchId: m.id),
+          MatchStatus.completed => MatchResultScreen(matchId: m.id),
           MatchStatus.upcoming => AvailabilityScreen(matchId: m.id),
         };
         Navigator.push(context, MaterialPageRoute(builder: (_) => page));

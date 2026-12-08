@@ -9,7 +9,10 @@ import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
 import '../matches/new_match_screen.dart';
+import '../../stats/stats.dart';
+import '../matches/awards_screens.dart';
 import '../matches/scorecard_screen.dart';
+import '../players/player_screens.dart';
 import 'tournaments_screen.dart';
 
 class TournamentScreen extends StatefulWidget {
@@ -32,6 +35,14 @@ class _TournamentScreenState extends State<TournamentScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(t.name),
+          actions: [
+            IconButton(
+              tooltip: context.tr('tournament_awards'),
+              icon: const Icon(Icons.emoji_events_outlined),
+              onPressed: () => Navigator.push(
+                  context, MaterialPageRoute(builder: (_) => TournamentAwardsScreen(tournamentId: t.id))),
+            ),
+          ],
           bottom: GreenTabs([context.tr('fixtures'), context.tr('table'), context.tr('stats')]),
         ),
         body: TabBarView(children: [_fixtures(context, s, t), _table(context, s, t), _stats(context, s, t)]),
@@ -247,28 +258,59 @@ class _TournamentScreenState extends State<TournamentScreen> {
   }
 
   Widget _stats(BuildContext context, AppState s, Tournament t) {
-    final runs = <String, int>{}, wkts = <String, int>{};
-    for (final m in s.data.matches.where((m) => m.tournamentId == t.id)) {
-      for (var n = 0; n < m.innings.length; n++) {
-        final i = m.inningsAt(n);
-        i.batters.forEach((id, c) => runs[m.playerName(id)] = (runs[m.playerName(id)] ?? 0) + c.runs);
-        i.bowlers.forEach((id, b) => wkts[m.playerName(id)] = (wkts[m.playerName(id)] ?? 0) + b.wickets);
-      }
+    final st = s.stats(StatsScope.tournament(t.id));
+    if (st.isEmpty) {
+      return EmptyState(
+          icon: Icons.bar_chart, title: context.tr('stats'), subtitle: context.tr('tour_stats_empty'));
     }
-    List<List<String>> top(Map<String, int> x) {
-      final e = x.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-      return [for (final r in e.take(10)) [r.key, '${r.value}']];
+    void open(Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
+    Widget board(String title, Board b, String Function(PlayerStats) value) {
+      final rows = leaderboard(st, b).take(5).toList();
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SectionBand(title),
+        if (rows.isEmpty)
+          Padding(padding: const EdgeInsets.all(16), child: Text(context.tr('no_data_yet'), style: T.sub))
+        else
+          for (final (i, p) in rows.indexed)
+            ListRow(
+              leading: SizedBox(width: 24, child: Text('${i + 1}', style: T.grotesk(15, 700, C.g700))),
+              title: s.playerName(p.playerId),
+              subtitle: s.teamNameOf(p.playerId),
+              trailing: Text(value(p), style: T.grotesk(15, 700, C.ink)),
+              onTap: () => open(PlayerProfileScreen(playerId: p.playerId)),
+            ),
+      ]);
     }
 
-    if (runs.isEmpty) {
-      return EmptyState(
-          icon: Icons.bar_chart, title: context.tr('stats'), subtitle: 'Score tournament matches in the app to see stats.');
-    }
-    return ListView(children: [
-      SectionBand(context.tr('top_run_scorers')),
-      DsTable(header: const ['Player', 'Runs'], rows: top(runs)),
-      SectionBand(context.tr('top_wicket_takers')),
-      DsTable(header: const ['Player', 'Wkts'], rows: top(wkts)),
+    return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+        child: AppCard(
+          onTap: () => open(TournamentAwardsScreen(tournamentId: t.id)),
+          child: Row(children: [
+            const Icon(Icons.emoji_events, color: C.g700),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(context.tr('tournament_awards'), style: T.title),
+                Text(t.awardsPublished ? context.tr('awards_published') : context.tr('awards_draft'), style: T.sub),
+              ]),
+            ),
+            const Icon(Icons.chevron_right, color: C.muted),
+          ]),
+        ),
+      ),
+      board(context.tr('top_run_scorers'), Board.runs, (p) => '${p.runs}'),
+      board(context.tr('top_wicket_takers'), Board.wickets, (p) => '${p.wickets}'),
+      board(context.tr('most_sixes'), Board.sixes, (p) => '${p.sixes}'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: OutlinedButton.icon(
+          icon: const Icon(Icons.leaderboard_outlined),
+          label: Text(context.tr('all_leaderboards')),
+          onPressed: () => open(LeaderboardsScreen(initial: StatsScope.tournament(t.id))),
+        ),
+      ),
     ]);
   }
 }

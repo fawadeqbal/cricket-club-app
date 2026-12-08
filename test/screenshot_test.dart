@@ -7,9 +7,13 @@ import 'dart:io';
 
 import 'package:cricket_club/data/app_state.dart';
 import 'package:cricket_club/main.dart';
+import 'package:cricket_club/screens/matches/awards_screens.dart';
+import 'package:cricket_club/screens/matches/new_match_screen.dart';
 import 'package:cricket_club/screens/matches/scorecard_screen.dart';
 import 'package:cricket_club/screens/matches/scoring_screen.dart';
 import 'package:cricket_club/screens/money/statement_screen.dart';
+import 'package:cricket_club/screens/players/player_screens.dart';
+import 'package:cricket_club/screens/teams/teams_screens.dart';
 import 'package:cricket_club/screens/tournaments/tournament_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -59,4 +63,14 @@ void main() {
   testWidgets('scorecard', (t) => shot(t, 'scorecard', push: const ScorecardScreen(matchId: 'match_live')));
   testWidgets('statement', (t) => shot(t, 'statement', push: const StatementScreen()));
   testWidgets('points', (t) => shot(t, 'tournament', push: const TournamentScreen(tournamentId: 'tour1')));
+  testWidgets('teams', (t) => shot(t, 'teams', push: const TeamsScreen()));
+  testWidgets('squad', (t) => shot(t, 'squad', push: const TeamSquadScreen(teamId: 'team_lions')));
+  testWidgets('player', (t) => shot(t, 'player', push: const PlayerProfileScreen(playerId: 'a_m1')));
+  testWidgets('leaderboards', (t) => shot(t, 'leaderboards', push: const LeaderboardsScreen()));
+  testWidgets('new_match', (t) => shot(t, 'new_match', push: const NewMatchScreen(teamB: 'Eagles Gulberg')));
+  testWidgets('player_of_match', (t) => shot(t, 'player_of_match', push: const PlayerOfMatchScreen(matchId: 'match_done')));
+  testWidgets('result', (t) => shot(t, 'result', push: const MatchResultScreen(matchId: 'match_done')));
+  testWidgets('tournament_awards',
+      (t) => shot(t, 'tournament_awards', push: const TournamentAwardsScreen(tournamentId: 'tour1')));
+  testWidgets('squad_urdu', (t) => shot(t, 'squad_urdu', lang: 'ur', push: const TeamSquadScreen(teamId: 'team_lions')));
 }

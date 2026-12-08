@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:uuid/uuid.dart';
 
 import '../models/models.dart';
@@ -90,15 +92,57 @@ Snapshot demoSnapshot() {
   add(Direction.outflow, 8000, PartyType.vendor, 'Ground rent', 'Ground rent', day(now.day),
       note: 'Model Town');
 
+  // Teams and squads.
+  final lions = Team(id: 'team_lions', name: 'Lions', isOwn: true, createdAt: DateTime(2026, 1, 1));
+  final eaglesTeam = Team(id: 'team_eagles', name: 'Eagles Gulberg', shortName: 'EG', color: 0xFF1F5FD1);
+  final tigersTeam = Team(id: 'team_tigers', name: 'Tigers', color: 0xFFC2570C);
+  final hawksTeam = Team(id: 'team_hawks', name: 'Hawks', color: 0xFF5B3FA6);
+  final falconsTeam = Team(id: 'team_falcons', name: 'Falcons', color: 0xFF0B3D2E);
+  const roles = [
+    PlayerRole.allrounder, PlayerRole.allrounder, PlayerRole.keeper, PlayerRole.batter, PlayerRole.bowler,
+    PlayerRole.bowler, PlayerRole.batter, PlayerRole.bowler, PlayerRole.allrounder, PlayerRole.batter,
+    PlayerRole.bowler, PlayerRole.batter, PlayerRole.bowler, PlayerRole.batter,
+  ];
+  final players = <ClubPlayer>[
+    for (var i = 0; i < members.length; i++)
+      ClubPlayer(
+          id: 'a_${members[i].id}',
+          teamId: lions.id,
+          name: members[i].name,
+          role: roles[i],
+          memberId: members[i].id,
+          active: members[i].active,
+          createdAt: DateTime(2026, 1, 1)),
+    // A guest added once with a short name: shows the duplicate check.
+    ClubPlayer(id: 'a_guest_ali', teamId: lions.id, name: 'Ali', createdAt: now.subtract(const Duration(days: 6))),
+  ];
+  List<ClubPlayer> opp(Team t, String prefix, List<String> names) => [
+        for (var i = 0; i < names.length; i++)
+          ClubPlayer(id: '$prefix$i', teamId: t.id, name: names[i], role: i == 1 ? PlayerRole.keeper : PlayerRole.none)
+      ];
+  final eagles = ['Usman Tariq', 'Hamza Butt', 'Saad Javed', 'Waqar Ali', 'Zeeshan', 'Rizwan Ahmed',
+      'Nadeem Akhtar', 'Tariq Mehmood', 'Javed Iqbal', 'Sohail Khan', 'Arif Ali'];
+  final eaglesPlayers = opp(eaglesTeam, 'b', eagles);
+  final tigersPlayers = opp(tigersTeam, 't', ['Asad Ali', 'Noman Ijaz', 'Shahid Afzal', 'Kashif Raza',
+      'Adnan Mir', 'Fahad Riaz', 'Imad Butt', 'Sami Aslam', 'Umar Daraz', 'Yasir Hameed', 'Rameez Raja']);
+  final hawksPlayers = opp(hawksTeam, 'h', ['Waqar Younis', 'Hasan Raza', 'Atif Rauf', 'Bilal Asif',
+      'Shoaib Khan', 'Nasir Jamshed', 'Rahat Ali', 'Junaid Khan', 'Taufeeq Umar', 'Zulfiqar Babar', 'Azhar Ali']);
+  players.addAll([...eaglesPlayers, ...tigersPlayers, ...hawksPlayers]);
+  List<Player> xi(List<ClubPlayer> l) => [for (final p in l.take(11)) Player(p.id, p.name, memberId: p.memberId)];
+
   // Live match: Lions v Eagles, Lions batting.
-  final squadA = [for (final m in members.take(11)) Player('a_${m.id}', m.name, memberId: m.id)];
-  final eagles = ['Hamza', 'Saad', 'Waqar', 'Zain', 'Asif', 'Rizwan', 'Nadeem', 'Tariq', 'Javed',
-      'Sohail', 'Arif'];
-  final squadB = [for (var i = 0; i < eagles.length; i++) Player('b$i', eagles[i])];
+  final squadA = xi(players.where((p) => p.teamId == lions.id && p.active && p.memberId != null).toList());
+  final squadB = xi(eaglesPlayers);
   final live = MatchRecord(
     id: 'match_live',
+    teamAId: lions.id,
+    teamBId: eaglesTeam.id,
+    captainA: squadA[0].id,
+    keeperA: squadA[2].id,
+    captainB: squadB[0].id,
+    keeperB: squadB[1].id,
     teamA: 'Lions',
-    teamB: 'Eagles',
+    teamB: 'Eagles Gulberg',
     format: 'T20',
     overs: 20,
     ground: 'Model Town ground',
@@ -138,6 +182,8 @@ Snapshot demoSnapshot() {
 
   final upcoming = MatchRecord(
     id: 'match_next',
+    teamAId: lions.id,
+    teamBId: falconsTeam.id,
     teamA: 'Lions',
     teamB: 'Falcons',
     format: 'T20',
@@ -148,22 +194,42 @@ Snapshot demoSnapshot() {
     availability: {for (final m in members.take(11)) m.id: 'yes'},
   );
 
-  final done = MatchRecord(
-    id: 'match_done',
-    teamA: 'Lions',
-    teamB: 'Tigers',
-    format: 'T10',
-    overs: 10,
-    ground: 'Johar Town ground',
-    startsAt: DateTime(now.year, now.month, now.day - 6, 14),
-    status: MatchStatus.completed,
-    squadA: squadA,
-    squadB: [for (var i = 0; i < 11; i++) Player('t$i', 'Tiger ${i + 1}')],
-    battingFirst: 'B',
-    tossWinner: 'B',
-    tossDecision: 'bat',
-    result: 'Lions won by 6 wickets (9 balls left)',
-  );
+  // Completed matches with full ball logs, so stats and awards have data.
+  final lionsXI = squadA;
+  MatchRecord played(String id, Team other, List<ClubPlayer> otherPlayers, int daysAgo, int seed,
+      {String? tournamentId, int overs = 10, String bat = 'B'}) {
+    final m = MatchRecord(
+      id: id,
+      teamAId: lions.id,
+      teamBId: other.id,
+      teamA: 'Lions',
+      teamB: other.name,
+      format: overs == 10 ? 'T10' : 'T20',
+      overs: overs,
+      ground: daysAgo.isEven ? 'Johar Town ground' : 'Model Town ground',
+      startsAt: DateTime(now.year, now.month, now.day - daysAgo, 14),
+      status: MatchStatus.completed,
+      squadA: [for (final p in lionsXI) Player(p.id, p.name, memberId: p.memberId)],
+      squadB: xi(otherPlayers),
+      captainA: lionsXI[0].id,
+      keeperA: lionsXI[2].id,
+      captainB: otherPlayers[0].id,
+      keeperB: otherPlayers[1].id,
+      battingFirst: bat,
+      tossWinner: bat,
+      tossDecision: 'bat',
+      tournamentId: tournamentId,
+    );
+    simulateMatch(m, seed);
+    return m;
+  }
+
+  final done = played('match_done', tigersTeam, tigersPlayers, 6, 7);
+  final pastMatches = [
+    played('match_p1', eaglesTeam, eaglesPlayers, 13, 3, bat: 'A'),
+    played('match_p2', tigersTeam, tigersPlayers, 20, 11),
+    played('match_t1', hawksTeam, hawksPlayers, 3, 5, tournamentId: 'tour1', overs: 20, bat: 'A'),
+  ];
 
   // Tournament
   final teamNames = ['Lions', 'Eagles', 'Falcons', 'Tigers', 'Hawks', 'Kings', 'Panthers', 'Rhinos'];
@@ -236,7 +302,73 @@ Snapshot demoSnapshot() {
     members: members,
     entries: entries,
     goals: [goal],
-    matches: [live, upcoming, done],
+    matches: [live, upcoming, done, ...pastMatches],
     tournaments: [cup, league],
+    teams: [lions, eaglesTeam, tigersTeam, hawksTeam, falconsTeam],
+    players: players,
   );
+}
+
+/// Fills a match with a believable ball-by-ball log (deterministic per seed),
+/// sets the result and suggests the player of the match.
+void simulateMatch(MatchRecord m, int seed) {
+  final rnd = Random(seed);
+  m.innings = [];
+  for (var n = 0; n < 2; n++) {
+    m.innings.add([]);
+    final inn = Innings(m.rulesFor(n));
+    final batSide = m.battingSide(n), bowlSide = m.other(batSide);
+    final batters = m.eleven(batSide);
+    final field = m.eleven(bowlSide);
+    final bowlers = field.reversed.take(5).toList();
+    final keeper = m.keeper(bowlSide) ?? field[1].id;
+    var next = 0, over = 0, guard = 0;
+    while (!inn.isComplete && guard++ < 2000) {
+      if (inn.needsBatter) {
+        if (next >= batters.length) break;
+        inn.add(NewBatter(batters[next++].id, striker: inn.striker == null));
+        continue;
+      }
+      if (inn.needsBowler) {
+        var b = bowlers[over % bowlers.length].id;
+        if (b == inn.lastOverBowler) b = bowlers[(over + 1) % bowlers.length].id;
+        inn.add(NewBowler(b));
+        over++;
+        continue;
+      }
+      final x = rnd.nextDouble();
+      Ball ball;
+      if (x < 0.055) {
+        final k = rnd.nextInt(10);
+        final fielder = field[rnd.nextInt(field.length)].id;
+        ball = switch (k) {
+          0 || 1 || 2 => const Ball(wicket: Dismissal.bowled),
+          3 || 4 || 5 || 6 => Ball(wicket: Dismissal.caught, fielder: fielder),
+          7 => const Ball(wicket: Dismissal.lbw),
+          8 => Ball(wicket: Dismissal.stumped, fielder: keeper),
+          _ => Ball(wicket: Dismissal.runOut, fielder: fielder),
+        };
+      } else if (x < 0.09) {
+        ball = const Ball(extra: Extra.wide);
+      } else if (x < 0.43) {
+        ball = const Ball();
+      } else if (x < 0.75) {
+        ball = const Ball(runs: 1);
+      } else if (x < 0.84) {
+        ball = const Ball(runs: 2);
+      } else if (x < 0.95) {
+        ball = const Ball(runs: 4, boundary: true);
+      } else {
+        ball = const Ball(runs: 6, boundary: true);
+      }
+      try {
+        inn.add(ball);
+      } on StateError {
+        inn.add(const Ball());
+      }
+    }
+    m.innings[n] = inn.events;
+  }
+  m.status = MatchStatus.completed;
+  m.result = m.computeResult();
 }

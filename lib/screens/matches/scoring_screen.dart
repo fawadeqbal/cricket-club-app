@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+
+import '../../widgets/player_picker.dart';
+import '../players/player_screens.dart';
+import 'awards_screens.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -84,27 +88,13 @@ class _ScoringScreenState extends State<ScoringScreen> {
           break;
         }
         if (inn.needsBatter) {
-          final batted = inn.batters.entries
-              .where((e) => e.value.how != Dismissal.retiredHurt)
-              .map((e) => e.key)
-              .toSet();
-          final options = m.squad(batSide)
-              .where((p) => !batted.contains(p.id) && p.id != inn.striker && p.id != inn.nonStriker)
-              .toList();
-          if (options.isEmpty) break;
-          final title = inn.batters.isEmpty
-              ? (inn.striker == null ? context.trr('striker') : context.trr('non_striker'))
-              : context.trr('new_batter');
-          final id = await _pick(title, options);
+          final id = await _pickBatter();
           if (id == null) break;
           _add(NewBatter(id, striker: inn.striker == null));
           continue;
         }
         if (inn.needsBowler) {
-          final title = inn.legalBalls == 0 ? context.trr('opening_bowler') : context.trr('next_bowler');
-          final id = await _pick(title, m.squad(bowlSide), disabled: {
-            if (inn.lastOverBowler != null) inn.lastOverBowler!: context.trr('not_back_to_back'),
-          });
+          final id = await _pickBowler();
           if (id == null) break;
           _add(NewBowler(id));
           continue;
@@ -114,6 +104,144 @@ class _ScoringScreenState extends State<ScoringScreen> {
     } finally {
       _prompting = false;
     }
+  }
+
+  /// Suggestions from the side's saved squad for a typed name.
+  List<PickOption> _squadSuggest(String side, String typed) {
+    final s = context.read<AppState>();
+    final teamId = m.teamId(side);
+    if (teamId == null) return [];
+    return [
+      for (final p in s.similarIn(teamId, typed).where((p) => m.player(p.id) == null))
+        PickOption(p.id, p.name, subtitle: context.trr('in_squad_use', {'name': p.name}))
+    ];
+  }
+
+  /// Turns a picker result into a player id in this match, adding the player
+  /// to the XI (and the team squad) when new.
+  Future<String?> _resolvePick(PickResult? r, String side) async {
+    if (r == null) return null;
+    final s = context.read<AppState>();
+    if (r.id != null) {
+      if (m.player(r.id!) != null) return r.id;
+      final cp = s.clubPlayer(r.id);
+      if (cp == null) return null;
+      final p = await s.addMatchPlayer(m, side, cp.name, existing: cp);
+      _refreshRules();
+      return p.id;
+    }
+    final p = await s.addMatchPlayer(m, side, r.newName!);
+    _refreshRules();
+    return p.id;
+  }
+
+  /// Squad size changed: replay the innings with the new all-out limit.
+  void _refreshRules() {
+    m.innings[n] = inn.events;
+    inn = m.inningsAt(n);
+    context.read<AppState>().saveMatch(m);
+  }
+
+  Future<String?> _pickBatter() async {
+    final batted = inn.batters.entries
+        .where((e) => e.value.how != Dismissal.retiredHurt)
+        .map((e) => e.key)
+        .toSet();
+    final options = m.eleven(batSide)
+        .where((p) => !batted.contains(p.id) && p.id != inn.striker && p.id != inn.nonStriker)
+        .toList();
+    final team = m.team(batSide);
+    final title = inn.batters.isEmpty
+        ? (inn.striker == null ? context.trr('striker') : context.trr('non_striker'))
+        : '${context.trr('next_batter')} · $team';
+    final r = await showPlayerPicker(
+      context,
+      title: title,
+      badge: inn.wickets > 0 ? context.trr('n_down', {'n': inn.wickets}) : null,
+      header: Text(context.trr('yet_to_bat_n', {'n': options.length}), style: T.sub),
+      options: [
+        for (var i = 0; i < options.length; i++)
+          PickOption(
+            options[i].id,
+            options[i].name,
+            highlight: i == 0,
+            subtitle: i == 0 ? context.trr('next_in_order') : _playerLine(options[i].id),
+            tags: [
+              if (m.captain(batSide) == options[i].id) 'C',
+              if (m.keeper(batSide) == options[i].id) 'WK',
+            ],
+          ),
+      ],
+      addNote: context.trr('not_listed_note', {'team': team}),
+      suggest: (t) => _squadSuggest(batSide, t),
+      confirm: (n) => context.trr('walks_in', {'name': n}),
+    );
+    return _resolvePick(r, batSide);
+  }
+
+  int? get _quota => m.overs <= 0 ? null : (m.overs / 5).ceil();
+
+  Future<String?> _pickBowler({bool change = false}) async {
+    final bpo = inn.rules.ballsPerOver;
+    final quota = _quota;
+    final pool = m.eleven(bowlSide);
+    String? why(Player p) {
+      if (p.id == inn.lastOverBowler && !change) return context.trr('just_bowled');
+      final c = inn.bowlers[p.id];
+      if (quota != null && c != null && c.legalBalls >= quota * bpo) {
+        return context.trr('quota_full', {'n': quota});
+      }
+      return null;
+    }
+
+    var disabled = {for (final p in pool) p.id: why(p)};
+    if (pool.isNotEmpty && disabled.values.every((v) => v != null)) {
+      disabled = {for (final p in pool) p.id: p.id == inn.lastOverBowler ? why(p) : null};
+    }
+    String sub(Player p) {
+      final c = inn.bowlers[p.id];
+      if (c == null) return context.trr('not_bowled_yet');
+      final left = quota == null ? null : quota - c.legalBalls ~/ bpo;
+      return '${c.overs(bpo)}-${c.maidens}-${c.runs}-${c.wickets}'
+          '${left == null ? '' : ' · ${context.trr('overs_left', {'n': left})}'}';
+    }
+
+    final last = inn.overs.isNotEmpty && inn.thisOver.isEmpty ? inn.overs.last : null;
+    final header = last == null || change
+        ? null
+        : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(context.trr('over_done', {'n': inn.overs.length, 'r': last.fold<int>(0, (a, b) => a + b.total)}),
+                style: T.sub),
+            const SizedBox(height: 6),
+            Wrap(spacing: 4, runSpacing: 4, children: [for (final b in last) BallChip(b.label)]),
+            if (inn.striker != null) ...[
+              const SizedBox(height: 6),
+              Text(context.trr('faces_next', {'name': name(inn.striker)}), style: T.inter(13, 600, C.g700)),
+            ],
+          ]);
+    final ordered = List.of(pool)
+      ..sort((a, b) {
+        final da = disabled[a.id] != null ? 1 : 0, db = disabled[b.id] != null ? 1 : 0;
+        if (da != db) return da - db;
+        return (inn.bowlers[b.id]?.legalBalls ?? -1).compareTo(inn.bowlers[a.id]?.legalBalls ?? -1);
+      });
+    final r = await showPlayerPicker(
+      context,
+      title: change
+          ? context.trr('change_bowler')
+          : inn.legalBalls == 0
+              ? context.trr('opening_bowler')
+              : context.trr('next_bowler'),
+      header: header,
+      options: [
+        for (final p in ordered)
+          PickOption(p.id, p.name, subtitle: sub(p), disabled: disabled[p.id]),
+      ],
+      addNote: context.trr('not_listed_note', {'team': m.team(bowlSide)}),
+      suggest: (t) => _squadSuggest(bowlSide, t),
+      confirm: (n) => change ? n : context.trr('start_over_n', {'n': inn.overs.length + 1}),
+    );
+    return _resolvePick(r, bowlSide);
   }
 
   Future<String?> _pick(String title, List<Player> players, {Map<String, String> disabled = const {}}) {
@@ -200,7 +328,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
       _commit();
       if (mounted) {
         Navigator.pushReplacement(
-            context, MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id)));
+            context, MaterialPageRoute(builder: (_) => PlayerOfMatchScreen(matchId: m.id)));
       }
     } else {
       m.result = '';
@@ -272,6 +400,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
           const SizedBox(height: 12),
           ListGroup(children: [
             for (final (k, icon) in [
+              ('add_player', Icons.person_add_alt),
+              ('edit_player', Icons.edit_outlined),
               ('runout', Icons.directions_run),
               ('swap_strike', Icons.swap_horiz),
               ('change_bowler', Icons.sports_baseball_outlined),
@@ -306,9 +436,13 @@ class _ScoringScreenState extends State<ScoringScreen> {
         if (r != null) _add(r);
       case 'swap_strike':
         _add(const SwapStrike());
+      case 'add_player':
+        await _addLatePlayer();
+      case 'edit_player':
+        final who = await _pick(context.trr('edit_player'), [...m.squadA, ...m.squadB]);
+        if (who != null) await _editPlayer(who);
       case 'change_bowler':
-        final id = await _pick(context.trr('change_bowler'), m.squad(bowlSide),
-            disabled: {if (inn.lastOverBowler != null) inn.lastOverBowler!: context.trr('not_back_to_back')});
+        final id = await _pickBowler(change: true);
         if (id != null) _add(NewBowler(id));
       case 'retired_hurt':
       case 'retired_out':
@@ -337,6 +471,31 @@ class _ScoringScreenState extends State<ScoringScreen> {
     }
   }
 
+  Future<void> _editPlayer(String id) async {
+    final s = context.read<AppState>();
+    final changed = await showAppSheet<bool>(
+      context,
+      EditPlayerSheet(player: s.clubPlayer(id), match: m, matchPlayerId: id),
+    );
+    if (changed == true && mounted) {
+      m = s.data.matches.firstWhere((x) => x.id == m.id);
+      inn = m.inningsAt(n);
+      setState(() {});
+    }
+  }
+
+  /// A late arrival joins the XI; a substitute only fields.
+  Future<void> _addLatePlayer() async {
+    final s = context.read<AppState>();
+    final r = await showAppSheet<(String, String, ClubPlayer?, bool, bool)>(context, _LatePlayerSheet(match: m, batSide: batSide));
+    if (r == null || !mounted) return;
+    final (side, nm, existing, sub, save) = r;
+    await s.addMatchPlayer(m, side, nm, existing: existing, saveToSquad: save, sub: sub);
+    _refreshRules();
+    setState(() {});
+    if (mounted) toast(context, context.trr('player_added', {'name': nm}));
+  }
+
   // --------------------------------------------------------------- build
 
   @override
@@ -351,6 +510,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
 
     Widget batterCell(BatterCard? c, bool isStriker) => InkWell(
           onTap: c == null || isStriker ? null : () => _add(const SwapStrike()),
+          onLongPress: c == null ? null : () => _editPlayer(c.id),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Icon(isStriker ? Icons.radio_button_checked : Icons.radio_button_off,
@@ -438,7 +598,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
                   Expanded(child: batterCell(non, false)),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                      Text(name(inn.bowler), style: T.inter(15, 400, C.ink), overflow: TextOverflow.ellipsis),
+                      InkWell(
+                        onTap: inn.bowler == null ? null : () => _editPlayer(inn.bowler!),
+                        child: Text(name(inn.bowler), style: T.inter(15, 400, C.ink), overflow: TextOverflow.ellipsis),
+                      ),
                       const SizedBox(height: 4),
                       Text('${bowler?.wickets ?? 0}-${bowler?.runs ?? 0}', style: T.grotesk(24, 700, C.ink)),
                       Text('(${bowler?.overs(bpo) ?? '0'} ov)', style: T.sub),
@@ -840,6 +1003,109 @@ class _WicketSheetState extends State<_WicketSheet> {
           ),
         ]),
       ),
+    );
+  }
+}
+
+
+/// Add a player to the match: a late player in the XI or a substitute fielder.
+class _LatePlayerSheet extends StatefulWidget {
+  final MatchRecord match;
+  final String batSide;
+  const _LatePlayerSheet({required this.match, required this.batSide});
+  @override
+  State<_LatePlayerSheet> createState() => _LatePlayerSheetState();
+}
+
+class _LatePlayerSheetState extends State<_LatePlayerSheet> {
+  late String side = widget.batSide;
+  final name = TextEditingController();
+  ClubPlayer? existing;
+  bool sub = false, save = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final m = widget.match;
+    final teamId = m.teamId(side);
+    final found = teamId == null || name.text.trim().length < 2
+        ? <ClubPlayer>[]
+        : s.similarIn(teamId, name.text).where((p) => m.player(p.id) == null).toList();
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(context.tr('add_to_match'), style: T.h2),
+        const SizedBox(height: 12),
+        FieldBlock(
+          label: context.tr('team'),
+          child: Segmented(
+            options: [m.teamA, m.teamB],
+            index: side == 'A' ? 0 : 1,
+            onChanged: (i) => setState(() {
+              side = i == 0 ? 'A' : 'B';
+              existing = null;
+            }),
+          ),
+        ),
+        const SizedBox(height: 12),
+        FieldBlock(
+          label: context.tr('name'),
+          child: TextField(
+            controller: name,
+            autofocus: true,
+            textCapitalization: TextCapitalization.words,
+            onChanged: (_) => setState(() => existing = null),
+            decoration: InputDecoration(
+              helperText: existing != null
+                  ? context.tr('using_squad_player', {'team': m.team(side)})
+                  : found.isNotEmpty
+                      ? context.tr('found_in_squad_tap', {'team': m.team(side)})
+                      : null,
+              helperMaxLines: 2,
+            ),
+          ),
+        ),
+        if (found.isNotEmpty && existing == null)
+          Wrap(spacing: 8, children: [
+            for (final p in found.take(3))
+              ActionChip(
+                label: Text(p.name),
+                onPressed: () => setState(() {
+                  existing = p;
+                  name.text = p.name;
+                }),
+              ),
+          ]),
+        const SizedBox(height: 12),
+        SectionLabel(context.tr('joins_as')),
+        ListGroup(children: [
+          for (final (v, t, sb) in [
+            (false, context.tr('late_player'), context.tr('late_player_sub')),
+            (true, context.tr('sub_fielder'), context.tr('sub_fielder_sub')),
+          ])
+            ListTile(
+              leading: Icon(sub == v ? Icons.radio_button_checked : Icons.radio_button_off,
+                  color: sub == v ? C.g700 : C.muted),
+              title: Text(t, style: T.title),
+              subtitle: Text(sb, style: T.sub),
+              onTap: () => setState(() => sub = v),
+            ),
+        ]),
+        if (existing == null && teamId != null)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: save,
+            onChanged: (v) => setState(() => save = v ?? true),
+            title: Text(context.tr('save_to_squad', {'team': m.team(side)}), style: T.body),
+          ),
+        const SizedBox(height: 8),
+        FilledButton(
+          onPressed: name.text.trim().isEmpty
+              ? null
+              : () => Navigator.pop(context, (side, name.text.trim(), existing, sub, save)),
+          child: Text(context.tr('add_name', {'name': name.text.trim()})),
+        ),
+      ]),
     );
   }
 }

@@ -7,6 +7,8 @@ class Snapshot {
   List<FundGoal> goals;
   List<MatchRecord> matches;
   List<Tournament> tournaments;
+  List<Team> teams;
+  List<ClubPlayer> players;
   Snapshot({
     required this.club,
     List<Member>? members,
@@ -14,7 +16,11 @@ class Snapshot {
     List<FundGoal>? goals,
     List<MatchRecord>? matches,
     List<Tournament>? tournaments,
-  })  : members = members ?? [],
+    List<Team>? teams,
+    List<ClubPlayer>? players,
+  })  : teams = teams ?? [],
+        players = players ?? [],
+        members = members ?? [],
         entries = entries ?? [],
         goals = goals ?? [],
         matches = matches ?? [],
@@ -27,6 +33,8 @@ class Snapshot {
         'goals': goals.map((e) => e.toJson()).toList(),
         'matches': matches.map((e) => e.toJson()).toList(),
         'tournaments': tournaments.map((e) => e.toJson()).toList(),
+        'teams': teams.map((e) => e.toJson()).toList(),
+        'players': players.map((e) => e.toJson()).toList(),
       };
 
   factory Snapshot.fromJson(Map<String, dynamic> j) {
@@ -40,6 +48,8 @@ class Snapshot {
       goals: l('goals').map(FundGoal.fromJson).toList(),
       matches: l('matches').map(MatchRecord.fromJson).toList(),
       tournaments: l('tournaments').map(Tournament.fromJson).toList(),
+      teams: l('teams').map(Team.fromJson).toList(),
+      players: l('players').map(ClubPlayer.fromJson).toList(),
     );
   }
 }
@@ -61,6 +71,8 @@ abstract class Repository {
   Future<void> saveMatch(MatchRecord m);
   Future<void> deleteMatch(String id);
   Future<void> saveTournament(Tournament t);
+  Future<void> saveTeam(Team t);
+  Future<void> savePlayers(List<ClubPlayer> players);
 
   /// Retry queued writes. Returns true when everything is synced.
   Future<bool> sync() async => true;

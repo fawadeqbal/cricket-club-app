@@ -1,7 +1,9 @@
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
+import 'strings_teams.dart';
 
 /// English and Urdu strings. Cricket terms (wide, no ball, LBW) stay in
 /// English in both languages, as agreed in the scope.
@@ -629,14 +631,24 @@ const Map<String, Map<String, String>> _strings = {
 };
 
 String translate(String lang, String key, [Map<String, Object>? args]) {
-  var s = _strings[lang]?[key] ?? _strings['en']![key] ?? key;
+  var s = _strings[lang]?[key] ??
+      teamStrings[lang]?[key] ??
+      _strings['en']![key] ??
+      teamStrings['en']![key] ??
+      key;
   args?.forEach((k, v) => s = s.replaceAll('{$k}', '$v'));
   return s;
 }
 
 extension Tr on BuildContext {
-  String tr(String key, [Map<String, Object>? args]) =>
-      translate(watch<AppState>().lang, key, args);
+  /// Listens for language changes while a frame is being built. Sheets and
+  /// dialogs whose widgets are made inside a tap handler read once instead,
+  /// because provider only allows listening during a build.
+  String tr(String key, [Map<String, Object>? args]) {
+    final building = SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks;
+    return translate((building ? watch<AppState>() : read<AppState>()).lang, key, args);
+  }
+
   String trr(String key, [Map<String, Object>? args]) =>
       translate(read<AppState>().lang, key, args);
 }

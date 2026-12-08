@@ -191,13 +191,181 @@ class FundGoal {
       );
 }
 
+/// A player in one match's XI. [id] is the club player id when the player is
+/// saved to a squad. A substitute fielder ([sub]) can field but not bat or bowl.
 class Player {
-  final String id, name;
+  final String id;
+  String name;
   final String? memberId;
-  const Player(this.id, this.name, {this.memberId});
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'member_id': memberId};
-  factory Player.fromJson(Map<String, dynamic> j) =>
-      Player(_s(j['id']), _s(j['name']), memberId: j['member_id'] as String?);
+  final bool sub;
+  Player(this.id, this.name, {this.memberId, this.sub = false});
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'name': name, 'member_id': memberId, if (sub) 'sub': true};
+  factory Player.fromJson(Map<String, dynamic> j) => Player(_s(j['id']), _s(j['name']),
+      memberId: j['member_id'] as String?, sub: j['sub'] as bool? ?? false);
+}
+
+/// A side the club plays as or against. Opponent teams can exist with no players.
+class Team {
+  String id, name, shortName;
+  int color;
+  bool isOwn;
+  DateTime createdAt;
+  Team({
+    required this.id,
+    required this.name,
+    String? shortName,
+    this.color = 0xFF0F5C46,
+    this.isOwn = false,
+    DateTime? createdAt,
+  })  : shortName = shortName ?? shortNameOf(name),
+        createdAt = createdAt ?? DateTime.now();
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'short_name': shortName,
+        'color': color,
+        'is_own': isOwn,
+        'created_at': createdAt.toIso8601String(),
+      };
+  factory Team.fromJson(Map<String, dynamic> j) => Team(
+        id: _s(j['id']),
+        name: _s(j['name']),
+        shortName: _s(j['short_name']),
+        color: _i(j['color'] ?? 0xFF0F5C46),
+        isOwn: j['is_own'] as bool? ?? false,
+        createdAt: _d(j['created_at']),
+      );
+}
+
+/// "Eagles Gulberg" -> "EG", "Lions" -> "LIO".
+String shortNameOf(String name) {
+  final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+  if (parts.isEmpty) return '';
+  if (parts.length == 1) {
+    final w = parts.first;
+    return w.substring(0, w.length.clamp(1, 3)).toUpperCase();
+  }
+  return parts.take(4).map((p) => p[0]).join().toUpperCase();
+}
+
+enum PlayerRole { none, batter, bowler, allrounder, keeper }
+
+extension PlayerRoleX on PlayerRole {
+  String get db => this == PlayerRole.none ? '' : name;
+  static PlayerRole parse(dynamic v) => PlayerRole.values.asNameMap()['$v'] ?? PlayerRole.none;
+}
+
+/// A player saved to a team squad. Only a name is required; a player without a
+/// member link is a guest.
+class ClubPlayer {
+  String id, teamId, name;
+  PlayerRole role;
+  String? memberId, phone;
+  bool active;
+  String? mergedInto;
+  DateTime? mergedAt;
+  String? addedInMatch;
+  DateTime createdAt;
+  ClubPlayer({
+    required this.id,
+    required this.teamId,
+    required this.name,
+    this.role = PlayerRole.none,
+    this.memberId,
+    this.phone,
+    this.active = true,
+    this.mergedInto,
+    this.mergedAt,
+    this.addedInMatch,
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
+
+  bool get isGuest => memberId == null;
+  bool get isMerged => mergedInto != null;
+  String get initials => initialsOf(name);
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'team_id': teamId,
+        'name': name,
+        'role': role.db,
+        'member_id': memberId,
+        'phone': phone,
+        'status': isMerged ? 'merged' : (active ? 'active' : 'inactive'),
+        'merged_into': mergedInto,
+        'merged_at': mergedAt?.toIso8601String(),
+        'added_in_match': addedInMatch,
+        'created_at': createdAt.toIso8601String(),
+      };
+  factory ClubPlayer.fromJson(Map<String, dynamic> j) => ClubPlayer(
+        id: _s(j['id']),
+        teamId: _s(j['team_id']),
+        name: _s(j['name']),
+        role: PlayerRoleX.parse(j['role']),
+        memberId: j['member_id'] as String?,
+        phone: j['phone'] as String?,
+        active: j['status'] != 'inactive',
+        mergedInto: j['merged_into'] as String?,
+        mergedAt: j['merged_at'] == null ? null : _d(j['merged_at']),
+        addedInMatch: j['added_in_match'] as String?,
+        createdAt: _d(j['created_at']),
+      );
+}
+
+/// Names that probably belong to the same person: equal ignoring case and
+/// spaces, or one is the first word of the other ("Ali" and "Ali Khan").
+bool namesLookSame(String a, String b) {
+  String n(String x) => x.toLowerCase().replaceAll(RegExp(r'[^a-z0-9\u0600-\u06ff ]'), '').trim();
+  final x = n(a), y = n(b);
+  if (x.isEmpty || y.isEmpty) return false;
+  if (x.replaceAll(' ', '') == y.replaceAll(' ', '')) return true;
+  final xs = x.split(RegExp(r'\s+')), ys = y.split(RegExp(r'\s+'));
+  return (xs.length == 1 && ys.first == xs.first) || (ys.length == 1 && xs.first == ys.first);
+}
+
+/// One parsed line of a pasted squad list.
+class PastedPlayer {
+  final String name;
+  final bool captain, keeper;
+  const PastedPlayer(this.name, {this.captain = false, this.keeper = false});
+}
+
+/// Parses a list pasted from WhatsApp: one name per line, numbering removed,
+/// "(c)" marks the captain and "wk" the keeper. Repeated names are kept once.
+({List<PastedPlayer> players, List<String> repeats}) parsePlayerList(String text) {
+  final out = <PastedPlayer>[];
+  final repeats = <String>[];
+  for (var line in text.split(RegExp(r'[\n,]'))) {
+    line = line.trim();
+    if (line.isEmpty) continue;
+    line = line.replaceFirst(RegExp(r'^\s*\d+\s*[.)\-:]*\s*'), '');
+    line = line.replaceFirst(RegExp(r'^[\-\*•]+\s*'), '');
+    var captain = false, keeper = false;
+    if (RegExp(r'\((c|capt|captain)\)|\bcapt(ain)?\b|\s\(?c\)?$', caseSensitive: false).hasMatch(line)) {
+      captain = true;
+    }
+    if (RegExp(r'\(?\b(wk|keeper|w/k)\b\)?', caseSensitive: false).hasMatch(line)) keeper = true;
+    line = line
+        .replaceAll(RegExp(r'\((c|capt|captain|wk|w/k|keeper)\)', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\b(capt(ain)?|wk|w/k|keeper)\b', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\s\(?c\)?$', caseSensitive: false), '')
+        .replaceAll(RegExp(r'[\u{1F300}-\u{1FAFF}\u2600-\u27BF]', unicode: true), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (line.isEmpty) continue;
+    final i = out.indexWhere((p) => p.name.toLowerCase() == line.toLowerCase());
+    if (i >= 0) {
+      repeats.add(line);
+      if (captain || keeper) {
+        out[i] = PastedPlayer(out[i].name, captain: out[i].captain || captain, keeper: out[i].keeper || keeper);
+      }
+      continue;
+    }
+    out.add(PastedPlayer(line, captain: captain, keeper: keeper));
+  }
+  return (players: out, repeats: repeats);
 }
 
 enum MatchStatus { upcoming, live, completed }
@@ -223,6 +391,14 @@ class MatchRecord {
   bool scoredByUs;
   Map<String, String> availability; // memberId -> yes/no/maybe
   String kind; // match, practice
+  String? teamAId, teamBId; // saved teams
+  String? captainA, keeperA, captainB, keeperB; // player ids
+  /// Awards: 'pom', 'best_batter', 'best_bowler', 'best_catch' or a custom
+  /// title, each mapped to a player id.
+  Map<String, String> awards;
+  /// Planned XI size when not every player is named yet (players can be
+  /// added when they arrive). Null means the named squad is the XI.
+  int? xiSizeA, xiSizeB;
 
   MatchRecord({
     required this.id,
@@ -250,7 +426,17 @@ class MatchRecord {
     this.scoredByUs = true,
     Map<String, String>? availability,
     this.kind = 'match',
-  })  : squadA = squadA ?? [],
+    this.teamAId,
+    this.teamBId,
+    this.captainA,
+    this.keeperA,
+    this.captainB,
+    this.keeperB,
+    Map<String, String>? awards,
+    this.xiSizeA,
+    this.xiSizeB,
+  })  : awards = awards ?? {},
+        squadA = squadA ?? [],
         squadB = squadB ?? [],
         innings = innings ?? [],
         availability = availability ?? {};
@@ -258,6 +444,44 @@ class MatchRecord {
   String team(String side) => side == 'A' ? teamA : teamB;
   String other(String side) => side == 'A' ? 'B' : 'A';
   List<Player> squad(String side) => side == 'A' ? squadA : squadB;
+  String? teamId(String side) => side == 'A' ? teamAId : teamBId;
+  String? captain(String side) => side == 'A' ? captainA : captainB;
+  String? keeper(String side) => side == 'A' ? keeperA : keeperB;
+
+  /// Players in the XI for the all-out rule: the planned size or the named players.
+  int xiSize(String side) {
+    final named = eleven(side).length;
+    final planned = side == 'A' ? xiSizeA : xiSizeB;
+    final n = planned == null ? named : (named > planned ? named : planned);
+    return n < 2 ? 11 : n;
+  }
+
+  /// Players who can bat and bowl (substitute fielders excluded).
+  List<Player> eleven(String side) => squad(side).where((p) => !p.sub).toList();
+
+  /// Side ('A' or 'B') a player is listed in, or null.
+  String? sideOf(String playerId) {
+    if (squadA.any((p) => p.id == playerId)) return 'A';
+    if (squadB.any((p) => p.id == playerId)) return 'B';
+    return null;
+  }
+
+  Player? player(String id) {
+    for (final p in [...squadA, ...squadB]) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  /// 'A', 'B', 'tie' or null when the match has no result yet.
+  String? get winnerSide {
+    if (innings.length < 2) return null;
+    final a = inningsAt(0), b = inningsAt(1);
+    if (!b.isComplete) return null;
+    if (b.score > a.score) return battingSide(1);
+    if (b.score < a.score) return battingSide(0);
+    return 'tie';
+  }
 
   /// Side batting in innings [n] (0-based).
   String battingSide(int n) {
@@ -281,7 +505,7 @@ class MatchRecord {
     return InningsRules(
       overs: overs,
       ballsPerOver: ballsPerOver,
-      players: squad(side).isEmpty ? 11 : squad(side).length,
+      players: xiSize(side),
       freeHit: freeHit,
       lastManBats: lastManBats,
       target: target,
@@ -344,6 +568,15 @@ class MatchRecord {
         'scored_by_us': scoredByUs,
         'availability': availability,
         'kind': kind,
+        'team_a_id': teamAId,
+        'team_b_id': teamBId,
+        'captain_a': captainA,
+        'keeper_a': keeperA,
+        'captain_b': captainB,
+        'keeper_b': keeperB,
+        'awards': awards,
+        'xi_size_a': xiSizeA,
+        'xi_size_b': xiSizeB,
       };
 
   factory MatchRecord.fromJson(Map<String, dynamic> j) => MatchRecord(
@@ -380,6 +613,15 @@ class MatchRecord {
         scoredByUs: j['scored_by_us'] as bool? ?? true,
         availability: Map<String, String>.from(j['availability'] as Map? ?? {}),
         kind: _s(j['kind'] ?? 'match'),
+        teamAId: j['team_a_id'] as String?,
+        teamBId: j['team_b_id'] as String?,
+        captainA: j['captain_a'] as String?,
+        keeperA: j['keeper_a'] as String?,
+        captainB: j['captain_b'] as String?,
+        keeperB: j['keeper_b'] as String?,
+        awards: Map<String, String>.from(j['awards'] as Map? ?? {}),
+        xiSizeA: j['xi_size_a'] as int?,
+        xiSizeB: j['xi_size_b'] as int?,
       );
 }
 
@@ -479,6 +721,10 @@ class Tournament {
   bool isPublic;
   List<TournamentTeam> teams;
   List<Fixture> fixtures;
+  /// Organiser overrides for awards ('pot', 'top_runs', 'top_wickets',
+  /// 'best_bowling', 'most_sixes') mapped to player ids.
+  Map<String, String> awards;
+  bool awardsPublished;
   Tournament({
     required this.id,
     required this.name,
@@ -492,8 +738,11 @@ class Tournament {
     this.isPublic = false,
     List<TournamentTeam>? teams,
     List<Fixture>? fixtures,
+    Map<String, String>? awards,
+    this.awardsPublished = false,
   })  : teams = teams ?? [],
-        fixtures = fixtures ?? [];
+        fixtures = fixtures ?? [],
+        awards = awards ?? {};
 
   String status(DateTime now) {
     if (fixtures.isNotEmpty && fixtures.every((f) => f.status == 'done')) {
@@ -522,6 +771,8 @@ class Tournament {
         'is_public': isPublic,
         'teams': teams.map((t) => t.toJson()).toList(),
         'fixtures': fixtures.map((f) => f.toJson()).toList(),
+        'awards': awards,
+        'awards_published': awardsPublished,
       };
   factory Tournament.fromJson(Map<String, dynamic> j) => Tournament(
         id: _s(j['id']),
@@ -540,6 +791,8 @@ class Tournament {
         fixtures: ((j['fixtures'] as List?) ?? [])
             .map((e) => Fixture.fromJson(Map<String, dynamic>.from(e)))
             .toList(),
+        awards: Map<String, String>.from(j['awards'] as Map? ?? {}),
+        awardsPublished: j['awards_published'] as bool? ?? false,
       );
 }
 

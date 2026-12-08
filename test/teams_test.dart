@@ -1,0 +1,183 @@
+import 'package:cricket_club/data/app_state.dart';
+import 'package:cricket_club/main.dart';
+import 'package:cricket_club/models/models.dart';
+import 'package:cricket_club/screens/matches/awards_screens.dart';
+import 'package:cricket_club/screens/matches/new_match_screen.dart';
+import 'package:cricket_club/screens/matches/scoring_screen.dart';
+import 'package:cricket_club/screens/players/player_screens.dart';
+import 'package:cricket_club/screens/teams/teams_screens.dart';
+import 'package:cricket_club/screens/tournaments/tournament_screen.dart';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Future<AppState> boot(WidgetTester t, {String lang = 'en', double width = 1080}) async {
+  SharedPreferences.setMockInitialValues({'demo': true, 'lang': lang});
+  final s = AppState();
+  await t.runAsync(() => s.init());
+  // 1080 px wide is a 393 dp phone; 990 px is a small 360 dp phone.
+  t.view.physicalSize = Size(width, 2340);
+  t.view.devicePixelRatio = 2.75;
+  await t.pumpWidget(ChangeNotifierProvider.value(value: s, child: const CricketApp()));
+  await t.pumpAndSettle();
+  return s;
+}
+
+final _rawKey = RegExp(r'^[a-z]+(_[a-z0-9]+)+( |$)');
+
+void check(WidgetTester t, String what) {
+  final e = t.takeException();
+  if (e != null) fail('$what: ${e is FlutterError ? e.toStringDeep() : e}');
+  // A missing translation shows its key, such as "filter_all".
+  final raw = find
+      .byType(Text)
+      .evaluate()
+      .map((el) => (el.widget as Text).data ?? '')
+      .where(_rawKey.hasMatch)
+      .toList();
+  if (raw.isNotEmpty) fail('$what: untranslated $raw');
+}
+
+NavigatorState nav(WidgetTester t) => t.state<NavigatorState>(find.byType(Navigator).first);
+
+Future<void> tapText(WidgetTester t, String label) async {
+  final f = find.text(label);
+  // The top-most scrollable belongs to the open sheet or the newest route.
+  if (f.evaluate().isEmpty) {
+    final list = find
+        .byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down)
+        .hitTestable()
+        .evaluate()
+        .last;
+    await t.scrollUntilVisible(f, 300, scrollable: find.byElementPredicate((e) => e == list));
+  }
+  await t.ensureVisible(f.last);
+  await t.pumpAndSettle();
+  await t.tap(f.last);
+  await t.pumpAndSettle();
+}
+
+Future<void> _font(String family, String path) async {
+  final l = FontLoader(family)..addFont(Future.value(ByteData.sublistView(File(path).readAsBytesSync())));
+  await l.load();
+}
+
+void main() {
+  // Real fonts, so overflow checks match what a phone shows.
+  setUpAll(() async {
+    await _font('Inter', 'assets/fonts/Inter.ttf');
+    await _font('SpaceGrotesk', 'assets/fonts/SpaceGrotesk.ttf');
+    await _font('NotoNastaliqUrdu', 'assets/fonts/NotoNastaliqUrdu.ttf');
+  });
+
+  testWidgets('team, player and award screens render in English and Urdu', (t) async {
+    for (final (lang, width) in [('en', 1080.0), ('ur', 1080.0), ('en', 990.0), ('ur', 990.0)]) {
+      final s = await boot(t, lang: lang, width: width);
+      final lions = s.squadOf('team_lions');
+      final dup = s.duplicatesIn('team_lions');
+      expect(dup, isNotEmpty, reason: 'demo data shows the duplicate check');
+      final screens = <String, Widget>{
+        'teams': const TeamsScreen(),
+        'squad': const TeamSquadScreen(teamId: 'team_lions'),
+        'empty squad': const TeamSquadScreen(teamId: 'team_falcons'),
+        'new team': const NewTeamScreen(),
+        'quick add': const QuickAddPlayersScreen(teamId: 'team_eagles'),
+        'paste': const PastePlayersScreen(teamId: 'team_eagles'),
+        'merge': MergePlayersScreen(a: dup.first.$1, b: dup.first.$2),
+        'profile': PlayerProfileScreen(playerId: lions.first.id),
+        'guest profile': const PlayerProfileScreen(playerId: 'a_guest_ali'),
+        'leaderboards': const LeaderboardsScreen(),
+        'new match': const NewMatchScreen(),
+        'player of the match': const PlayerOfMatchScreen(matchId: 'match_done'),
+        'result': const MatchResultScreen(matchId: 'match_done'),
+        'award card': AwardCardScreen(matchId: 'match_done'),
+        'tournament awards': const TournamentAwardsScreen(tournamentId: 'tour1'),
+      };
+      for (final e in screens.entries) {
+        nav(t).push(MaterialPageRoute(builder: (_) => e.value));
+        await t.pumpAndSettle();
+        check(t, '$lang ${e.key}');
+        if (e.value is PlayerProfileScreen) {
+          for (final tab in find.byType(Tab).evaluate().toList()) {
+            await t.tap(find.byWidget(tab.widget));
+            await t.pumpAndSettle();
+            check(t, '$lang ${e.key} tab');
+          }
+        }
+        nav(t).pop();
+        await t.pumpAndSettle();
+      }
+      // Tournament stats tab.
+      nav(t).push(MaterialPageRoute(builder: (_) => const TournamentScreen(tournamentId: 'tour1')));
+      await t.pumpAndSettle();
+      await t.tap(find.byType(Tab).at(2));
+      await t.pumpAndSettle();
+      check(t, '$lang tournament stats');
+      nav(t).pop();
+      await t.pumpAndSettle();
+    }
+  });
+
+  testWidgets('match setup walks from teams to scoring', (t) async {
+    final s = await boot(t);
+    final before = s.data.matches.length;
+    nav(t).push(MaterialPageRoute(builder: (_) => const NewMatchScreen(teamB: 'Eagles Gulberg')));
+    await t.pumpAndSettle();
+    await tapText(t, 'Next: players');
+    check(t, 'players step');
+    expect(find.textContaining('/11'), findsWidgets);
+    await tapText(t, 'Next: captain and order');
+    check(t, 'roles step');
+    await tapText(t, 'Next: toss');
+    check(t, 'toss step');
+    await tapText(t, 'Start scoring');
+    check(t, 'scoring opens');
+    expect(s.data.matches.length, before + 1);
+    final m = s.data.matches.firstWhere((m) => m.status == MatchStatus.live && m.teamBId == 'team_eagles');
+    expect(m.teamAId, 'team_lions');
+    expect(m.squadA.length, 11);
+    expect(m.squadB.length, 11);
+  });
+
+  testWidgets('quick add saves players to the squad', (t) async {
+    final s = await boot(t);
+    final n = s.squadOf('team_falcons').length;
+    nav(t).push(MaterialPageRoute(builder: (_) => const QuickAddPlayersScreen(teamId: 'team_falcons')));
+    await t.pumpAndSettle();
+    for (final name in ['Usman Tariq', 'Waqar Ali']) {
+      await t.enterText(find.byType(TextField).first, name);
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+    }
+    check(t, 'quick add');
+    expect(s.squadOf('team_falcons').length, n + 2);
+  });
+
+  testWidgets('scoring adds a late player and opens the bowler picker', (t) async {
+    final s = await boot(t);
+    nav(t).push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live')));
+    await t.pumpAndSettle();
+    final m = s.data.matches.firstWhere((m) => m.id == 'match_live');
+    final before = m.squadA.length + m.squadB.length;
+    await t.tap(find.text('•••'));
+    await t.pumpAndSettle();
+    await tapText(t, 'Add player');
+    check(t, 'late player sheet');
+    expect(find.text('Add a late player or substitute'), findsOneWidget);
+    await t.enterText(find.byType(TextField).last, 'Saqib Mehmood');
+    await t.pumpAndSettle();
+    await tapText(t, 'Add Saqib Mehmood');
+    check(t, 'late player saved');
+    final after = s.data.matches.firstWhere((m) => m.id == 'match_live');
+    expect(after.squadA.length + after.squadB.length, before + 1);
+    await t.tap(find.text('•••'));
+    await t.pumpAndSettle();
+    await tapText(t, 'Change bowler');
+    check(t, 'bowler picker');
+    expect(find.text('Search or type a new name'), findsOneWidget);
+  });
+}
