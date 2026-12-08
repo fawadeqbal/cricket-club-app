@@ -9,6 +9,8 @@ import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
+import '../../tournament/bracket.dart';
+import 'overs_picker.dart';
 import 'tournament_screen.dart';
 
 class TournamentsScreen extends StatelessWidget {
@@ -97,7 +99,7 @@ class _TournamentCard extends StatelessWidget {
         ]),
         const SizedBox(height: 4),
         Text(
-            '${t.teams.length} ${context.tr('teams').toLowerCase()} · $fmt · T${t.overs} ${t.ballType == 'tape' ? 'tape ball' : 'hard ball'}',
+            '${t.teams.length} ${context.tr('teams').toLowerCase()} · $fmt · ${context.tr('n_overs', {'n': t.overs})} ${t.ballType == 'tape' ? 'tape ball' : 'hard ball'}',
             style: T.sub),
         Text(t.organiser ? context.tr('organiser') : 'Organised by ${t.organiserName}', style: T.sub),
         if (ourPos != null) ...[const SizedBox(height: 6), Text(ourPos, style: T.inter(13, 600, C.g700))],
@@ -126,19 +128,37 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
   final fee = TextEditingController(text: '0');
   String format = 'groups_knockout';
   int overs = 20;
+  int groupCount = 2;
+  int perGroup = 2;
+  int leagueTop = 4;
   String ball = 'tape';
   DateTime start = DateTime.now().add(const Duration(days: 7));
   String? err;
 
+  List<String> get _names =>
+      teams.text.split('\n').map((x) => x.trim()).where((x) => x.isNotEmpty).toSet().toList();
+
+  @override
+  void initState() {
+    super.initState();
+    teams.addListener(() => setState(() {}));
+  }
+
+  int get _qualify => format == 'league' ? leagueTop : perGroup;
+
   Future<void> _create() async {
     final s = context.read<AppState>();
-    final names = teams.text.split('\n').map((x) => x.trim()).where((x) => x.isNotEmpty).toSet().toList();
+    final names = _names;
     if (name.text.trim().isEmpty || names.length < 2) {
-      setState(() => err = 'Add a name and at least 2 teams.');
+      setState(() => err = context.tr('t_need_teams'));
+      return;
+    }
+    if (overs < 1 || overs > 50) {
+      setState(() => err = context.tr('overs_range'));
       return;
     }
     if (!s.isPro && names.length > 8 && !await requirePro(context)) return;
-    final groups = format == 'groups_knockout' && names.length >= 6 ? 2 : 1;
+    if (!mounted) return;
     final t = Tournament(
       id: newId(),
       name: name.text.trim(),
@@ -149,38 +169,39 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
       organiser: true,
       organiserName: s.club.name,
       entryFee: int.tryParse(fee.text) ?? 0,
-      teams: [
-        for (var i = 0; i < names.length; i++)
-          TournamentTeam(id: newId(), name: names[i], group: groups == 2 ? (i.isEven ? 'A' : 'B') : 'A')
-      ],
+      groupCount: format == 'groups_knockout' ? groupCount : 1,
+      qualify: format == 'knockout' ? 0 : _qualify,
+      teams: [for (final n in names) TournamentTeam(id: newId(), name: n)],
     );
     final gs = grounds.text.split('\n').map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
-    if (format == 'knockout') {
-      final ids = t.teams.map((x) => x.id).toList();
-      for (var i = 0; i + 1 < ids.length; i += 2) {
-        t.fixtures.add(Fixture(
-          id: newId(),
-          teamA: ids[i],
-          teamB: ids[i + 1],
-          stage: ids.length <= 4 ? 'semi' : 'quarter',
-          group: '',
-          startsAt: DateTime(start.year, start.month, start.day, i.isEven ? 9 : 13),
-          ground: gs.isEmpty ? '' : gs[i ~/ 2 % gs.length],
-        ));
-      }
-    } else {
-      t.fixtures = roundRobin(t, start, gs, newId: newId);
-      if (format == 'groups_knockout') addKnockoutSlots(t);
-    }
+    generateFixtures(t, start, gs, newId: newId);
     await s.saveTournament(t);
     if (!mounted) return;
     Navigator.pushReplacement(
         context, MaterialPageRoute(builder: (_) => TournamentScreen(tournamentId: t.id)));
   }
 
+  Widget _drop<V>(String label, V value, List<(V, String)> options, ValueChanged<V> onChanged) => FieldBlock(
+        label: label,
+        child: DropdownButtonFormField<V>(
+          initialValue: options.any((o) => o.$1 == value) ? value : options.first.$1,
+          isExpanded: true,
+          items: [for (final o in options) DropdownMenuItem(value: o.$1, child: Text(o.$2))],
+          onChanged: (v) {
+            if (v != null) setState(() => onChanged(v));
+          },
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final n = _names.length;
+    final maxGroups = (n ~/ 2).clamp(2, 8);
+    if (groupCount > maxGroups) groupCount = maxGroups;
+    final groupSize = n == 0 ? 0 : n ~/ groupCount;
+    final plan = planSummary(
+        format: format, teams: n, groups: groupCount, qualify: format == 'knockout' ? 0 : _qualify);
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('create_tournament'))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
@@ -199,14 +220,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        FieldBlock(
-          label: context.tr('overs'),
-          child: ChoiceChips<int>(
-            value: overs,
-            onChanged: (v) => setState(() => overs = v),
-            options: const [(6, '6'), (8, '8'), (10, 'T10'), (15, '15'), (20, 'T20')],
-          ),
-        ),
+        OversPicker(value: overs, onChanged: (v) => setState(() => overs = v)),
         const SizedBox(height: 16),
         FieldBlock(
           label: context.tr('ball'),
@@ -222,14 +236,68 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
           child: TextField(
             controller: teams,
             minLines: 4,
-            maxLines: 12,
+            maxLines: 16,
             decoration: const InputDecoration(hintText: 'Lions\nEagles\nFalcons\nTigers'),
           ),
         ),
-        if (!s.isPro) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Free: up to 8 teams', style: T.help)),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+              [
+                context.tr('n_teams_listed', {'n': n}),
+                if (format == 'knockout') context.tr('seeded_note'),
+                if (!s.isPro) context.tr('free_8_teams'),
+              ].join(' · '),
+              style: T.help),
+        ),
+        if (format == 'groups_knockout') ...[
+          const SizedBox(height: 16),
+          Row(children: [
+            Expanded(
+              child: _drop<int>(context.tr('groups_n'), groupCount,
+                  [for (var g = 2; g <= maxGroups; g++) (g, '$g')], (v) => groupCount = v),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _drop<int>(
+                  context.tr('through_per_group'),
+                  perGroup,
+                  [
+                    for (final q in const [1, 2, 3, 4])
+                      if (q == 1 || groupSize == 0 || q <= groupSize) (q, q == 1 ? context.tr('top_1') : context.tr('top_n', {'n': q}))
+                  ],
+                  (v) => perGroup = v),
+            ),
+          ]),
+        ],
+        if (format == 'league') ...[
+          const SizedBox(height: 16),
+          _drop<int>(
+              context.tr('after_league'),
+              leagueTop,
+              [
+                (0, context.tr('no_knockouts')),
+                (2, context.tr('final_top2')),
+                (4, context.tr('semis_top4')),
+                (8, context.tr('quarters_top8')),
+              ],
+              (v) => leagueTop = v),
+        ],
+        if (plan.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: C.g100, borderRadius: BorderRadius.circular(12)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Icon(Icons.account_tree_outlined, size: 20, color: C.g700),
+              const SizedBox(width: 10),
+              Expanded(child: Text(plan, style: T.inter(13, 500, C.ink))),
+            ]),
+          ),
+        ],
         const SizedBox(height: 16),
         FieldBlock(
-          label: '${context.tr('ground')} (one per line)',
+          label: context.tr('grounds_one_per_line'),
           child: TextField(controller: grounds, minLines: 2, maxLines: 4),
         ),
         const SizedBox(height: 16),
@@ -255,7 +323,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
         ),
         const SizedBox(height: 16),
         FieldBlock(
-          label: 'Entry fee (PKR)',
+          label: context.tr('entry_fee_pkr'),
           child: TextField(controller: fee, keyboardType: TextInputType.number),
         ),
         if (err != null) ...[const SizedBox(height: 8), Text(err!, style: T.err)],
@@ -263,47 +331,5 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
         FilledButton(onPressed: _create, child: Text(context.tr('generate_fixtures'))),
       ]),
     );
-  }
-}
-
-/// Adds semi-final and final slots after the group stage.
-void addKnockoutSlots(Tournament t) {
-  final last = t.fixtures.isEmpty
-      ? t.startsOn
-      : t.fixtures.map((f) => f.startsAt).reduce((a, b) => a.isAfter(b) ? a : b);
-  final d = DateTime(last.year, last.month, last.day + 2);
-  t.fixtures.addAll([
-    Fixture(id: newId(), teamA: '', teamB: '', stage: 'semi', group: '', startsAt: DateTime(d.year, d.month, d.day, 9)),
-    Fixture(id: newId(), teamA: '', teamB: '', stage: 'semi', group: '', startsAt: DateTime(d.year, d.month, d.day, 13, 30)),
-    Fixture(id: newId(), teamA: '', teamB: '', stage: 'final', group: '', startsAt: DateTime(d.year, d.month, d.day + 1, 14)),
-  ]);
-}
-
-/// Fills knockout slots from the points table and earlier results.
-void fillKnockouts(Tournament t) {
-  final group = t.fixtures.where((f) => f.stage == 'group');
-  final semis = t.fixtures.where((f) => f.stage == 'semi').toList();
-  if (semis.length == 2 && group.isNotEmpty && group.every((f) => f.status == 'done')) {
-    final gs = t.groups;
-    List<String> top(String g) => standings(t, g).take(2).map((r) => r.team.id).toList();
-    if (gs.length >= 2) {
-      final a = top(gs[0]), b = top(gs[1]);
-      if (a.length == 2 && b.length == 2) {
-        if (semis[0].teamA.isEmpty) semis[0]..teamA = a[0]..teamB = b[1];
-        if (semis[1].teamA.isEmpty) semis[1]..teamA = b[0]..teamB = a[1];
-      }
-    } else if (gs.length == 1) {
-      final r = standings(t, gs[0]).map((x) => x.team.id).toList();
-      if (r.length >= 4) {
-        if (semis[0].teamA.isEmpty) semis[0]..teamA = r[0]..teamB = r[3];
-        if (semis[1].teamA.isEmpty) semis[1]..teamA = r[1]..teamB = r[2];
-      }
-    }
-  }
-  final fin = t.fixtures.where((f) => f.stage == 'final').firstOrNull;
-  if (fin != null && fin.teamA.isEmpty && semis.length == 2 && semis.every((f) => f.status == 'done')) {
-    fin
-      ..teamA = semis[0].winner ?? ''
-      ..teamB = semis[1].winner ?? '';
   }
 }
