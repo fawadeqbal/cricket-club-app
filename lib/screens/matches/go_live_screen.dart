@@ -30,7 +30,7 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
   @override
   void initState() {
     super.initState();
-    LiveSettings.load().then((v) {
+    LiveSettings.load(repo: context.read<AppState>().repo).then((v) {
       if (!mounted) return;
       setState(() {
         s = v;

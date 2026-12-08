@@ -3,6 +3,7 @@ package com.lionsclub.cricket_club
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
@@ -34,17 +35,30 @@ import io.flutter.view.TextureRegistry
  *   stop()                              -> stops streaming, keeps preview
  *   overlay({png})                      -> new strip image (null clears it)
  *   switchCamera(), mute({muted})
- * Events "cricket_club/live/events": {type: connecting|live|failed|disconnected|auth|bitrate|quality, ...}
+ * Events "cricket_club/live/events":
+ *   {type: connecting|live|reconnecting|failed|auth|bitrate|quality, ...}
  *
- * Auto quality: getting frames to Facebook matters more than sharpness.
+ * Staying on air: getting frames to Facebook is the goal.
+ *  - Once the stream has been live, a drop is never final: RootEncoder retries
+ *    first, and if it gives up (or the connection goes quiet) the stream is
+ *    restarted with a growing pause (3 s .. 30 s) until the scorer presses stop.
+ *    Facebook keeps the same live video open while it reconnects.
+ *  - If the very first connection keeps failing (wrong or expired key), it
+ *    stops after MAX_RETRIES and says why.
+ *
+ * Auto quality:
  *  1. The video bitrate follows what the network actually carries (RootEncoder's
  *     BitrateAdapter, every ~5 s): down 20% when frames back up, up 20% when
  *     they flow, never above the level's maximum or below its floor.
- *  2. If the bitrate sits at the floor and frames still back up, or the phone
- *     can't keep up (encoder fps stays low), the picture steps down a size
- *     (1080p -> 720p -> 480p -> 360p). This restarts the encoder, a 1-2 s gap.
+ *  2. If the bitrate sits at the floor and frames still back up, the picture
+ *     steps down a size (1080p -> 720p -> 480p -> 360p). This restarts the
+ *     encoder, a 1-2 s gap. (Low camera fps is not used: cameras slow down in
+ *     dim light, which is not a network problem.)
  *  3. When the network has been good for a while it steps back up, never past
  *     the size the scorer picked.
+ *
+ * All state below is touched on the main thread only; RootEncoder's callbacks
+ * come from its own threads and are posted to the main thread first.
  */
 class LiveStreamPlugin(
     private val activity: Activity,
@@ -67,7 +81,8 @@ class LiveStreamPlugin(
         const val DOWN_AFTER_MS = 12_000L // struggling this long at the floor -> smaller picture
         const val UP_AFTER_MS = 90_000L // good this long -> bigger picture again
         const val MIN_GAP_MS = 45_000L // between two size changes
-        const val LOW_FPS = 18
+        const val QUIET_MS = 10_000L // not connected and nothing pending this long -> restart
+        const val STUCK_RETRY_MS = 30_000L // a library retry that never reports back
     }
 
     data class Level(val width: Int, val height: Int, val bitrate: Int)
@@ -78,25 +93,40 @@ class LiveStreamPlugin(
 
     private var stream: GenericStream? = null
     private var producer: TextureRegistry.SurfaceProducer? = null
-    private val overlay = ImageObjectFilterRender()
+    private var overlay = ImageObjectFilterRender()
     private var overlayAdded = false
+    private var overlayBitmap: Bitmap? = null
     private var width = 1280
     private var height = 720
     private var url: String? = null
+
+    // Connection state
+    private var wantLive = false // the scorer pressed Go live and not stop
+    private var connected = false
+    private var everConnected = false // live at least once since Go live
+    private var retryPending = false // RootEncoder is retrying
+    private var retryStartedAt = 0L
+    private var restartPending = false // our own restart is scheduled
+    private var lastAttemptAt = 0L
     private var attempts = 0
+    private var lastReason = ""
+    private var dropShown = false // told Flutter about the current drop
+    private var lastBitrateAt = 0L // bitrate reports come about once a second while sending
 
     // Auto quality state
     private var topLevel = 1 // the size the scorer picked (index in LADDER)
     private var level = 1 // the size streaming now
     private var target = 0 // video bitrate the encoder is set to now
+    private var adapterTop = 0 // top bitrate of the level picked by the scorer
     private var fps = 30
     private var badSince = 0L
     private var goodSince = 0L
     private var lastSwitch = 0L
     private var switching = false
-    private val adapter = BitrateAdapter { bps -> onAdapted(bps) }
+    private val adapter = BitrateAdapter { bps -> main.post { onAdapted(bps) } }
     private val tick = object : Runnable {
         override fun run() {
+            supervise()
             watchQuality()
             main.postDelayed(this, 1000)
         }
@@ -195,7 +225,7 @@ class LiveStreamPlugin(
         }
         s.setFpsListener(object : FpsListener.Callback {
             override fun onFps(fps: Int) {
-                this@LiveStreamPlugin.fps = fps
+                main.post { this@LiveStreamPlugin.fps = fps }
             }
         })
         val ok = s.prepareVideo(width, height, bitrate, fps = 30) &&
@@ -206,13 +236,14 @@ class LiveStreamPlugin(
         }
         stream = s
         overlayAdded = false
+        overlayBitmap = null
 
         val p = textures.createSurfaceProducer()
         p.setSize(width, height)
         p.setCallback(object : TextureRegistry.SurfaceProducer.Callback {
             override fun onSurfaceAvailable() {
                 val st = stream ?: return
-                if (!st.isOnPreview) st.startPreview(p.surface, width, height)
+                if (!st.isOnPreview) startPreview(st)
             }
 
             override fun onSurfaceCleanup() {
@@ -221,11 +252,20 @@ class LiveStreamPlugin(
             }
         })
         producer = p
-        s.startPreview(p.surface, width, height)
+        startPreview(s)
         return p.id()
     }
 
+    /** Starts the preview; if that restarted the GL pipeline, puts the strip back. */
+    private fun startPreview(s: GenericStream) {
+        val p = producer ?: return
+        val glWasRunning = s.getGlInterface().isRunning
+        s.startPreview(p.surface, width, height)
+        if (!glWasRunning) reattachOverlay(s)
+    }
+
     private fun close() {
+        wantLive = false
         main.removeCallbacks(tick)
         stream?.let {
             if (it.isStreaming) it.stopStream()
@@ -235,6 +275,8 @@ class LiveStreamPlugin(
         stream = null
         producer?.release()
         producer = null
+        overlayAdded = false
+        overlayBitmap = null
         keepScreenOn(false)
     }
 
@@ -244,13 +286,20 @@ class LiveStreamPlugin(
         val s = stream ?: throw IllegalStateException("Open the camera first")
         if (s.isStreaming) return
         url = endPoint
+        wantLive = true
+        connected = false
+        everConnected = false
+        retryPending = false
+        restartPending = false
         attempts = 0
         badSince = 0L
         goodSince = 0L
         lastSwitch = System.currentTimeMillis()
         target = maxFor(level) // the encoder restarts at its prepared bitrate
         adapter.setMaxBitrate(target)
+        s.getStreamClient().setReTries(MAX_RETRIES)
         emit("connecting")
+        lastAttemptAt = System.currentTimeMillis()
         s.startStream(endPoint)
         keepScreenOn(true)
         main.removeCallbacks(tick)
@@ -259,18 +308,104 @@ class LiveStreamPlugin(
     }
 
     private fun stopStreaming() {
+        wantLive = false
+        restartPending = false
+        retryPending = false
         main.removeCallbacks(tick)
         stream?.let { if (it.isStreaming) it.stopStream() }
         keepScreenOn(false)
     }
 
+    // ------------------------------------------------------------ staying on air
+
+    /** Once a second while the scorer wants to be live. */
+    private fun supervise() {
+        val now = System.currentTimeMillis()
+        // Frames still going out: a late "disconnected" from an earlier stop
+        // must not make a healthy stream restart.
+        if (!connected && wantLive && !restartPending && now - lastBitrateAt < 4_000L) connected = true
+        if (!wantLive || connected || switching || restartPending) return
+        if (everConnected && !retryPending && !dropShown) {
+            dropShown = true
+            emit("reconnecting", mapOf("reason" to lastReason.ifEmpty { "Connection lost" }, "attempt" to attempts, "max" to 0))
+        }
+        if (retryPending) {
+            if (now - retryStartedAt < STUCK_RETRY_MS) return
+            retryPending = false // the library went quiet; take over
+        }
+        if (now - lastAttemptAt >= QUIET_MS) restart(lastReason.ifEmpty { "No answer from Facebook" })
+    }
+
+    /**
+     * Stops and starts the stream again after a pause that grows with each try.
+     * The camera preview and the strip stay as they are.
+     */
+    private fun restart(reason: String) {
+        val s = stream ?: return
+        val endPoint = url ?: return
+        if (!wantLive) return
+        attempts++
+        restartPending = true
+        retryPending = false
+        connected = false
+        lastBitrateAt = 0L
+        val pause = (3_000L * attempts).coerceAtMost(30_000L)
+        dropShown = true
+        emit("reconnecting", mapOf("reason" to reason, "attempt" to attempts, "max" to 0))
+        try {
+            if (s.isStreaming) s.stopStream()
+        } catch (e: Exception) {
+            lastReason = e.message ?: reason
+        }
+        lastAttemptAt = System.currentTimeMillis() + pause
+        main.postDelayed({
+            restartPending = false
+            if (!wantLive || stream !== s) return@postDelayed
+            try {
+                if (!s.isStreaming) {
+                    s.getStreamClient().setReTries(MAX_RETRIES)
+                    adapter.setMaxBitrate(maxFor(level))
+                    target = maxFor(level)
+                    lastAttemptAt = System.currentTimeMillis()
+                    s.startStream(endPoint)
+                    emitQuality()
+                }
+            } catch (e: Exception) {
+                lastReason = e.message ?: e.toString()
+                lastAttemptAt = System.currentTimeMillis()
+            }
+        }, pause)
+    }
+
+    private fun handleFailed(reason: String) {
+        connected = false
+        lastBitrateAt = 0L
+        lastReason = reason
+        if (!wantLive || switching) return
+        val s = stream ?: return
+        if (restartPending) return
+        if (s.getStreamClient().reTry(5000, reason, null)) {
+            retryPending = true
+            retryStartedAt = System.currentTimeMillis()
+            attempts++
+            emit("reconnecting", mapOf("reason" to reason, "attempt" to attempts, "max" to if (everConnected) 0 else MAX_RETRIES))
+        } else if (everConnected) {
+            // It was on air: never give up while the scorer wants to be live.
+            restart(reason)
+        } else {
+            // Never got on air: most likely the stream key. Stop and say why.
+            stopStreaming()
+            emit("failed", mapOf("reason" to reason))
+        }
+    }
+
     // ----------------------------------------------------------- auto quality
 
     private fun maxFor(l: Int) = if (l == topLevel) adapterTop else LADDER[l].bitrate
-    private var adapterTop = 0 // top bitrate of the level picked by the scorer
 
     /** BitrateAdapter's new bitrate, kept inside the level's range. */
     private fun onAdapted(bps: Int) {
+        if (!connected || switching) return
         val top = maxFor(level)
         val v = bps.coerceIn((top * FLOOR).toInt(), top)
         if (v == target) return
@@ -279,16 +414,15 @@ class LiveStreamPlugin(
         emitQuality()
     }
 
-    /** Once a second while streaming: change picture size if needed. */
+    /** Once a second while streaming: change picture size if the network needs it. */
     private fun watchQuality() {
         val s = stream ?: return
-        if (!s.isStreaming || switching) return
+        if (!s.isStreaming || !connected || switching || restartPending) return
         val now = System.currentTimeMillis()
         val top = maxFor(level)
         val congested = s.getStreamClient().hasCongestion()
         val atFloor = target <= top * FLOOR * 1.05
-        val slowPhone = fps in 1 until LOW_FPS
-        if ((atFloor && congested) || slowPhone) {
+        if (atFloor && congested) {
             goodSince = 0L
             if (badSince == 0L) badSince = now
             if (now - badSince >= DOWN_AFTER_MS && now - lastSwitch >= MIN_GAP_MS && level < LADDER.size - 1) {
@@ -308,7 +442,10 @@ class LiveStreamPlugin(
         }
     }
 
-    /** Restarts the encoder at another picture size and reconnects. */
+    /**
+     * Restarts the encoder at another picture size, then reconnects after a
+     * short pause so the old connection is fully closed first.
+     */
     private fun changeLevel(to: Int) {
         val s = stream ?: return
         val endPoint = url ?: return
@@ -322,21 +459,34 @@ class LiveStreamPlugin(
             height = lv.height
             target = maxFor(to)
             if (!s.prepareVideo(width, height, target, fps = 30)) throw IllegalStateException("prepare")
-            producer?.let {
-                it.setSize(width, height)
-                s.startPreview(it.surface, width, height)
-            }
+            producer?.setSize(width, height)
+            startPreview(s) // GL restarted: puts the strip back
             adapter.setMaxBitrate(target)
-            s.startStream(endPoint)
         } catch (e: Exception) {
-            emit("failed", mapOf("reason" to "Couldn't change picture size: ${e.message}"))
+            lastReason = "Couldn't change picture size: ${e.message}"
         } finally {
             lastSwitch = System.currentTimeMillis()
             badSince = 0L
             goodSince = 0L
             switching = false
+            connected = false
+            lastBitrateAt = 0L
+            restartPending = true
+            lastAttemptAt = System.currentTimeMillis() + 1500
             emitQuality()
         }
+        main.postDelayed({
+            restartPending = false
+            if (!wantLive || stream !== s) return@postDelayed
+            try {
+                if (!s.isStreaming) {
+                    lastAttemptAt = System.currentTimeMillis()
+                    s.startStream(endPoint)
+                }
+            } catch (e: Exception) {
+                lastReason = e.message ?: e.toString()
+            }
+        }, 1500)
     }
 
     private fun emitQuality() = emit(
@@ -350,9 +500,12 @@ class LiveStreamPlugin(
         ),
     )
 
+    // ------------------------------------------------------------------ strip
+
     private fun setOverlay(png: ByteArray?) {
         val s = stream ?: return
         if (png == null) {
+            overlayBitmap = null
             if (overlayAdded) {
                 s.getGlInterface().removeFilter(overlay)
                 overlayAdded = false
@@ -360,14 +513,29 @@ class LiveStreamPlugin(
             return
         }
         val bmp = BitmapFactory.decodeByteArray(png, 0, png.size) ?: return
+        overlayBitmap = bmp
         overlay.setImage(bmp)
-        if (!overlayAdded) {
-            // Full frame: the PNG is already the size of the video.
-            overlay.setScale(100f, 100f)
-            overlay.setPosition(0f, 0f)
-            s.getGlInterface().addFilter(overlay)
-            overlayAdded = true
-        }
+        if (!overlayAdded) addOverlayFilter(s)
+    }
+
+    /**
+     * The GL pipeline drops its filters when it stops (after the preview went
+     * away, or a picture size change). Add the strip again with a fresh filter.
+     */
+    private fun reattachOverlay(s: GenericStream) {
+        overlayAdded = false
+        val bmp = overlayBitmap ?: return
+        overlay = ImageObjectFilterRender()
+        overlay.setImage(bmp)
+        addOverlayFilter(s)
+    }
+
+    private fun addOverlayFilter(s: GenericStream) {
+        // Full frame: the PNG is the size of the video.
+        overlay.setScale(100f, 100f)
+        overlay.setPosition(0f, 0f)
+        s.getGlInterface().addFilter(overlay)
+        overlayAdded = true
     }
 
     private fun keepScreenOn(on: Boolean) = main.post {
@@ -381,39 +549,49 @@ class LiveStreamPlugin(
     }
 
     // --------------------------------------------------------- ConnectChecker
+    // Called on RootEncoder's threads: hand everything to the main thread.
 
-    override fun onConnectionStarted(url: String) = emit("connecting")
-
-    override fun onConnectionSuccess() {
-        attempts = 0
-        emit("live")
+    override fun onConnectionStarted(url: String) {
+        main.post { if (wantLive && !everConnected) emit("connecting") }
     }
 
-    override fun onConnectionFailed(reason: String) {
-        val s = stream
-        if (s != null && s.getStreamClient().reTry(5000, reason, null)) {
-            attempts++
-            emit("reconnecting", mapOf("reason" to reason, "attempt" to attempts, "max" to MAX_RETRIES))
-        } else {
-            main.post { stopStreaming() }
-            emit("failed", mapOf("reason" to reason))
+    override fun onConnectionSuccess() {
+        main.post {
+            connected = true
+            everConnected = true
+            dropShown = false
+            retryPending = false
+            attempts = 0
+            lastReason = ""
+            stream?.getStreamClient()?.setReTries(MAX_RETRIES)
+            emit("live")
         }
     }
 
+    override fun onConnectionFailed(reason: String) {
+        main.post { handleFailed(reason) }
+    }
+
     override fun onNewBitrate(bitrate: Long) {
-        val s = stream
-        if (s != null && !switching) adapter.adaptBitrate(bitrate, s.getStreamClient().hasCongestion())
-        emit("bitrate", mapOf("bps" to bitrate))
+        main.post {
+            val s = stream
+            if (bitrate > 0) lastBitrateAt = System.currentTimeMillis()
+            if (s != null && connected && !switching) adapter.adaptBitrate(bitrate, s.getStreamClient().hasCongestion())
+            emit("bitrate", mapOf("bps" to bitrate))
+        }
     }
 
     override fun onDisconnect() {
-        // Our own size change stops and restarts the stream; that's not a drop.
-        if (!switching) emit("disconnected")
+        // Also called when we stop or restart on purpose; the supervisor
+        // decides whether a real drop needs a restart.
+        main.post { connected = false }
     }
 
     override fun onAuthError() {
-        main.post { stopStreaming() }
-        emit("auth")
+        main.post {
+            stopStreaming()
+            emit("auth")
+        }
     }
 
     override fun onAuthSuccess() {}

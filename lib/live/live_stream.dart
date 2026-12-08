@@ -5,6 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/repository.dart';
+import '../data/seed.dart' as seed;
+
 /// Facebook's RTMPS ingest. The stream key from Live Producer goes after it.
 const facebookServer = 'rtmps://live-api-s.facebook.com:443/rtmp/';
 
@@ -13,14 +16,18 @@ enum LiveState { off, preview, connecting, live, reconnecting, failed }
 /// A saved place to stream to: a Facebook page, profile or group and its
 /// stream key. Set up once, then picked each time.
 class LiveDestination {
-  final String id;
+  String id;
   String name; // the scorer's own label, e.g. "Lions CC page"
   String kind; // page, profile, group
   String key; // stream key, or a full rtmp(s):// URL
+  bool pending; // changed on this phone, not yet saved to the club's database
 
-  LiveDestination({required this.id, this.name = '', this.kind = 'page', this.key = ''});
+  LiveDestination({required this.id, this.name = '', this.kind = 'page', this.key = '', this.pending = false});
 
-  static String newId() => 'd${DateTime.now().microsecondsSinceEpoch}';
+  static String newId() => seed.newId();
+
+  static final _uuidRe = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+  bool get hasDbId => _uuidRe.hasMatch(id);
 
   /// Last four characters only, so the key isn't shown on screen.
   String get masked {
@@ -28,12 +35,22 @@ class LiveDestination {
     return k.length <= 4 ? '••••' : '•••• ${k.substring(k.length - 4)}';
   }
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'kind': kind, 'key': key};
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'kind': kind, 'key': key, 'pending': pending};
   factory LiveDestination.fromJson(Map<String, dynamic> j) => LiveDestination(
         id: j['id'] as String? ?? newId(),
         name: j['name'] as String? ?? '',
         kind: j['kind'] as String? ?? 'page',
         key: j['key'] as String? ?? '',
+        pending: j['pending'] as bool? ?? false,
+      );
+
+  /// A row of the club's live_destinations table.
+  Map<String, dynamic> toRow() => {'id': id, 'name': name, 'kind': kind, 'stream_key': key.trim()};
+  factory LiveDestination.fromRow(Map<String, dynamic> r) => LiveDestination(
+        id: r['id'] as String,
+        name: r['name'] as String? ?? '',
+        kind: r['kind'] as String? ?? 'page',
+        key: r['stream_key'] as String? ?? '',
       );
 }
 
@@ -45,6 +62,15 @@ class LiveSettings {
   int res; // picture height to start at: 480, 720 or 1080 (auto quality may go lower)
   bool upright; // phone stands upright on the tripod
   bool strip, popups;
+
+  /// The club's database, when signed in to one. Destinations are saved
+  /// there so every scorer's phone has them; this phone keeps a copy for
+  /// when it is offline.
+  Repository? repo;
+  /// Deleted on this phone while offline; deleted from the database next time.
+  List<String> deletedIds = [];
+
+  bool get _remote => repo?.isRemote ?? false;
 
   LiveSettings({
     List<LiveDestination>? destinations,
@@ -76,6 +102,77 @@ class LiveSettings {
     if (currentId == id) currentId = destinations.isEmpty ? null : destinations.first.id;
   }
 
+  /// Adds or changes [d], picks it, and saves it on the phone and to the
+  /// club's database (later, if offline).
+  Future<void> saveDestination(LiveDestination d) async {
+    d.key = d.key.trim();
+    d.pending = true;
+    put(d);
+    await save();
+    await _pushPending();
+  }
+
+  /// Removes it from the phone and from the club's database.
+  Future<void> deleteDestination(String id) async {
+    remove(id);
+    if (_remote) deletedIds.add(id);
+    await save();
+    await _pushPending();
+  }
+
+  /// Sends changes made on this phone to the club's database. Returns false
+  /// when something is still waiting (offline).
+  Future<bool> _pushPending() async {
+    final r = repo;
+    if (r == null || !r.isRemote) return true;
+    var ok = true;
+    for (final id in List.of(deletedIds)) {
+      try {
+        await r.deleteLiveDestination(id);
+        deletedIds.remove(id);
+      } catch (_) {
+        ok = false;
+      }
+    }
+    for (final d in destinations.where((d) => d.pending || !d.hasDbId).toList()) {
+      if (!d.hasDbId) {
+        final old = d.id;
+        d.id = LiveDestination.newId();
+        if (currentId == old) currentId = d.id;
+      }
+      try {
+        await r.saveLiveDestination(d.toRow());
+        d.pending = false;
+      } catch (_) {
+        ok = false;
+      }
+    }
+    await save();
+    return ok;
+  }
+
+  /// Sends this phone's changes, then takes the club's list from the
+  /// database (another scorer may have added or changed one). Keeps the
+  /// phone's copy when offline.
+  Future<void> sync() async {
+    final r = repo;
+    if (r == null || !r.isRemote) return;
+    await _pushPending();
+    try {
+      final rows = await r.loadLiveDestinations();
+      if (rows == null) return;
+      final waiting = destinations.where((d) => d.pending).toList();
+      destinations = [
+        for (final row in rows)
+          if (!waiting.any((w) => w.id == row['id']) && !deletedIds.contains(row['id'])) LiveDestination.fromRow(row),
+        ...waiting,
+      ];
+      await save();
+    } catch (_) {
+      // Offline: keep using the copy on the phone.
+    }
+  }
+
   int get height => res;
   int get width => switch (res) { 1080 => 1920, 480 => 848, _ => 1280 };
   int get bitrate => switch (res) { 1080 => 4500000, 480 => 1200000, _ => 2500000 };
@@ -87,7 +184,16 @@ class LiveSettings {
     return '$facebookServer$k';
   }
 
-  static Future<LiveSettings> load() async {
+  /// Loads from the phone, then (with [repo] signed in to a club) syncs with
+  /// the club's database.
+  static Future<LiveSettings> load({Repository? repo}) async {
+    final s = await _loadLocal();
+    s.repo = repo;
+    await s.sync();
+    return s;
+  }
+
+  static Future<LiveSettings> _loadLocal() async {
     final p = await SharedPreferences.getInstance();
     final dests = <LiveDestination>[];
     try {
@@ -107,7 +213,7 @@ class LiveSettings {
       upright: p.getBool('live.upright') ?? false,
       strip: p.getBool('live.strip') ?? true,
       popups: p.getBool('live.popups') ?? true,
-    );
+    )..deletedIds = p.getStringList('live.deleted') ?? [];
   }
 
   Future<void> save() async {
@@ -116,6 +222,7 @@ class LiveSettings {
       d.key = d.key.trim();
     }
     await p.setString('live.dests', jsonEncode([for (final d in destinations) d.toJson()]));
+    await p.setStringList('live.deleted', deletedIds);
     final c = current;
     c == null ? await p.remove('live.destId') : await p.setString('live.destId', c.id);
     await p.remove('live.key');
@@ -245,6 +352,7 @@ class LiveStream extends ChangeNotifier {
     });
     textureId = id;
     matchId = match;
+    _lastOverlay = null; // a new camera has no strip yet: always send the next one
     state = LiveState.preview;
     error = null;
     muted = false;
@@ -273,6 +381,7 @@ class LiveStream extends ChangeNotifier {
   Future<void> close() async {
     if (state == LiveState.off) return;
     await _ch.invokeMethod('close');
+    _lastOverlay = null;
     state = LiveState.off;
     textureId = null;
     matchId = null;

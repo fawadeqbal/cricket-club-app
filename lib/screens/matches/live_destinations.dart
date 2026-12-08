@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
+import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../live/live_stream.dart';
 import '../../theme/tokens.dart';
@@ -121,8 +123,7 @@ class _DestinationEditScreenState extends State<DestinationEditScreen> {
       ..name = name.text.trim()
       ..kind = kind
       ..key = key.text.trim();
-    widget.settings.put(d);
-    await widget.settings.save();
+    await widget.settings.saveDestination(d);
     if (mounted) Navigator.pop(context, true);
   }
 
@@ -143,8 +144,7 @@ class _DestinationEditScreenState extends State<DestinationEditScreen> {
       ),
     );
     if (yes != true) return;
-    widget.settings.remove(widget.dest!.id);
-    await widget.settings.save();
+    await widget.settings.deleteDestination(widget.dest!.id);
     if (mounted) Navigator.pop(context, true);
   }
 
@@ -245,7 +245,7 @@ class _LiveDestinationsScreenState extends State<LiveDestinationsScreen> {
   @override
   void initState() {
     super.initState();
-    LiveSettings.load().then((v) {
+    LiveSettings.load(repo: context.read<AppState>().repo).then((v) {
       if (mounted) setState(() => s = v);
     });
   }
