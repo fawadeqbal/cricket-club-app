@@ -2,6 +2,8 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // RootEncoder (camera streaming over RTMP) is published on JitPack.
+        maven { url = uri("https://jitpack.io") }
     }
 }
 

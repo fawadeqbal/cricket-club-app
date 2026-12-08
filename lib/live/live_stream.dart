@@ -1,0 +1,197 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Facebook's RTMPS ingest. The stream key from Live Producer goes after it.
+const facebookServer = 'rtmps://live-api-s.facebook.com:443/rtmp/';
+
+enum LiveState { off, preview, connecting, live, reconnecting, failed }
+
+/// Settings for going live, saved only on this phone (the stream key never
+/// leaves it).
+class LiveSettings {
+  String streamKey;
+  String destination; // page, profile, group (a label for the scorer)
+  bool hd; // 1080p instead of 720p
+  bool upright; // phone stands upright on the tripod
+  bool strip, popups;
+
+  LiveSettings({
+    this.streamKey = '',
+    this.destination = 'page',
+    this.hd = false,
+    this.upright = false,
+    this.strip = true,
+    this.popups = true,
+  });
+
+  int get width => hd ? 1920 : 1280;
+  int get height => hd ? 1080 : 720;
+  int get bitrate => hd ? 4500000 : 3000000;
+
+  /// Full ingest URL. A pasted full URL is used as it is.
+  String get url {
+    final k = streamKey.trim();
+    if (k.startsWith('rtmp://') || k.startsWith('rtmps://')) return k;
+    return '$facebookServer$k';
+  }
+
+  static Future<LiveSettings> load() async {
+    final p = await SharedPreferences.getInstance();
+    return LiveSettings(
+      streamKey: p.getString('live.key') ?? '',
+      destination: p.getString('live.dest') ?? 'page',
+      hd: p.getBool('live.hd') ?? false,
+      upright: p.getBool('live.upright') ?? false,
+      strip: p.getBool('live.strip') ?? true,
+      popups: p.getBool('live.popups') ?? true,
+    );
+  }
+
+  Future<void> save() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString('live.key', streamKey.trim());
+    await p.setString('live.dest', destination);
+    await p.setBool('live.hd', hd);
+    await p.setBool('live.upright', upright);
+    await p.setBool('live.strip', strip);
+    await p.setBool('live.popups', popups);
+  }
+
+  /// Matches where the scorer tapped ✕ on the Go live card.
+  static Future<bool> isHidden(String matchId) async {
+    final p = await SharedPreferences.getInstance();
+    return (p.getStringList('live.hidden') ?? const []).contains(matchId);
+  }
+
+  static Future<void> setHidden(String matchId, bool hidden) async {
+    final p = await SharedPreferences.getInstance();
+    final l = {...?p.getStringList('live.hidden')};
+    hidden ? l.add(matchId) : l.remove(matchId);
+    // Keep the list short; old matches don't matter.
+    await p.setStringList('live.hidden', l.toList().reversed.take(50).toList());
+  }
+}
+
+/// Talks to the Android camera + streaming code (LiveStreamPlugin.kt).
+/// One stream at a time, shared across screens.
+class LiveStream extends ChangeNotifier {
+  LiveStream._();
+  static final instance = LiveStream._();
+
+  static const _ch = MethodChannel('cricket_club/live');
+  static const _ev = EventChannel('cricket_club/live/events');
+
+  /// True on platforms with the native side (Android).
+  static bool get supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  LiveState state = LiveState.off;
+  int? textureId;
+  String? matchId;
+  String? error;
+  int bitrate = 0; // bits per second, while live
+  DateTime? liveSince;
+  bool muted = false;
+  LiveSettings settings = LiveSettings();
+  StreamSubscription? _sub;
+
+  bool get onAir => state == LiveState.connecting || state == LiveState.live || state == LiveState.reconnecting;
+  bool get hasPreview => textureId != null;
+
+  void _listen() {
+    _sub ??= _ev.receiveBroadcastStream().listen((e) {
+      final m = Map<String, dynamic>.from(e as Map);
+      switch (m['type']) {
+        case 'connecting':
+          state = LiveState.connecting;
+        case 'live':
+          state = LiveState.live;
+          liveSince ??= DateTime.now();
+          error = null;
+        case 'reconnecting':
+          state = LiveState.reconnecting;
+        case 'bitrate':
+          bitrate = (m['bps'] as num).toInt();
+        case 'failed':
+          state = LiveState.failed;
+          error = m['reason'] as String?;
+          liveSince = null;
+        case 'auth':
+          state = LiveState.failed;
+          error = 'Facebook did not accept the stream key';
+          liveSince = null;
+        case 'disconnected':
+          if (state != LiveState.failed && state != LiveState.preview) state = LiveState.reconnecting;
+      }
+      notifyListeners();
+    });
+  }
+
+  Future<bool> askPermissions() async => await _ch.invokeMethod<bool>('permissions') ?? false;
+
+  /// Starts the camera preview for [match]. Throws a [PlatformException] if
+  /// the phone can't record at the chosen size.
+  Future<void> open(String match, LiveSettings s) async {
+    _listen();
+    settings = s;
+    final id = await _ch.invokeMethod<int>('open', {
+      'width': s.width,
+      'height': s.height,
+      'bitrate': s.bitrate,
+    });
+    textureId = id;
+    matchId = match;
+    state = LiveState.preview;
+    error = null;
+    muted = false;
+    notifyListeners();
+  }
+
+  Future<void> start() async {
+    error = null;
+    liveSince = null;
+    state = LiveState.connecting;
+    notifyListeners();
+    await _ch.invokeMethod('start', {'url': settings.url});
+  }
+
+  Future<void> stop() async {
+    await _ch.invokeMethod('stop');
+    state = hasPreview ? LiveState.preview : LiveState.off;
+    liveSince = null;
+    bitrate = 0;
+    notifyListeners();
+  }
+
+  /// Ends the stream and turns the camera off.
+  Future<void> close() async {
+    if (state == LiveState.off) return;
+    await _ch.invokeMethod('close');
+    state = LiveState.off;
+    textureId = null;
+    matchId = null;
+    liveSince = null;
+    bitrate = 0;
+    notifyListeners();
+  }
+
+  Future<void> switchCamera() => _ch.invokeMethod('switchCamera');
+
+  Future<void> toggleMute() async {
+    muted = !muted;
+    notifyListeners();
+    await _ch.invokeMethod('mute', {'muted': muted});
+  }
+
+  Uint8List? _lastOverlay;
+
+  /// Sends a new strip image (PNG the size of the video), or clears it.
+  Future<void> setOverlay(Uint8List? png) async {
+    if (!hasPreview) return;
+    if (png != null && _lastOverlay != null && listEquals(png, _lastOverlay)) return;
+    _lastOverlay = png;
+    await _ch.invokeMethod('overlay', {'png': png});
+  }
+}

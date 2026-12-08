@@ -1,0 +1,655 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+
+import '../models/models.dart';
+import '../scoring/engine.dart';
+
+/// Everything the score strip on the live stream shows. Built from the match
+/// after every ball, then drawn by [OverlayPainter] onto a transparent image
+/// the size of the video, which the phone lays over the camera picture.
+class OverlayData {
+  final String title; // tournament or format line, top left
+  final String club; // top right
+  final String team, teamShort;
+  final int score, wickets;
+  final String overs;
+  final OverlayBatter? striker, nonStriker;
+  final String bowlerName, bowlerFigures, bowlerOvers;
+  final List<String> thisOver;
+  final int ballsPerOver;
+  final String equation; // "Need 35 off 14" or "CRR 8.60"
+  final String rates; // "CRR 8.60 · RRR 15.00"
+  final String ticker; // the thin line under the strip
+  final OverlayPopup? popup;
+  final OverlayCard? card;
+
+  const OverlayData({
+    required this.title,
+    required this.club,
+    required this.team,
+    required this.teamShort,
+    required this.score,
+    required this.wickets,
+    required this.overs,
+    this.striker,
+    this.nonStriker,
+    this.bowlerName = '',
+    this.bowlerFigures = '',
+    this.bowlerOvers = '',
+    this.thisOver = const [],
+    this.ballsPerOver = 6,
+    this.equation = '',
+    this.rates = '',
+    this.ticker = '',
+    this.popup,
+    this.card,
+  });
+
+  OverlayData withPopup(OverlayPopup? p) => OverlayData(
+        title: title,
+        club: club,
+        team: team,
+        teamShort: teamShort,
+        score: score,
+        wickets: wickets,
+        overs: overs,
+        striker: striker,
+        nonStriker: nonStriker,
+        bowlerName: bowlerName,
+        bowlerFigures: bowlerFigures,
+        bowlerOvers: bowlerOvers,
+        thisOver: thisOver,
+        ballsPerOver: ballsPerOver,
+        equation: equation,
+        rates: rates,
+        ticker: ticker,
+        popup: p,
+        card: card,
+      );
+
+  /// Builds the strip for innings [n] of [m].
+  static OverlayData fromMatch(MatchRecord m, int n,
+      {String club = '', String? tournament, OverlayPopup? popup}) {
+    final inn = m.inningsAt(n);
+    final bat = m.battingSide(n);
+    final bpo = inn.rules.ballsPerOver;
+    OverlayBatter? card(String? id) {
+      if (id == null) return null;
+      final c = inn.batters[id];
+      return OverlayBatter(m.playerName(id), c?.runs ?? 0, c?.balls ?? 0);
+    }
+
+    final bowler = inn.bowler == null ? null : inn.bowlers[inn.bowler];
+    final crr = inn.runRate.toStringAsFixed(2);
+    String equation, rates;
+    if (inn.runsNeeded != null && inn.ballsLeft != null) {
+      equation = 'Need ${inn.runsNeeded} off ${inn.ballsLeft}';
+      final rrr = inn.requiredRate;
+      rates = 'CRR $crr${rrr == null ? '' : ' · RRR ${rrr.toStringAsFixed(2)}'}';
+    } else {
+      equation = 'CRR $crr';
+      rates = m.overs > 0 ? '${m.overs} overs · ${m.format}' : m.format;
+    }
+
+    final tick = <String>[];
+    if (n == 1 && m.innings.isNotEmpty) {
+      final first = m.inningsAt(0);
+      tick.add('${m.team(m.battingSide(0)).toUpperCase()} ${first.score}/${first.wickets} (${first.oversText})');
+      tick.add('Target ${inn.rules.target}');
+    }
+    final p = inn.currentPartnership;
+    if (p != null) tick.add('Partnership ${p.runs} (${p.balls})');
+    if (inn.fow.isNotEmpty) {
+      final f = inn.fow.last;
+      final c = inn.batters[f.player];
+      tick.add('Last wicket: ${m.playerName(f.player)} ${c?.runs ?? 0} (${c?.balls ?? 0})');
+    }
+
+    // Innings break or result card.
+    OverlayCard? summary;
+    if (m.status == MatchStatus.completed && m.result.isNotEmpty) {
+      summary = OverlayCard.result(m);
+    } else if (n == 0 && inn.isComplete) {
+      summary = OverlayCard.inningsBreak(m);
+    }
+
+    final team = m.team(bat);
+    return OverlayData(
+      title: tournament ?? '${m.format}${m.ground.isEmpty ? '' : ' · ${m.ground}'}',
+      club: club,
+      team: team,
+      teamShort: _initials(team),
+      score: inn.score,
+      wickets: inn.wickets,
+      overs: inn.oversText,
+      striker: card(inn.striker),
+      nonStriker: card(inn.nonStriker),
+      bowlerName: inn.bowler == null ? '' : m.playerName(inn.bowler!),
+      bowlerFigures: bowler == null ? '' : '${bowler.wickets}-${bowler.runs}',
+      bowlerOvers: bowler == null ? '' : bowler.overs(bpo),
+      thisOver: [for (final b in inn.thisOver) b.label],
+      ballsPerOver: bpo,
+      equation: equation,
+      rates: rates,
+      ticker: tick.join(' · '),
+      popup: popup,
+      card: summary,
+    );
+  }
+}
+
+String _initials(String name) {
+  final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+  if (parts.isEmpty) return '?';
+  if (parts.length == 1) return parts.first.substring(0, math.min(2, parts.first.length)).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
+class OverlayBatter {
+  final String name;
+  final int runs, balls;
+  const OverlayBatter(this.name, this.runs, this.balls);
+}
+
+enum PopupKind { four, six, wicket }
+
+/// The banner above the strip for a few seconds after a 4, 6 or wicket.
+class OverlayPopup {
+  final PopupKind kind;
+  final String title, sub;
+  const OverlayPopup(this.kind, this.title, this.sub);
+
+  /// Pop-up for the last ball of [inn], if it was a boundary or a wicket.
+  /// [batterId] is the batter who faced it.
+  static OverlayPopup? forBall(MatchRecord m, Innings inn, Ball b, String? batterId) {
+    String who(String? id) => id == null ? '' : m.playerName(id);
+    if (b.wicket != null && b.wicket!.countsAsWicket) {
+      final out = b.outPlayer ?? batterId;
+      final c = out == null ? null : inn.batters[out];
+      final bowlerId = inn.bowler;
+      final how = c == null ? '' : dismissalText(c, m);
+      return OverlayPopup(
+        PopupKind.wicket,
+        '${who(out)}${how.isEmpty ? '' : ' $how'}',
+        '${c?.runs ?? 0} (${c?.balls ?? 0})'
+            '${c == null ? '' : ' · ${c.fours} fours, ${c.sixes} sixes'}'
+            ' · ${inn.score}/${inn.wickets} after ${inn.oversText} overs'
+            '${bowlerId == null ? '' : ''}',
+      );
+    }
+    if (b.extra == Extra.none && b.boundary && (b.runs == 4 || b.runs == 6)) {
+      final c = batterId == null ? null : inn.batters[batterId];
+      final six = b.runs == 6;
+      final count = six ? c?.sixes : c?.fours;
+      return OverlayPopup(
+        six ? PopupKind.six : PopupKind.four,
+        who(batterId),
+        'Now ${c?.runs ?? 0} (${c?.balls ?? 0})${count == null ? '' : ' · ${_nth(count)} ${six ? 'six' : 'four'} of the innings'}',
+      );
+    }
+    return null;
+  }
+}
+
+String _nth(int n) {
+  if (n % 100 >= 11 && n % 100 <= 13) return '${n}th';
+  return switch (n % 10) { 1 => '${n}st', 2 => '${n}nd', 3 => '${n}rd', _ => '${n}th' };
+}
+
+/// "c Ali b Hamza", "b Hamza", "run out" ...
+String dismissalText(BatterCard c, MatchRecord m) {
+  final how = c.how;
+  if (how == null) return '';
+  String n(String? id) => id == null ? '' : m.playerName(id);
+  final b = n(c.bowler), f = n(c.fielder);
+  return switch (how) {
+    Dismissal.bowled => 'b $b',
+    Dismissal.caught => f.isEmpty || f == b ? 'c & b $b' : 'c $f b $b',
+    Dismissal.lbw => 'lbw b $b',
+    Dismissal.stumped => 'st $f b $b',
+    Dismissal.hitWicket => 'hit wicket b $b',
+    Dismissal.runOut => f.isEmpty ? 'run out' : 'run out ($f)',
+    _ => '',
+  };
+}
+
+/// Big lower-third card at the innings break or the end of the match.
+class OverlayCard {
+  final bool isResult;
+  final String head, headScore, headSub;
+  final String leftLabel, rightLabel;
+  final List<(String, String, String)> left, right; // name, figure, sub
+  final String foot, footSub;
+  const OverlayCard({
+    required this.isResult,
+    required this.head,
+    required this.headScore,
+    required this.headSub,
+    required this.leftLabel,
+    required this.rightLabel,
+    required this.left,
+    required this.right,
+    required this.foot,
+    required this.footSub,
+  });
+
+  static OverlayCard inningsBreak(MatchRecord m) {
+    final inn = m.inningsAt(0);
+    final bat = m.battingSide(0), bowl = m.other(bat);
+    final bpo = inn.rules.ballsPerOver;
+    final batters = inn.batters.values.where((c) => c.balls > 0 || c.runs > 0).toList()
+      ..sort((a, b) => b.runs.compareTo(a.runs));
+    final bowlers = inn.bowlers.values.toList()
+      ..sort((a, b) => b.wickets != a.wickets ? b.wickets.compareTo(a.wickets) : a.runs.compareTo(b.runs));
+    final target = inn.score + 1;
+    final balls = m.overs * bpo;
+    return OverlayCard(
+      isResult: false,
+      head: '${m.team(bat)} batted first',
+      headScore: '${inn.score}/${inn.wickets}',
+      headSub: '${inn.oversText} ov · RR ${inn.runRate.toStringAsFixed(2)}',
+      leftLabel: 'TOP BATTERS · ${m.team(bat).toUpperCase()}',
+      rightLabel: 'TOP BOWLERS · ${m.team(bowl).toUpperCase()}',
+      left: [
+        for (final c in batters.take(3))
+          (m.playerName(c.id), '${c.runs}${c.isOut ? '' : '*'}', '(${c.balls})')
+      ],
+      right: [
+        for (final c in bowlers.take(3)) (m.playerName(c.id), '${c.wickets}-${c.runs}', '(${c.overs(bpo)} ov)')
+      ],
+      foot: m.overs > 0
+          ? '${m.team(bowl)} need $target to win from $balls balls'
+          : '${m.team(bowl)} need $target to win',
+      footSub: m.overs > 0 ? 'Required rate ${(target * bpo / balls).toStringAsFixed(2)}' : '',
+    );
+  }
+
+  static OverlayCard result(MatchRecord m) {
+    final rows = <(String, String, String)>[];
+    for (var i = 0; i < m.innings.length; i++) {
+      final inn = m.inningsAt(i);
+      rows.add((m.team(m.battingSide(i)), '${inn.score}/${inn.wickets}', '(${inn.oversText})'));
+    }
+    final pomId = m.awards['pom'];
+    return OverlayCard(
+      isResult: true,
+      head: m.result.toUpperCase(),
+      headScore: '',
+      headSub: m.format,
+      leftLabel: 'SCORES',
+      rightLabel: pomId == null ? '' : 'PLAYER OF THE MATCH',
+      left: rows,
+      right: pomId == null ? const [] : [(m.playerName(pomId), '', '')],
+      foot: 'Thanks for watching',
+      footSub: 'Scored live with Club Manager',
+    );
+  }
+}
+
+// ---------------------------------------------------------------- painting
+
+class _K {
+  static const g900 = Color(0xFF0B3D2E);
+  static const g700 = Color(0xFF0F5C46);
+  static const g50 = Color(0xFFEFF7F3);
+  static const ink = Color(0xFF13201B);
+  static const muted = Color(0xFF53625C);
+  static const line = Color(0xFFD9E1DC);
+  static const pale = Color(0xFFCFE7DC);
+  static const four = Color(0xFF1F5FD1);
+  static const six = Color(0xFFC2570C);
+  static const red = Color(0xFFC62828);
+  static const green = Color(0xFF1B7F47);
+  static const gold = Color(0xFFF6C453);
+  static const night = Color(0xFF13201B);
+  static const grey = Color(0xFFC9D6D0);
+  static const extraBg = Color(0xFFFFF1D6);
+  static const extraLine = Color(0xFFE9C98A);
+  static const ballLine = Color(0xFFB9C6C0);
+  static const dark = Color(0xC70B1A14);
+}
+
+/// Draws the overlay for a 1280 × 720 frame. A bigger frame (1920 × 1080) is
+/// drawn by scaling the canvas first, so the layout stays the same.
+class OverlayPainter extends CustomPainter {
+  final OverlayData d;
+  final bool showStrip, showPopups;
+  const OverlayPainter(this.d, {this.showStrip = true, this.showPopups = true});
+
+  static const base = Size(1280, 720);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / base.width, size.height / base.height);
+    _top(canvas);
+    if (d.card != null) {
+      _card(canvas, d.card!);
+    } else if (showStrip) {
+      _strip(canvas);
+      if (showPopups && d.popup != null) _popup(canvas, d.popup!);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(OverlayPainter old) => true;
+
+  // ---- helpers
+
+  static TextStyle _inter(double s, int w, Color c) => TextStyle(
+        fontFamily: 'Inter',
+        fontSize: s,
+        fontWeight: FontWeight.values[(w ~/ 100) - 1],
+        fontVariations: [FontVariation.weight(w.toDouble())],
+        color: c,
+      );
+  static TextStyle _grot(double s, int w, Color c) => TextStyle(
+        fontFamily: 'SpaceGrotesk',
+        fontSize: s,
+        fontWeight: FontWeight.values[(w ~/ 100) - 1],
+        fontVariations: [FontVariation.weight(w.toDouble())],
+        color: c,
+        height: 1,
+      );
+
+  static TextPainter _tp(String text, TextStyle style, {double max = 2000, double spacing = 0}) {
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: spacing == 0 ? style : style.copyWith(letterSpacing: spacing)),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+      ellipsis: '…',
+    )..layout(maxWidth: max);
+    return tp;
+  }
+
+  /// Draws text with its top-left at [x],[y]; returns its width.
+  static double _text(Canvas c, String t, TextStyle s, double x, double y, {double max = 2000, double spacing = 0}) {
+    final tp = _tp(t, s, max: max, spacing: spacing);
+    tp.paint(c, Offset(x, y));
+    return tp.width;
+  }
+
+  /// Text vertically centred on [cy].
+  static double _textC(Canvas c, String t, TextStyle s, double x, double cy, {double max = 2000, double spacing = 0}) {
+    final tp = _tp(t, s, max: max, spacing: spacing);
+    tp.paint(c, Offset(x, cy - tp.height / 2));
+    return tp.width;
+  }
+
+  static void _rect(Canvas c, Rect r, Color color, [double radius = 0]) {
+    c.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(radius)), Paint()..color = color);
+  }
+
+  static void _shadow(Canvas c, RRect r) {
+    c.drawShadow(Path()..addRRect(r), const Color(0xFF000000), 8, false);
+  }
+
+  // ---- top chips
+
+  void _top(Canvas c) {
+    // LIVE + title, top left
+    final live = _tp('● LIVE', _inter(14, 700, const Color(0xFFFFFFFF)), spacing: .8);
+    _rect(c, Rect.fromLTWH(32, 24, live.width + 24, 31), _K.red, 6);
+    live.paint(c, Offset(44, 24 + (31 - live.height) / 2));
+    if (d.title.isNotEmpty) {
+      final t = _tp(d.title, _inter(14, 600, const Color(0xFFFFFFFF)), max: 520);
+      final x = 32 + live.width + 24 + 8;
+      _rect(c, Rect.fromLTWH(x, 24, t.width + 24, 31), _K.dark, 6);
+      t.paint(c, Offset(x + 12, 24 + (31 - t.height) / 2));
+    }
+    if (d.club.isNotEmpty) {
+      final t = _tp(d.club, _inter(13, 600, const Color(0xFFFFFFFF)), max: 300);
+      final w = t.width + 12 + 28 + 8 + 6;
+      final x = 1280 - 32 - w;
+      _rect(c, Rect.fromLTWH(x, 24, w, 40), _K.dark, 20);
+      c.drawCircle(Offset(x + 6 + 14, 44), 14, Paint()..color = const Color(0xFFFFFFFF));
+      final ini = _tp(_initials(d.club), _inter(11, 700, _K.g700));
+      ini.paint(c, Offset(x + 20 - ini.width / 2, 44 - ini.height / 2));
+      t.paint(c, Offset(x + 6 + 28 + 8, 44 - t.height / 2));
+    }
+  }
+
+  // ---- the strip
+
+  static const _stripTop = 720.0 - 24 - 106; // 76 main + 30 ticker
+
+  void _strip(Canvas c) {
+    const left = 32.0, right = 1248.0, top = _stripTop, h = 76.0;
+    final outer = RRect.fromLTRBR(left, top, right, top + 106, const Radius.circular(10));
+    _shadow(c, outer);
+    c.save();
+    c.clipRRect(outer);
+
+    // team
+    var x = left;
+    _rect(c, Rect.fromLTWH(x, top, 310, h), _K.g900);
+    c.drawCircle(Offset(x + 16 + 22, top + h / 2), 22, Paint()..color = const Color(0xFFFFFFFF));
+    final ini = _tp(d.teamShort, _inter(15, 700, _K.g700));
+    ini.paint(c, Offset(x + 38 - ini.width / 2, top + h / 2 - ini.height / 2));
+    _text(c, d.team.toUpperCase(), _inter(13, 700, _K.pale), x + 72, top + 12, max: 220, spacing: 1.5);
+    final sw = _text(c, '${d.score}/${d.wickets}', _grot(36, 700, const Color(0xFFFFFFFF)), x + 72, top + 32);
+    _text(c, '${d.overs} ov', _inter(16, 500, _K.pale), x + 72 + sw + 6, top + 44, max: 310 - 72 - sw - 16);
+    x += 310;
+
+    // batters
+    _rect(c, Rect.fromLTWH(x, top, 270, h), const Color(0xFFFFFFFF));
+    void batter(OverlayBatter? b, bool on, double cy) {
+      if (b == null) return;
+      var bx = x + 16;
+      if (on) {
+        final p = Path()
+          ..moveTo(bx, cy - 6)
+          ..lineTo(bx + 8, cy)
+          ..lineTo(bx, cy + 6)
+          ..close();
+        c.drawPath(p, Paint()..color = _K.six);
+        bx += 12;
+      }
+      final balls = _tp('(${b.balls})', _inter(13, 400, _K.muted));
+      final runs = _tp('${b.runs}', _grot(20, 700, _K.ink));
+      final rx = x + 270 - 16 - 40;
+      balls.paint(c, Offset(rx + 4, cy - balls.height / 2 + 1));
+      runs.paint(c, Offset(rx - runs.width, cy - runs.height / 2));
+      _textC(c, b.name, _inter(16, on ? 700 : 500, _K.ink), bx, cy, max: rx - runs.width - 8 - bx);
+    }
+
+    batter(d.striker, true, top + 25);
+    batter(d.nonStriker, false, top + 52);
+    x += 270;
+    _rect(c, Rect.fromLTWH(x, top, 1, h), _K.line);
+
+    // bowler
+    _rect(c, Rect.fromLTWH(x, top, 200, h), _K.g50);
+    _text(c, 'BOWLER', _inter(11, 700, _K.muted), x + 16, top + 10, spacing: 1.1);
+    _text(c, d.bowlerName, _inter(16, 600, _K.ink), x + 16, top + 26, max: 170);
+    if (d.bowlerFigures.isNotEmpty) {
+      final fw = _text(c, d.bowlerFigures, _grot(20, 700, _K.ink), x + 16, top + 48);
+      _text(c, '(${d.bowlerOvers})', _inter(13, 500, _K.muted), x + 16 + fw + 6, top + 50);
+    }
+    x += 200;
+    _rect(c, Rect.fromLTWH(x, top, 1, h), _K.line);
+
+    // this over
+    final eqW = 210.0;
+    final overW = right - eqW - x;
+    _rect(c, Rect.fromLTWH(x, top, overW, h), const Color(0xFFFFFFFF));
+    _text(c, 'THIS OVER', _inter(11, 700, _K.muted), x + 16, top + 12, spacing: 1.1);
+    var bx = x + 16;
+    final labels = d.thisOver.length > 7 ? d.thisOver.sublist(d.thisOver.length - 7) : d.thisOver;
+    for (final l in labels) {
+      bx += _ball(c, l, bx, top + 32, maxRight: x + overW - 8) + 6;
+    }
+    // empty slots for the balls still to come
+    final legal = d.thisOver.where((l) => !l.contains('wd') && !l.contains('nb')).length;
+    for (var i = legal; i < d.ballsPerOver && bx + 28 <= x + overW - 8; i++) {
+      c.drawCircle(Offset(bx + 14, top + 46), 13.5,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..color = _K.ballLine);
+      bx += 34;
+    }
+    x += overW;
+
+    // equation
+    _rect(c, Rect.fromLTWH(x, top, eqW, h), _K.g700);
+    _text(c, d.equation, _grot(18, 700, const Color(0xFFFFFFFF)), x + 16, top + 20, max: eqW - 24);
+    _text(c, d.rates, _inter(13, 500, _K.pale), x + 16, top + 44, max: eqW - 24);
+
+    // ticker
+    _rect(c, Rect.fromLTWH(left, top + h, right - left, 30), _K.night);
+    final brand = _tp('Scored live with Club Manager', _inter(13, 500, _K.grey));
+    brand.paint(c, Offset(right - 16 - brand.width, top + h + 15 - brand.height / 2));
+    _textC(c, d.ticker, _inter(13, 600, _K.gold), left + 16, top + h + 15, max: right - left - 48 - brand.width);
+    c.restore();
+  }
+
+  /// One ball chip; returns its width.
+  double _ball(Canvas c, String label, double x, double y, {required double maxRight}) {
+    final isW = label.contains('W');
+    final four = label == '4', six = label == '6';
+    final extra = !isW && RegExp(r'(wd|nb|b|lb)').hasMatch(label);
+    final bg = isW
+        ? _K.red
+        : four
+            ? _K.four
+            : six
+                ? _K.six
+                : extra
+                    ? _K.extraBg
+                    : const Color(0xFFFFFFFF);
+    final fg = (isW || four || six) ? const Color(0xFFFFFFFF) : _K.ink;
+    final t = _tp(label, _inter(13, 700, fg));
+    final w = math.max(28.0, t.width + 12);
+    if (x + w > maxRight) return 0;
+    final r = RRect.fromLTRBR(x, y, x + w, y + 28, const Radius.circular(14));
+    c.drawRRect(r, Paint()..color = bg);
+    if (!(isW || four || six)) {
+      c.drawRRect(r.deflate(.5),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..color = extra ? _K.extraLine : _K.ballLine);
+    }
+    t.paint(c, Offset(x + (w - t.width) / 2, y + 14 - t.height / 2));
+    return w;
+  }
+
+  // ---- pop-up
+
+  void _popup(Canvas c, OverlayPopup p) {
+    const y = _stripTop - 12 - 68, h = 68.0;
+    final color = switch (p.kind) { PopupKind.four => _K.four, PopupKind.six => _K.six, PopupKind.wicket => _K.red };
+    final word = switch (p.kind) { PopupKind.four => 'FOUR', PopupKind.six => 'SIX', PopupKind.wicket => 'WICKET' };
+    final tag = _tp(word, _grot(40, 700, const Color(0xFFFFFFFF)));
+    final hasCircle = p.kind != PopupKind.wicket;
+    final tagW = 24 + (hasCircle ? 52 + 12 : 0) + tag.width + 24;
+    final title = _tp(p.title, _inter(20, 700, _K.ink), max: 640);
+    final sub = _tp(p.sub, _inter(15, 500, _K.muted), max: 640);
+    final bodyW = math.max(360.0, math.max(title.width, sub.width) + 40);
+    final r = RRect.fromLTRBR(32, y, 32 + tagW + bodyW, y + h, const Radius.circular(10));
+    _shadow(c, r);
+    c.save();
+    c.clipRRect(r);
+    _rect(c, Rect.fromLTWH(32, y, tagW, h), color);
+    var x = 32 + 24.0;
+    if (hasCircle) {
+      c.drawCircle(Offset(x + 26, y + h / 2), 26, Paint()..color = const Color(0xFFFFFFFF));
+      final n = _tp(p.kind == PopupKind.six ? '6' : '4', _grot(34, 700, color));
+      n.paint(c, Offset(x + 26 - n.width / 2, y + h / 2 - n.height / 2));
+      x += 52 + 12;
+    }
+    tag.paint(c, Offset(x, y + h / 2 - tag.height / 2));
+    _rect(c, Rect.fromLTWH(32 + tagW, y, bodyW, h), const Color(0xFFFFFFFF));
+    title.paint(c, Offset(32 + tagW + 20, y + 12));
+    sub.paint(c, Offset(32 + tagW + 20, y + 40));
+    c.restore();
+  }
+
+  // ---- innings break / result
+
+  void _card(Canvas c, OverlayCard k) {
+    const left = 32.0, right = 1248.0, bottom = 696.0;
+    const headH = 64.0, footH = 48.0;
+    final rows = math.max(k.left.length, k.right.length).clamp(1, 3);
+    final bodyH = 14 + 18 + rows * 32 + 10.0;
+    final top = bottom - footH - bodyH - headH;
+    final r = RRect.fromLTRBR(left, top, right, bottom, const Radius.circular(12));
+    _shadow(c, r);
+    c.save();
+    c.clipRRect(r);
+
+    // head
+    _rect(c, Rect.fromLTRB(left, top, right, top + headH), k.isResult ? _K.night : _K.g900);
+    final chip = _tp(k.isResult ? 'RESULT' : 'INNINGS BREAK', _inter(14, 700, k.isResult ? const Color(0xFFFFFFFF) : _K.ink), spacing: .8);
+    _rect(c, Rect.fromLTWH(left + 24, top + headH / 2 - 16, chip.width + 24, 32), k.isResult ? _K.green : _K.gold, 6);
+    chip.paint(c, Offset(left + 36, top + headH / 2 - chip.height / 2));
+    final hx = left + 24 + chip.width + 24 + 14;
+    if (k.isResult) {
+      _textC(c, k.head, _grot(30, 700, _K.gold), hx, top + headH / 2, max: 760);
+      final s = _tp(k.headSub, _inter(16, 600, _K.grey));
+      s.paint(c, Offset(right - 24 - s.width, top + headH / 2 - s.height / 2));
+    } else {
+      _textC(c, k.head, _inter(18, 600, _K.pale), hx, top + headH / 2, max: 520);
+      final sub = _tp(k.headSub, _inter(18, 500, _K.pale));
+      final score = _tp(k.headScore, _grot(40, 700, const Color(0xFFFFFFFF)));
+      sub.paint(c, Offset(right - 24 - sub.width, top + headH / 2 - sub.height / 2 + 4));
+      score.paint(c, Offset(right - 24 - sub.width - 8 - score.width, top + headH / 2 - score.height / 2));
+    }
+
+    // body
+    final by = top + headH;
+    _rect(c, Rect.fromLTRB(left, by, right, by + bodyH), const Color(0xFFFFFFFF));
+    const mid = (left + right) / 2;
+    _rect(c, Rect.fromLTWH(mid, by, 1, bodyH), _K.line);
+    void column(double x0, double x1, String label, List<(String, String, String)> rows) {
+      _text(c, label, _inter(11, 700, _K.muted), x0 + 24, by + 14, spacing: 1.1);
+      var y = by + 38.0;
+      for (var i = 0; i < rows.length && i < 3; i++) {
+        final (name, fig, sub) = rows[i];
+        final s = _tp(sub, _inter(14, 400, _K.muted));
+        s.paint(c, Offset(x1 - 24 - s.width, y + 4));
+        final f = _tp(fig, _grot(20, 700, _K.ink));
+        final fx = x1 - 24 - 64 - f.width;
+        f.paint(c, Offset(fx, y + 2));
+        _text(c, name, _inter(17, i == 0 ? 700 : 500, _K.ink), x0 + 24, y + 2, max: fx - x0 - 40);
+        y += 32;
+      }
+    }
+
+    column(left, mid, k.leftLabel, k.left);
+    if (k.isResult && k.right.isNotEmpty) {
+      final cx = mid + 24.0, cy = by + bodyH / 2;
+      c.drawCircle(Offset(cx + 32, cy), 32, Paint()..color = const Color(0xFFDCEFE6));
+      final ini = _tp(_initials(k.right.first.$1), _inter(20, 700, _K.g700));
+      ini.paint(c, Offset(cx + 32 - ini.width / 2, cy - ini.height / 2));
+      _text(c, k.rightLabel, _inter(11, 700, const Color(0xFF8A5200)), cx + 80, cy - 30, spacing: 1.1);
+      _text(c, k.right.first.$1, _grot(24, 700, _K.ink), cx + 80, cy - 10, max: right - cx - 110);
+    } else if (!k.isResult) {
+      column(mid, right, k.rightLabel, k.right);
+    }
+
+    // foot
+    final fy = bottom - footH;
+    _rect(c, Rect.fromLTRB(left, fy, right, bottom), _K.night);
+    final fs = _tp(k.footSub, _inter(15, 600, _K.grey));
+    fs.paint(c, Offset(right - 24 - fs.width, fy + footH / 2 - fs.height / 2));
+    _textC(c, k.foot, _grot(20, 700, _K.gold), left + 24, fy + footH / 2, max: right - left - 72 - fs.width);
+    c.restore();
+  }
+}
+
+/// Renders the overlay to a transparent PNG of [width] × [height].
+Future<Uint8List> renderOverlayPng(OverlayData d,
+    {int width = 1280, int height = 720, bool showStrip = true, bool showPopups = true}) async {
+  final rec = ui.PictureRecorder();
+  final canvas = Canvas(rec, Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()));
+  OverlayPainter(d, showStrip: showStrip, showPopups: showPopups)
+      .paint(canvas, Size(width.toDouble(), height.toDouble()));
+  final img = await rec.endRecording().toImage(width, height);
+  final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+  img.dispose();
+  return bytes!.buffer.asUint8List();
+}
