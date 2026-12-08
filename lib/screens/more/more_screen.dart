@@ -1,0 +1,166 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../config/env.dart';
+import '../../data/app_state.dart';
+import '../../data/supabase_repository.dart';
+import '../../l10n/strings.dart';
+import '../../services/export_service.dart';
+import '../../theme/tokens.dart';
+import '../../widgets/ds.dart';
+import '../money/dues_screen.dart';
+import '../money/fund_goals_screen.dart';
+import '../money/members_screen.dart';
+import '../money/statement_screen.dart';
+import 'backend_screen.dart';
+import 'exports_screen.dart';
+import 'notifications_screen.dart';
+import 'pro_screen.dart';
+
+class MoreScreen extends StatelessWidget {
+  const MoreScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final owner = s.data.members.isEmpty ? null : s.data.members.first;
+    final trialDays = s.club.trialEndsAt?.difference(DateTime.now()).inDays;
+    void open(Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
+
+    return Scaffold(
+      appBar: AppBar(title: Text(context.tr('more'))),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        AppCard(
+          child: Row(children: [
+            Avatar(owner?.initials ?? s.club.initials, size: 48),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(s.connected ? (SupabaseAuth.user?.email ?? '') : (owner?.name ?? ''), style: T.title),
+                Text('${s.club.name}${s.club.city.isEmpty ? '' : ' · ${s.club.city}'}', style: T.sub),
+              ]),
+            ),
+            if (s.connected)
+              TextButton(onPressed: s.switchClub, child: Text(context.tr('switch_club'))),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        ListGroup(children: [
+          ListRow(leading: const IconCircle(Icons.groups_outlined), title: context.tr('members'),
+              onTap: () => open(const MembersScreen())),
+          ListRow(leading: const IconCircle(Icons.payments_outlined), title: context.tr('dues'),
+              onTap: () => open(const DuesScreen())),
+          ListRow(leading: const IconCircle(Icons.receipt_long_outlined), title: context.tr('club_statement'),
+              onTap: () => open(const StatementScreen())),
+          ListRow(
+              leading: const IconCircle(Icons.flag_outlined),
+              title: context.tr('fund_goals'),
+              trailing: const StatusBadge.pro(),
+              onTap: () => open(const FundGoalsScreen())),
+          if (s.connected)
+            ListRow(
+              leading: const IconCircle(Icons.person_add_alt),
+              title: context.tr('invite'),
+              onTap: () async {
+                final code = await SupabaseAuth.inviteCode(s.club.id);
+                if (code != null) {
+                  await ExportService.whatsapp(
+                      translate(s.lang, 'invite_text', {'club': s.club.name, 'code': code}));
+                }
+              },
+            ),
+        ]),
+        const SizedBox(height: 12),
+        ListGroup(children: [
+          ListRow(
+            leading: const IconCircle(Icons.translate),
+            title: context.tr('language'),
+            trailing: Text(s.isUrdu ? 'اردو' : 'English', style: T.sub),
+            onTap: () => showAppSheet(
+              context,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  for (final (code, label) in [('en', 'English'), ('ur', 'اردو')])
+                    ListTile(
+                      title: Text(label, style: T.title),
+                      trailing: s.lang == code ? const Icon(Icons.check, color: C.g700) : null,
+                      onTap: () {
+                        s.setLang(code);
+                        Navigator.pop(context);
+                      },
+                    ),
+                ]),
+              ),
+            ),
+          ),
+          ListRow(leading: const IconCircle(Icons.download_outlined), title: context.tr('exports'),
+              onTap: () => open(const ExportsScreen())),
+          ListRow(leading: const IconCircle(Icons.notifications_outlined), title: context.tr('notifications'),
+              onTap: () => open(const NotificationsScreen())),
+          ListRow(
+            leading: const IconCircle(Icons.cloud_outlined),
+            title: context.tr('backend'),
+            subtitle: Env.hasSupabase ? Env.supabaseUrl : context.tr('backend_local'),
+            onTap: () => open(const BackendScreen()),
+          ),
+          if (s.repo != null && s.repo!.isRemote)
+            ListRow(
+              leading: const IconCircle(Icons.sync),
+              title: s.offline ? context.tr('offline') : context.tr('synced'),
+              onTap: s.syncNow,
+            ),
+        ]),
+        const SizedBox(height: 12),
+        AppCard(
+          color: C.ink,
+          borderColor: C.ink,
+          onTap: () => open(const ProScreen()),
+          child: Row(children: [
+            const StatusBadge.pro(),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(
+                  s.club.plan.name == 'pro'
+                      ? context.tr('pro_active')
+                      : (trialDays != null && trialDays >= 0)
+                          ? context.tr('pro_trial_left', {'n': trialDays + 1})
+                          : context.tr('try_pro'),
+                  style: T.inter(15, 600, Colors.white),
+                ),
+                Text(context.tr('pro_price'), style: T.inter(13, 400, C.tabInactive)),
+              ]),
+            ),
+            const Icon(Icons.chevron_right, color: Colors.white),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        if (!s.connected)
+          TextButton(
+            onPressed: () async {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (_) => AlertDialog(
+                  title: Text(context.tr('reset_demo')),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
+                    FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.tr('reset_demo'))),
+                  ],
+                ),
+              );
+              if (ok == true) await s.resetDemo();
+            },
+            child: Text(context.tr('reset_demo')),
+          ),
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: C.danger),
+          onPressed: s.signOut,
+          child: Text(context.tr('sign_out')),
+        ),
+        const SizedBox(height: 8),
+        Text('Cricket Club Manager 1.0.0', style: T.help, textAlign: TextAlign.center),
+      ]),
+    );
+  }
+}

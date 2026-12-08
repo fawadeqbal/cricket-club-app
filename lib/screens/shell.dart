@@ -1,0 +1,68 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../data/app_state.dart';
+import '../l10n/strings.dart';
+import 'home/home_screen.dart';
+import 'matches/matches_screen.dart';
+import 'money/ledger_screen.dart';
+import 'more/more_screen.dart';
+import 'tournaments/tournaments_screen.dart';
+
+/// Bottom navigation with five tabs: Home, Money, Matches, Tournaments, More.
+class Shell extends StatefulWidget {
+  const Shell({super.key});
+  static void go(BuildContext context, int tab) =>
+      context.findAncestorStateOfType<_ShellState>()?.go(tab);
+  @override
+  State<Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<Shell> {
+  int index = 0;
+  void go(int i) => setState(() => index = i);
+
+  @override
+  Widget build(BuildContext context) {
+    context.watch<AppState>();
+    return Scaffold(
+      body: IndexedStack(index: index, children: const [
+        HomeScreen(),
+        LedgerScreen(),
+        MatchesScreen(),
+        TournamentsScreen(),
+        MoreScreen(),
+      ]),
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: Color(0xFFD9E1DC)))),
+        child: NavigationBar(
+          selectedIndex: index,
+          onDestinationSelected: go,
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+          destinations: [
+            NavigationDestination(
+                icon: const Icon(Icons.home_outlined),
+                selectedIcon: const Icon(Icons.home),
+                label: context.tr('home')),
+            NavigationDestination(
+                icon: const Icon(Icons.account_balance_wallet_outlined),
+                selectedIcon: const Icon(Icons.account_balance_wallet),
+                label: context.tr('money')),
+            NavigationDestination(
+                icon: const Icon(Icons.sports_cricket_outlined),
+                selectedIcon: const Icon(Icons.sports_cricket),
+                label: context.tr('matches')),
+            NavigationDestination(
+                icon: const Icon(Icons.emoji_events_outlined),
+                selectedIcon: const Icon(Icons.emoji_events),
+                label: context.tr('tournaments')),
+            NavigationDestination(
+                icon: const Icon(Icons.menu),
+                label: context.tr('more')),
+          ],
+        ),
+      ),
+    );
+  }
+}

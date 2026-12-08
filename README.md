@@ -1,0 +1,55 @@
+# Cricket Club Manager
+
+A Flutter Android app for local cricket clubs: team money, a ball-by-ball live scorer that follows the MCC Laws and the international scorecard, and tournaments with fixtures and points tables. English and Urdu (right to left), Free and Pro tiers, Supabase backend with an offline-first local copy.
+
+## Download
+
+Every push to `main` builds an APK (Actions > *Android APK* > artifact). Tags `v*` publish it under **Releases**.
+
+## Modules
+
+| Module | Screens |
+|---|---|
+| Home | cash in hand, pending dues, live match, next match with "I'm in", fund goal |
+| Money | ledger (All / In / Out), add entry with validation, void with reason, dues and WhatsApp reminders, members and profiles, club statement, export to PDF, PNG and Excel, share to WhatsApp, fund goals (Pro) |
+| Matches | Live / Upcoming / Completed, new match in 3 steps (teams and format, playing XI, toss), scoring keypad, wicket / no ball / wide / bye sheets, more options (run out, retire, penalty runs, change bowler, end innings), undo, scorecard, partnerships, fall of wickets, commentary, availability poll |
+| Tournaments | league, groups + knockout or knockout; auto round-robin fixtures, ground clash warning, reschedule, results from the scorer or by hand, points table with NRR, knockout bracket (Pro), stats |
+| More | members, language, exports history, notifications, backend settings, Pro paywall |
+
+## Scoring rules (lib/scoring/engine.dart)
+
+The match is an append-only list of events; the scorecard is derived by replaying it, so undo is exact. Implemented Laws: wides and no balls are 1-run penalties and not legal balls; no balls count as balls faced, wides do not; byes and leg byes are not charged to the bowler; bowler credited only for bowled, caught, LBW, stumped and hit wicket; dismissals allowed off no balls, wides and free hits; maidens; strike rotation on runs and at the over; no bowler bowls consecutive overs; penalty runs (5) to either side; retired hurt / retired out; chase ends at the target; optional "last man bats" for tape-ball cricket.
+
+## Project layout
+
+```
+lib/
+  theme/        design tokens (pitch green), ThemeData
+  widgets/      design-system components (cards, badges, tables, chips, keypad balls)
+  l10n/         English and Urdu strings
+  scoring/      ball-by-ball engine
+  models/       club, members, ledger, matches, tournaments, points table
+  data/         AppState, LocalRepository (demo), SupabaseRepository (+ outbox), demo seed
+  services/     PDF, Excel, PNG export, sharing, WhatsApp
+  screens/      auth, home, money, matches, tournaments, more
+supabase/migrations/   schema, RLS, helper functions
+docs/SUPABASE.md       how to connect Supabase
+```
+
+## Develop
+
+```bash
+flutter pub get
+flutter test --exclude-tags screenshots
+flutter run
+# re-render screenshots in test/shots/
+flutter test test/screenshot_test.dart --update-goldens
+```
+
+## Release signing
+
+Without `android/key.properties` the release APK is signed with the debug key, which is fine for sideloading. For the Play Store create a keystore and add these GitHub secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+
+## Supabase
+
+See [docs/SUPABASE.md](docs/SUPABASE.md).

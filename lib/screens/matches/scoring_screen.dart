@@ -1,0 +1,845 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../../data/app_state.dart';
+import '../../l10n/strings.dart';
+import '../../models/models.dart';
+import '../../scoring/engine.dart';
+import '../../theme/tokens.dart';
+import '../../widgets/ds.dart';
+import 'scorecard_screen.dart';
+
+/// Score on top, 15-key keypad below. Every tap is saved to the phone first.
+class ScoringScreen extends StatefulWidget {
+  final String matchId;
+  const ScoringScreen({super.key, required this.matchId});
+  @override
+  State<ScoringScreen> createState() => _ScoringScreenState();
+}
+
+class _ScoringScreenState extends State<ScoringScreen> {
+  late MatchRecord m;
+  late int n; // current innings index
+  late Innings inn;
+  bool _prompting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    m = context.read<AppState>().data.matches.firstWhere((x) => x.id == widget.matchId);
+    if (m.innings.isEmpty) m.innings.add([]);
+    n = m.innings.length - 1;
+    inn = m.inningsAt(n);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensure());
+  }
+
+  String get batSide => m.battingSide(n);
+  String get bowlSide => m.other(batSide);
+  String name(String? id) => id == null ? '—' : m.playerName(id);
+
+  void _commit() {
+    m.innings[n] = inn.events;
+    context.read<AppState>().saveMatch(m);
+    setState(() {});
+  }
+
+  bool _add(ScoreEvent e) {
+    try {
+      inn.add(e);
+    } on StateError catch (err) {
+      toast(context, err.message);
+      return false;
+    }
+    HapticFeedback.lightImpact();
+    _commit();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensure());
+    return true;
+  }
+
+  void _undo() {
+    if (inn.undo()) {
+      HapticFeedback.selectionClick();
+      _commit();
+    } else if (n > 0) {
+      // Undo back into the first innings.
+      m.innings.removeLast();
+      n--;
+      inn = m.inningsAt(n);
+      m.status = MatchStatus.live;
+      m.result = '';
+      inn.undo();
+      _commit();
+    }
+  }
+
+  /// Ask for whatever the Laws need next: batter, bowler, or innings end.
+  Future<void> _ensure() async {
+    if (_prompting || !mounted) return;
+    _prompting = true;
+    try {
+      while (mounted) {
+        if (inn.isComplete) {
+          await _inningsOver();
+          break;
+        }
+        if (inn.needsBatter) {
+          final batted = inn.batters.entries
+              .where((e) => e.value.how != Dismissal.retiredHurt)
+              .map((e) => e.key)
+              .toSet();
+          final options = m.squad(batSide)
+              .where((p) => !batted.contains(p.id) && p.id != inn.striker && p.id != inn.nonStriker)
+              .toList();
+          if (options.isEmpty) break;
+          final title = inn.batters.isEmpty
+              ? (inn.striker == null ? context.trr('striker') : context.trr('non_striker'))
+              : context.trr('new_batter');
+          final id = await _pick(title, options);
+          if (id == null) break;
+          _add(NewBatter(id, striker: inn.striker == null));
+          continue;
+        }
+        if (inn.needsBowler) {
+          final title = inn.legalBalls == 0 ? context.trr('opening_bowler') : context.trr('next_bowler');
+          final id = await _pick(title, m.squad(bowlSide), disabled: {
+            if (inn.lastOverBowler != null) inn.lastOverBowler!: context.trr('not_back_to_back'),
+          });
+          if (id == null) break;
+          _add(NewBowler(id));
+          continue;
+        }
+        break;
+      }
+    } finally {
+      _prompting = false;
+    }
+  }
+
+  Future<String?> _pick(String title, List<Player> players, {Map<String, String> disabled = const {}}) {
+    return showAppSheet<String>(
+      context,
+      ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .75),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text(title, style: T.h2)),
+          Flexible(
+            child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
+              ListGroup(children: [
+                for (final p in players)
+                  ListRow(
+                    leading: Avatar(initialsOf(p.name)),
+                    title: p.name,
+                    subtitle: _playerLine(p.id) ?? disabled[p.id],
+                    titleStyle: disabled.containsKey(p.id) ? T.title.copyWith(color: C.muted) : null,
+                    onTap: disabled.containsKey(p.id) ? null : () => Navigator.pop(context, p.id),
+                  ),
+              ]),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  String? _playerLine(String id) {
+    final b = inn.bowlers[id];
+    if (b != null) return '${b.overs(inn.rules.ballsPerOver)} ov · ${b.wickets}-${b.runs}';
+    final c = inn.batters[id];
+    if (c != null && c.how == Dismissal.retiredHurt) return '${c.runs} (${c.balls}) · retired hurt';
+    return null;
+  }
+
+  Future<void> _inningsOver() async {
+    final s = context.read<AppState>();
+    if (n == 0) {
+      final go = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => AlertDialog(
+          title: Text(context.tr('innings_break')),
+          content: Text(
+            '${m.team(batSide)} ${inn.score}/${inn.wickets} (${inn.oversText} ov)\n'
+            '${m.team(bowlSide)} ${context.tr('target')}: ${inn.score + 1}',
+            style: T.body,
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('undo'))),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.tr('start_2nd'))),
+          ],
+        ),
+      );
+      if (go == true) {
+        m.innings.add([]);
+        n = 1;
+        inn = m.inningsAt(1);
+        _commit();
+        _prompting = false;
+        WidgetsBinding.instance.addPostFrameCallback((_) => _ensure());
+      } else {
+        _undo();
+      }
+      return;
+    }
+    m.result = m.computeResult();
+    final finish = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        title: Text(context.tr('match_over')),
+        content: Text(m.result, style: T.h2),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('undo'))),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.tr('finish_match'))),
+        ],
+      ),
+    );
+    if (finish == true) {
+      m.status = MatchStatus.completed;
+      _updateFixture(s);
+      _commit();
+      if (mounted) {
+        Navigator.pushReplacement(
+            context, MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id)));
+      }
+    } else {
+      m.result = '';
+      _undo();
+    }
+  }
+
+  /// A match scored in the app updates its tournament fixture.
+  void _updateFixture(AppState s) {
+    if (m.tournamentId == null || m.fixtureId == null) return;
+    final t = s.data.tournaments.where((t) => t.id == m.tournamentId).firstOrNull;
+    final f = t?.fixtures.where((f) => f.id == m.fixtureId).firstOrNull;
+    if (t == null || f == null) return;
+    final aSide = t.teamName(f.teamA) == m.teamA ? 'A' : 'B';
+    for (var k = 0; k < m.innings.length; k++) {
+      final i = m.inningsAt(k);
+      final isA = m.battingSide(k) == aSide;
+      if (isA) {
+        f
+          ..aRuns = i.score
+          ..aWkts = i.wickets
+          ..aBalls = i.legalBalls
+          ..aAllOut = i.wickets >= i.wicketLimit;
+      } else {
+        f
+          ..bRuns = i.score
+          ..bWkts = i.wickets
+          ..bBalls = i.legalBalls
+          ..bAllOut = i.wickets >= i.wicketLimit;
+      }
+    }
+    f.status = 'done';
+    f.matchId = m.id;
+    f.winner = f.aRuns > f.bRuns ? f.teamA : f.bRuns > f.aRuns ? f.teamB : 'tie';
+    s.saveTournament(t);
+  }
+
+  // ------------------------------------------------------------- sheets
+
+  Future<void> _wicketSheet() async {
+    final r = await showAppSheet<Ball>(
+      context,
+      _WicketSheet(
+        striker: inn.striker!,
+        nonStriker: inn.nonStriker,
+        fielders: m.squad(bowlSide),
+        name: name,
+        freeHit: inn.freeHitNext,
+      ),
+    );
+    if (r != null) _add(r);
+  }
+
+  Future<void> _extraSheet(Extra x) async {
+    final r = await showAppSheet<Ball>(
+      context,
+      _ExtraSheet(extra: x, team: m.team(batSide), striker: name(inn.striker), bowler: name(inn.bowler)),
+    );
+    if (r != null) _add(r);
+  }
+
+  Future<void> _moreSheet() async {
+    final choice = await showAppSheet<String>(
+      context,
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(context.tr('more_options'), style: T.h2),
+          const SizedBox(height: 12),
+          ListGroup(children: [
+            for (final (k, icon) in [
+              ('runout', Icons.directions_run),
+              ('swap_strike', Icons.swap_horiz),
+              ('change_bowler', Icons.sports_baseball_outlined),
+              ('retired_hurt', Icons.healing_outlined),
+              ('retired_out', Icons.logout),
+              ('penalty', Icons.gavel),
+              ('end_innings', Icons.stop_circle_outlined),
+            ])
+              ListRow(
+                leading: IconCircle(icon),
+                title: k == 'runout' ? 'Run out' : context.tr(k),
+                onTap: () => Navigator.pop(context, k),
+              ),
+          ]),
+        ]),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case 'runout':
+        final r = await showAppSheet<Ball>(
+          context,
+          _WicketSheet(
+            striker: inn.striker!,
+            nonStriker: inn.nonStriker,
+            fielders: m.squad(bowlSide),
+            name: name,
+            freeHit: inn.freeHitNext,
+            initial: Dismissal.runOut,
+          ),
+        );
+        if (r != null) _add(r);
+      case 'swap_strike':
+        _add(const SwapStrike());
+      case 'change_bowler':
+        final id = await _pick(context.trr('change_bowler'), m.squad(bowlSide),
+            disabled: {if (inn.lastOverBowler != null) inn.lastOverBowler!: context.trr('not_back_to_back')});
+        if (id != null) _add(NewBowler(id));
+      case 'retired_hurt':
+      case 'retired_out':
+        final who = await _pick(context.trr('retire'), [
+          for (final id in [inn.striker, inn.nonStriker])
+            if (id != null) Player(id, name(id))
+        ]);
+        if (who != null) {
+          _add(NonBallDismissal(who, choice == 'retired_hurt' ? Dismissal.retiredHurt : Dismissal.retiredOut));
+        }
+      case 'penalty':
+        final toBat = await showDialog<bool>(
+          context: context,
+          builder: (_) => SimpleDialog(title: Text(context.tr('penalty')), children: [
+            SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text('${context.tr('penalty_bat')} (${m.team(batSide)})')),
+            SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text('${context.tr('penalty_field')} (${m.team(bowlSide)})')),
+          ]),
+        );
+        if (toBat != null) _add(PenaltyRuns(5, toBatting: toBat));
+      case 'end_innings':
+        _add(const EndInnings());
+    }
+  }
+
+  // --------------------------------------------------------------- build
+
+  @override
+  Widget build(BuildContext context) {
+    context.watch<AppState>();
+    final bpo = inn.rules.ballsPerOver;
+    final striker = inn.striker == null ? null : inn.batters[inn.striker];
+    final non = inn.nonStriker == null ? null : inn.batters[inn.nonStriker];
+    final bowler = inn.bowler == null ? null : inn.bowlers[inn.bowler];
+    final p = inn.currentPartnership;
+    final ready = !inn.needsBatter && !inn.needsBowler && !inn.isComplete;
+
+    Widget batterCell(BatterCard? c, bool isStriker) => InkWell(
+          onTap: c == null || isStriker ? null : () => _add(const SwapStrike()),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(isStriker ? Icons.radio_button_checked : Icons.radio_button_off,
+                  size: 20, color: isStriker ? C.g700 : C.muted),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(c == null ? '—' : name(c.id),
+                    overflow: TextOverflow.ellipsis,
+                    style: T.inter(15, isStriker ? 700 : 400, C.ink)),
+              ),
+            ]),
+            const SizedBox(height: 4),
+            Text.rich(TextSpan(children: [
+              TextSpan(text: '${c?.runs ?? 0}', style: T.grotesk(24, 700, C.ink)),
+              TextSpan(text: ' (${c?.balls ?? 0})', style: T.sub),
+            ])),
+            Text('SR ${(c?.strikeRate ?? 0).toStringAsFixed(1)}', style: T.sub),
+          ]),
+        );
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('${m.teamA} ${context.tr('vs')} ${m.teamB}'),
+        actions: [
+          IconButton(
+            tooltip: context.tr('scorecard'),
+            icon: const Icon(Icons.table_chart_outlined),
+            onPressed: () => Navigator.push(
+                context, MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id))),
+          ),
+          PopupMenuButton<String>(
+            onSelected: (v) {
+              if (v == 'commentary') {
+                Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id, initialTab: 2)));
+              } else if (v == 'end') {
+                _add(const EndInnings());
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'commentary', child: Text(context.tr('commentary'))),
+              PopupMenuItem(value: 'end', child: Text(context.tr('end_innings'))),
+            ],
+          ),
+        ],
+      ),
+      body: Column(children: [
+        if (context.watch<AppState>().offline) InfoBanner(context.tr('saved_offline')),
+        if (inn.freeHitNext) InfoBanner(context.tr('free_hit_on'), kind: BannerKind.error),
+        Expanded(
+          child: Container(
+            color: Colors.white,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+            child: SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                  AppChip(
+                    label: m.team(batSide),
+                    icon: const Icon(Icons.swap_vert, size: 18, color: C.g700),
+                    onTap: m.innings.length > 1 || n > 0
+                        ? () => Navigator.push(context,
+                            MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id)))
+                        : null,
+                  ),
+                  const SizedBox(width: 12),
+                  Text('${inn.score}/${inn.wickets}', style: T.grotesk(40, 700, C.ink)),
+                  const SizedBox(width: 6),
+                  Text('(${inn.oversText}/${m.overs})', style: T.grotesk(16, 500, C.muted)),
+                ])),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  decoration: BoxDecoration(color: C.g600, borderRadius: BorderRadius.circular(14)),
+                  child: Row(children: [
+                    Expanded(child: Text(context.tr('batter'), style: T.inter(12, 700, Colors.white).copyWith(letterSpacing: .6))),
+                    Text(context.tr('bowler'), style: T.inter(12, 700, Colors.white).copyWith(letterSpacing: .6)),
+                  ]),
+                ),
+                const SizedBox(height: 10),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(child: batterCell(striker, true)),
+                  Expanded(child: batterCell(non, false)),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Text(name(inn.bowler), style: T.inter(15, 400, C.ink), overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: 4),
+                      Text('${bowler?.wickets ?? 0}-${bowler?.runs ?? 0}', style: T.grotesk(24, 700, C.ink)),
+                      Text('(${bowler?.overs(bpo) ?? '0'} ov)', style: T.sub),
+                    ]),
+                  ),
+                ]),
+                const SizedBox(height: 10),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(children: [
+                    Pill(context.tr('this_over')),
+                    for (final b in inn.thisOver) ...[const SizedBox(width: 6), BallChip(b.label)],
+                    if (inn.thisOver.isEmpty && inn.overs.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      for (final b in inn.overs.last) ...[
+                        Opacity(opacity: .45, child: BallChip(b.label)),
+                        const SizedBox(width: 4),
+                      ]
+                    ],
+                  ]),
+                ),
+                const SizedBox(height: 10),
+                Row(children: [
+                  _info('${context.tr('extras')} ', '${inn.extras.total}'),
+                  const SizedBox(width: 6),
+                  if (inn.requiredRate != null)
+                    _info('${context.tr('rrr')} ', inn.requiredRate!.toStringAsFixed(2))
+                  else
+                    _info('${context.tr('crr')} ', inn.runRate.toStringAsFixed(2)),
+                  const SizedBox(width: 6),
+                  _info('${context.tr('pship')} ', '${p?.runs ?? 0} (${p?.balls ?? 0})'),
+                ]),
+                if (inn.runsNeeded != null && inn.ballsLeft != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    '${m.team(batSide)} ${context.tr('need', {'r': inn.runsNeeded!, 'b': inn.ballsLeft!})} · '
+                    '${context.tr('target')} ${inn.rules.target} · ${context.tr('crr')} ${inn.runRate.toStringAsFixed(2)}',
+                    style: T.inter(13, 600, C.g700),
+                  ),
+                ],
+                if (!ready && !inn.isComplete) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    onPressed: _ensure,
+                    child: Text(inn.needsBatter ? context.tr('select_batter') : context.tr('select_bowler')),
+                  ),
+                ],
+              ]),
+            ),
+          ),
+        ),
+        _Keypad(
+          enabled: ready,
+          onRuns: (r) => _add(Ball(runs: r, boundary: r == 4 || r == 6)),
+          onWicket: _wicketSheet,
+          onMore: _moreSheet,
+          onUndo: _undo,
+          onExtra: _extraSheet,
+        ),
+      ]),
+    );
+  }
+
+  Widget _info(String k, String v) => Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(color: C.g50, borderRadius: BorderRadius.circular(8)),
+          child: Text.rich(
+            TextSpan(children: [
+              TextSpan(text: k, style: T.inter(13, 400, C.ink)),
+              TextSpan(text: v, style: T.inter(13, 700, C.ink)),
+            ]),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      );
+}
+
+class _Keypad extends StatelessWidget {
+  final bool enabled;
+  final ValueChanged<int> onRuns;
+  final VoidCallback onWicket, onMore, onUndo;
+  final ValueChanged<Extra> onExtra;
+  const _Keypad({
+    required this.enabled,
+    required this.onRuns,
+    required this.onWicket,
+    required this.onMore,
+    required this.onUndo,
+    required this.onExtra,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    Widget key(String label, Color bg, VoidCallback onTap, {double size = 26, bool always = false}) => Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Material(
+              color: (enabled || always) ? bg : bg.withValues(alpha: .45),
+              borderRadius: BorderRadius.circular(10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: (enabled || always) ? onTap : null,
+                child: SizedBox(
+                  height: 68,
+                  child: Center(
+                    child: Text(label, style: T.grotesk(size, 700, Colors.white)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+    return Container(
+      color: C.keypadBg,
+      padding: EdgeInsets.fromLTRB(8, 8, 8, 8 + MediaQuery.of(context).padding.bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          key('7', C.keyDefault, () => onRuns(7)),
+          key('5', C.keyDefault, () => onRuns(5)),
+          key('6', C.six, () => onRuns(6)),
+          key('4', C.four, () => onRuns(4)),
+          key('1', C.keyDefault, () => onRuns(1)),
+        ]),
+        Row(children: [
+          key('W', C.danger, onWicket),
+          key('3', C.keyDefault, () => onRuns(3)),
+          key('2', C.keyDefault, () => onRuns(2)),
+          key('0', C.keyDefault, () => onRuns(0)),
+          key('•••', C.g900, onMore, always: true),
+        ]),
+        Row(children: [
+          key('UNDO', C.keyExtra, onUndo, size: 15, always: true),
+          key('LB', C.keyExtra, () => onExtra(Extra.legBye), size: 20),
+          key('B', C.keyExtra, () => onExtra(Extra.bye), size: 20),
+          key('NB', C.danger, () => onExtra(Extra.noBall), size: 22),
+          key('WD', C.keyExtra, () => onExtra(Extra.wide), size: 20),
+        ]),
+      ]),
+    );
+  }
+}
+
+class _RunPicker extends StatelessWidget {
+  final int value, from, to;
+  final ValueChanged<int> onChanged;
+  const _RunPicker({required this.value, required this.onChanged, this.from = 0, this.to = 7});
+  @override
+  Widget build(BuildContext context) => Wrap(spacing: 8, runSpacing: 8, children: [
+        for (var r = from; r <= to; r++)
+          SizedBox(
+            width: 52,
+            height: 48,
+            child: Material(
+              color: r == value ? C.g700 : Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: BorderSide(color: r == value ? C.g700 : C.inputBorder),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => onChanged(r),
+                child: Center(child: Text('$r', style: T.grotesk(20, 700, r == value ? Colors.white : C.ink))),
+              ),
+            ),
+          ),
+      ]);
+}
+
+class _ExtraSheet extends StatefulWidget {
+  final Extra extra;
+  final String team, striker, bowler;
+  const _ExtraSheet({required this.extra, required this.team, required this.striker, required this.bowler});
+  @override
+  State<_ExtraSheet> createState() => _ExtraSheetState();
+}
+
+class _ExtraSheetState extends State<_ExtraSheet> {
+  late int runs = widget.extra == Extra.bye || widget.extra == Extra.legBye ? 1 : 0;
+  Extra nbAs = Extra.none;
+  bool boundary = false;
+
+  Ball get ball => Ball(
+        runs: runs,
+        extra: widget.extra,
+        nbRunsAs: widget.extra == Extra.noBall ? nbAs : Extra.none,
+        boundary: boundary && (runs == 4 || runs == 6),
+      );
+
+  String get preview {
+    final b = ball;
+    switch (widget.extra) {
+      case Extra.noBall:
+        final toBat = nbAs == Extra.none ? ' · $runs to ${widget.striker}' : '';
+        final bowlerRuns = 1 + (nbAs == Extra.none ? runs : 0);
+        return 'NB${runs > 0 ? ' + $runs' : ''} · ${b.total} runs to ${widget.team}$toBat · '
+            '$bowlerRuns against ${widget.bowler} · free hit next ball';
+      case Extra.wide:
+        return '${b.total} wide${b.total == 1 ? '' : 's'} to ${widget.team} · ${b.total} against ${widget.bowler}';
+      default:
+        return '$runs ${widget.extra == Extra.bye ? 'bye' : 'leg bye'}${runs == 1 ? '' : 's'} · not against the bowler';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (title, sub) = switch (widget.extra) {
+      Extra.noBall => (context.tr('nb_title'), context.tr('nb_sub')),
+      Extra.wide => (context.tr('wd_title'), context.tr('wd_sub')),
+      Extra.bye => (context.tr('b_title'), ''),
+      _ => (context.tr('lb_title'), ''),
+    };
+    final isBye = widget.extra == Extra.bye || widget.extra == Extra.legBye;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(title, style: T.h2),
+        if (sub.isNotEmpty) Text(sub, style: T.sub),
+        const SizedBox(height: 12),
+        if (widget.extra == Extra.noBall) ...[
+          Text(context.tr('runs_were'), style: T.inter(14, 600)),
+          const SizedBox(height: 6),
+          ChoiceChips<Extra>(
+            value: nbAs,
+            onChanged: (v) => setState(() => nbAs = v),
+            options: [
+              (Extra.none, context.tr('off_bat')),
+              (Extra.bye, context.tr('byes')),
+              (Extra.legBye, context.tr('leg_byes')),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+        _RunPicker(
+          value: runs,
+          from: isBye ? 1 : 0,
+          to: widget.extra == Extra.wide ? 5 : 7,
+          onChanged: (r) => setState(() {
+            runs = r;
+            boundary = r == 4 || r == 6;
+          }),
+        ),
+        if (runs == 4 || runs == 6)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: boundary,
+            title: Text(context.tr('boundary'), style: T.body),
+            onChanged: (v) => setState(() => boundary = v ?? false),
+          ),
+        const SizedBox(height: 8),
+        AppCard(color: C.g50, borderColor: C.g100, padding: const EdgeInsets.all(12), child: Text(preview, style: T.sub)),
+        const SizedBox(height: 12),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: widget.extra == Extra.noBall ? C.danger : C.g700),
+          onPressed: () => Navigator.pop(context, ball),
+          child: Text('${context.tr('record')} ${ball.label}'),
+        ),
+      ]),
+    );
+  }
+}
+
+class _WicketSheet extends StatefulWidget {
+  final String striker;
+  final String? nonStriker;
+  final List<Player> fielders;
+  final String Function(String?) name;
+  final bool freeHit;
+  final Dismissal? initial;
+  const _WicketSheet({
+    required this.striker,
+    required this.nonStriker,
+    required this.fielders,
+    required this.name,
+    required this.freeHit,
+    this.initial,
+  });
+  @override
+  State<_WicketSheet> createState() => _WicketSheetState();
+}
+
+class _WicketSheetState extends State<_WicketSheet> {
+  late Dismissal how = widget.initial ?? (widget.freeHit ? Dismissal.runOut : Dismissal.bowled);
+  String? fielder;
+  late String out = widget.striker;
+  int runs = 0;
+  bool crossed = false;
+  Extra on = Extra.none;
+  bool showMore = false;
+
+  bool get needsFielder =>
+      how == Dismissal.caught || how == Dismissal.runOut || how == Dismissal.stumped;
+
+  static const _labels = {
+    Dismissal.bowled: 'Bowled',
+    Dismissal.caught: 'Caught',
+    Dismissal.lbw: 'LBW',
+    Dismissal.runOut: 'Run out',
+    Dismissal.stumped: 'Stumped',
+    Dismissal.hitWicket: 'Hit wicket',
+    Dismissal.obstructing: 'Obstructing the field',
+    Dismissal.hitTwice: 'Hit the ball twice',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final main = [Dismissal.bowled, Dismissal.caught, Dismissal.lbw, Dismissal.runOut, Dismissal.stumped, Dismissal.hitWicket];
+    final more = [Dismissal.obstructing, Dismissal.hitTwice];
+    final canPickBatter = how == Dismissal.runOut || how == Dismissal.obstructing;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(context.tr('wicket_how'), style: T.h2),
+          if (widget.freeHit) Text('${context.tr('free_hit_on')}: run out only', style: T.err),
+          const SizedBox(height: 12),
+          ChoiceChips<Dismissal>(
+            value: how,
+            onChanged: (d) => setState(() {
+              how = d;
+              if (!(d == Dismissal.runOut || d == Dismissal.obstructing)) out = widget.striker;
+              if (d == Dismissal.stumped && on == Extra.noBall) on = Extra.none;
+            }),
+            options: [for (final d in showMore ? [...main, ...more] : main) (d, _labels[d]!)],
+          ),
+          if (!showMore)
+            TextButton(
+              onPressed: () => setState(() => showMore = true),
+              child: const Text('More: obstructing, hit twice'),
+            ),
+          if (how == Dismissal.runOut || how == Dismissal.stumped) ...[
+            const SizedBox(height: 8),
+            Text('Delivery', style: T.inter(14, 600)),
+            const SizedBox(height: 6),
+            ChoiceChips<Extra>(
+              value: on,
+              onChanged: (v) => setState(() => on = v),
+              options: [
+                (Extra.none, 'Legal'),
+                (Extra.wide, 'Wide'),
+                if (how == Dismissal.runOut) (Extra.noBall, 'No ball'),
+              ],
+            ),
+          ],
+          if (needsFielder) ...[
+            const SizedBox(height: 12),
+            Text(how == Dismissal.stumped ? 'Keeper' : context.tr('caught_by'), style: T.inter(14, 600)),
+            const SizedBox(height: 6),
+            DropdownButtonFormField<String>(
+              initialValue: fielder,
+              isExpanded: true,
+              items: [for (final p in widget.fielders) DropdownMenuItem(value: p.id, child: Text(p.name))],
+              onChanged: (v) => setState(() => fielder = v),
+            ),
+          ],
+          if (canPickBatter && widget.nonStriker != null) ...[
+            const SizedBox(height: 12),
+            Text(context.tr('batter_out'), style: T.inter(14, 600)),
+            const SizedBox(height: 6),
+            ChoiceChips<String>(
+              value: out,
+              onChanged: (v) => setState(() => out = v),
+              options: [
+                (widget.striker, '${widget.name(widget.striker)} (striker)'),
+                (widget.nonStriker!, widget.name(widget.nonStriker)),
+              ],
+            ),
+          ],
+          if (how == Dismissal.runOut) ...[
+            const SizedBox(height: 12),
+            Text(context.tr('runs_completed'), style: T.inter(14, 600)),
+            const SizedBox(height: 6),
+            _RunPicker(value: runs, to: 4, onChanged: (r) => setState(() => runs = r)),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: crossed,
+              title: Text(context.tr('crossed'), style: T.body),
+              onChanged: (v) => setState(() => crossed = v ?? false),
+            ),
+          ],
+          const SizedBox(height: 12),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: C.danger),
+            onPressed: needsFielder && fielder == null && how != Dismissal.runOut
+                ? null
+                : () => Navigator.pop(
+                      context,
+                      Ball(
+                        runs: how == Dismissal.runOut ? runs : 0,
+                        extra: on,
+                        wicket: how,
+                        outPlayer: out,
+                        fielder: fielder,
+                        crossed: crossed,
+                      ),
+                    ),
+            child: Text(context.tr('confirm_wicket')),
+          ),
+        ]),
+      ),
+    );
+  }
+}
