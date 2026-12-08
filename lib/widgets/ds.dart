@@ -227,11 +227,12 @@ class BallChip extends StatelessWidget {
         ? C.dueBg
         : Colors.white;
     final fg = (isW || four || six) ? Colors.white : C.ink;
+    // Sized to the label (a plain run is a 32px circle), never stretched to
+    // the row's width, so balls sit side by side and wrap onto a new row.
     return Container(
       height: 32,
       constraints: const BoxConstraints(minWidth: 32),
       padding: const EdgeInsets.symmetric(horizontal: 6),
-      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(16),
@@ -239,7 +240,7 @@ class BallChip extends StatelessWidget {
             ? null
             : Border.all(color: extra ? C.extraBallBorder : C.line),
       ),
-      child: Text(label, style: T.inter(13, 700, fg)),
+      child: Center(widthFactor: 1, child: Text(label, style: T.inter(13, 700, fg))),
     );
   }
 }
