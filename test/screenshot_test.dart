@@ -91,15 +91,24 @@ void main() {
   testWidgets('scoring_landscape_not_streaming', (t) => shot(t, 'scoring_landscape_not_streaming',
       landscape: true, prefs: {'live.hidden': ['match_live']}, push: const ScoringScreen(matchId: 'match_live')));
   // Live: the camera picture must stay clear of every card.
-  Future<void> streaming(WidgetTester t, String name, {bool landscape = false}) async {
+  Future<void> streaming(WidgetTester t, String name, {bool landscape = false, bool lowered = false}) async {
     t.binding.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('cricket_club/live'), (_) async => null);
     final live = LiveStream.instance
       ..textureId = 1
       ..matchId = 'match_live'
-      ..state = LiveState.reconnecting
+      ..state = lowered ? LiveState.live : LiveState.reconnecting
       ..retryReason = 'Connection refused'
       ..retryAttempt = 2;
+    if (lowered) {
+      live
+        ..liveSince = DateTime.now()
+        ..bitrate = 900000
+        ..qHeight = 480
+        ..qTopHeight = 720
+        ..qTarget = 900000
+        ..qMax = 1200000;
+    }
     try {
       await shot(t, name, landscape: landscape, push: const ScoringScreen(matchId: 'match_live'));
     } finally {
@@ -108,12 +117,19 @@ void main() {
         ..matchId = null
         ..state = LiveState.off
         ..retryReason = null
-        ..retryAttempt = 0;
+        ..retryAttempt = 0
+        ..liveSince = null
+        ..bitrate = 0
+        ..qHeight = 0
+        ..qTopHeight = 0
+        ..qTarget = 0
+        ..qMax = 0;
     }
   }
 
   testWidgets('scoring_live', (t) => streaming(t, 'scoring_live'));
   testWidgets('scoring_landscape_live', (t) => streaming(t, 'scoring_landscape_live', landscape: true));
+  testWidgets('scoring_live_auto_quality', (t) => streaming(t, 'scoring_live_auto_quality', landscape: true, lowered: true));
   testWidgets('go_live', (t) => shot(t, 'go_live', push: const GoLiveScreen(matchId: 'match_live', innings: 1)));
   const savedDests = {
     'live.dests': '[{"id":"a","name":"Lions CC page","kind":"page","key":"FB-123-ABCD"},'

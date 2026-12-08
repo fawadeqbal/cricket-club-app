@@ -15,6 +15,17 @@ void main() {
     expect((await LiveSettings.load()).streamKey, 'OLD-KEY');
   });
 
+  test('picture size: old 1080p choice carries over, 480p saves', () async {
+    SharedPreferences.setMockInitialValues({'live.hd': true});
+    final s = await LiveSettings.load();
+    expect(s.res, 1080);
+    expect(s.width, 1920);
+    s.res = 480;
+    await s.save();
+    final r = await LiveSettings.load();
+    expect([r.width, r.height, r.bitrate], [848, 480, 1200000]);
+  });
+
   test('destinations are saved, switched and removed', () async {
     SharedPreferences.setMockInitialValues({});
     final s = await LiveSettings.load();

@@ -80,7 +80,15 @@ class _LiveControlsState extends State<LiveControls> {
         badge = '● ${context.tr('on_air')}';
     }
     final mbps = live.bitrate / 1000000;
-    final good = mbps >= live.settings.bitrate / 1000000 * .6;
+    // Auto quality keeps frames flowing; "weak" means it is sending less
+    // than the picked quality (lower bitrate or a smaller picture).
+    final good = live.qMax > 0
+        ? !live.qualityLowered && live.qualityShare >= .7
+        : mbps >= live.settings.bitrate / 1000000 * .6;
+    final res = live.qHeight > 0 ? '${live.qHeight}p · ' : '';
+    final quality = live.qualityLowered
+        ? context.tr('auto_lowered', {'p': live.qHeight})
+        : '${context.tr(good ? 'good_conn' : 'weak_conn')} · $res${mbps.toStringAsFixed(1)} Mbps';
     Widget btn(IconData icon, String tip, VoidCallback onTap, {bool red = false}) => Padding(
       padding: const EdgeInsetsDirectional.only(start: 6),
       child: Material(
@@ -132,7 +140,7 @@ class _LiveControlsState extends State<LiveControls> {
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
-                        '${context.tr(good ? 'good_conn' : 'weak_conn')} · ${mbps.toStringAsFixed(1)} Mbps',
+                        quality,
                         style: T.inter(12, 500, sub),
                         overflow: TextOverflow.ellipsis,
                       ),

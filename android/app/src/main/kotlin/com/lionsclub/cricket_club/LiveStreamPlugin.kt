@@ -12,6 +12,8 @@ import com.pedro.encoder.input.gl.render.filters.`object`.ImageObjectFilterRende
 import com.pedro.encoder.input.sources.audio.MicrophoneSource
 import com.pedro.encoder.input.sources.video.Camera2Source
 import com.pedro.library.generic.GenericStream
+import com.pedro.library.util.BitrateAdapter
+import com.pedro.library.util.FpsListener
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -32,7 +34,17 @@ import io.flutter.view.TextureRegistry
  *   stop()                              -> stops streaming, keeps preview
  *   overlay({png})                      -> new strip image (null clears it)
  *   switchCamera(), mute({muted})
- * Events "cricket_club/live/events": {type: connecting|live|failed|disconnected|auth|bitrate, ...}
+ * Events "cricket_club/live/events": {type: connecting|live|failed|disconnected|auth|bitrate|quality, ...}
+ *
+ * Auto quality: getting frames to Facebook matters more than sharpness.
+ *  1. The video bitrate follows what the network actually carries (RootEncoder's
+ *     BitrateAdapter, every ~5 s): down 20% when frames back up, up 20% when
+ *     they flow, never above the level's maximum or below its floor.
+ *  2. If the bitrate sits at the floor and frames still back up, or the phone
+ *     can't keep up (encoder fps stays low), the picture steps down a size
+ *     (1080p -> 720p -> 480p -> 360p). This restarts the encoder, a 1-2 s gap.
+ *  3. When the network has been good for a while it steps back up, never past
+ *     the size the scorer picked.
  */
 class LiveStreamPlugin(
     private val activity: Activity,
@@ -43,7 +55,22 @@ class LiveStreamPlugin(
     companion object {
         const val PERMISSION_REQUEST = 7301
         const val MAX_RETRIES = 10
+
+        /** Picture sizes from best to smallest, with their top video bitrate. */
+        val LADDER = listOf(
+            Level(1920, 1080, 4_500_000),
+            Level(1280, 720, 2_500_000),
+            Level(848, 480, 1_200_000),
+            Level(640, 360, 700_000),
+        )
+        const val FLOOR = 0.35 // lowest bitrate in a level, as a share of its top
+        const val DOWN_AFTER_MS = 12_000L // struggling this long at the floor -> smaller picture
+        const val UP_AFTER_MS = 90_000L // good this long -> bigger picture again
+        const val MIN_GAP_MS = 45_000L // between two size changes
+        const val LOW_FPS = 18
     }
+
+    data class Level(val width: Int, val height: Int, val bitrate: Int)
 
     private val main = Handler(Looper.getMainLooper())
     private val methods = MethodChannel(messenger, "cricket_club/live")
@@ -57,6 +84,23 @@ class LiveStreamPlugin(
     private var height = 720
     private var url: String? = null
     private var attempts = 0
+
+    // Auto quality state
+    private var topLevel = 1 // the size the scorer picked (index in LADDER)
+    private var level = 1 // the size streaming now
+    private var target = 0 // video bitrate the encoder is set to now
+    private var fps = 30
+    private var badSince = 0L
+    private var goodSince = 0L
+    private var lastSwitch = 0L
+    private var switching = false
+    private val adapter = BitrateAdapter { bps -> onAdapted(bps) }
+    private val tick = object : Runnable {
+        override fun run() {
+            watchQuality()
+            main.postDelayed(this, 1000)
+        }
+    }
     private var pendingPermission: MethodChannel.Result? = null
 
     init {
@@ -134,17 +178,28 @@ class LiveStreamPlugin(
 
     private fun open(call: MethodCall): Long {
         close()
-        width = call.argument<Int>("width") ?: 1280
-        height = call.argument<Int>("height") ?: 720
-        val bitrate = call.argument<Int>("bitrate") ?: 3_000_000
+        val askH = call.argument<Int>("height") ?: 720
+        topLevel = LADDER.indexOfFirst { it.height <= askH }.let { if (it < 0) LADDER.size - 1 else it }
+        level = topLevel
+        val lv = LADDER[level]
+        width = lv.width
+        height = lv.height
+        val bitrate = call.argument<Int>("bitrate")?.coerceAtMost(lv.bitrate) ?: lv.bitrate
+        target = bitrate
+        adapterTop = bitrate
         val s = GenericStream(activity, this).apply {
             // Keeps the picture upright whether the phone stands upright or
             // lies sideways on the tripod. The stream itself stays 16:9.
             getGlInterface().autoHandleOrientation = true
             getStreamClient().setReTries(MAX_RETRIES)
         }
+        s.setFpsListener(object : FpsListener.Callback {
+            override fun onFps(fps: Int) {
+                this@LiveStreamPlugin.fps = fps
+            }
+        })
         val ok = s.prepareVideo(width, height, bitrate, fps = 30) &&
-            s.prepareAudio(44100, true, 128_000, echoCanceler = true, noiseSuppressor = true)
+            s.prepareAudio(44100, true, 96_000, echoCanceler = true, noiseSuppressor = true)
         if (!ok) {
             s.release()
             throw IllegalStateException("This phone can't record video at ${width}x$height")
@@ -171,6 +226,7 @@ class LiveStreamPlugin(
     }
 
     private fun close() {
+        main.removeCallbacks(tick)
         stream?.let {
             if (it.isStreaming) it.stopStream()
             if (it.isOnPreview) it.stopPreview()
@@ -189,15 +245,110 @@ class LiveStreamPlugin(
         if (s.isStreaming) return
         url = endPoint
         attempts = 0
+        badSince = 0L
+        goodSince = 0L
+        lastSwitch = System.currentTimeMillis()
+        target = maxFor(level) // the encoder restarts at its prepared bitrate
+        adapter.setMaxBitrate(target)
         emit("connecting")
         s.startStream(endPoint)
         keepScreenOn(true)
+        main.removeCallbacks(tick)
+        main.post(tick)
+        emitQuality()
     }
 
     private fun stopStreaming() {
+        main.removeCallbacks(tick)
         stream?.let { if (it.isStreaming) it.stopStream() }
         keepScreenOn(false)
     }
+
+    // ----------------------------------------------------------- auto quality
+
+    private fun maxFor(l: Int) = if (l == topLevel) adapterTop else LADDER[l].bitrate
+    private var adapterTop = 0 // top bitrate of the level picked by the scorer
+
+    /** BitrateAdapter's new bitrate, kept inside the level's range. */
+    private fun onAdapted(bps: Int) {
+        val top = maxFor(level)
+        val v = bps.coerceIn((top * FLOOR).toInt(), top)
+        if (v == target) return
+        target = v
+        stream?.setVideoBitrateOnFly(v)
+        emitQuality()
+    }
+
+    /** Once a second while streaming: change picture size if needed. */
+    private fun watchQuality() {
+        val s = stream ?: return
+        if (!s.isStreaming || switching) return
+        val now = System.currentTimeMillis()
+        val top = maxFor(level)
+        val congested = s.getStreamClient().hasCongestion()
+        val atFloor = target <= top * FLOOR * 1.05
+        val slowPhone = fps in 1 until LOW_FPS
+        if ((atFloor && congested) || slowPhone) {
+            goodSince = 0L
+            if (badSince == 0L) badSince = now
+            if (now - badSince >= DOWN_AFTER_MS && now - lastSwitch >= MIN_GAP_MS && level < LADDER.size - 1) {
+                changeLevel(level + 1)
+            }
+        } else {
+            badSince = 0L
+            val good = !congested && target >= top * 0.95
+            if (!good) {
+                goodSince = 0L
+            } else {
+                if (goodSince == 0L) goodSince = now
+                if (now - goodSince >= UP_AFTER_MS && now - lastSwitch >= MIN_GAP_MS && level > topLevel) {
+                    changeLevel(level - 1)
+                }
+            }
+        }
+    }
+
+    /** Restarts the encoder at another picture size and reconnects. */
+    private fun changeLevel(to: Int) {
+        val s = stream ?: return
+        val endPoint = url ?: return
+        switching = true
+        try {
+            val lv = LADDER[to]
+            if (s.isStreaming) s.stopStream()
+            if (s.isOnPreview) s.stopPreview()
+            level = to
+            width = lv.width
+            height = lv.height
+            target = maxFor(to)
+            if (!s.prepareVideo(width, height, target, fps = 30)) throw IllegalStateException("prepare")
+            producer?.let {
+                it.setSize(width, height)
+                s.startPreview(it.surface, width, height)
+            }
+            adapter.setMaxBitrate(target)
+            s.startStream(endPoint)
+        } catch (e: Exception) {
+            emit("failed", mapOf("reason" to "Couldn't change picture size: ${e.message}"))
+        } finally {
+            lastSwitch = System.currentTimeMillis()
+            badSince = 0L
+            goodSince = 0L
+            switching = false
+            emitQuality()
+        }
+    }
+
+    private fun emitQuality() = emit(
+        "quality",
+        mapOf(
+            "height" to height,
+            "topHeight" to LADDER[topLevel].height,
+            "target" to target,
+            "max" to maxFor(level),
+            "fps" to fps,
+        ),
+    )
 
     private fun setOverlay(png: ByteArray?) {
         val s = stream ?: return
@@ -249,9 +400,16 @@ class LiveStreamPlugin(
         }
     }
 
-    override fun onNewBitrate(bitrate: Long) = emit("bitrate", mapOf("bps" to bitrate))
+    override fun onNewBitrate(bitrate: Long) {
+        val s = stream
+        if (s != null && !switching) adapter.adaptBitrate(bitrate, s.getStreamClient().hasCongestion())
+        emit("bitrate", mapOf("bps" to bitrate))
+    }
 
-    override fun onDisconnect() = emit("disconnected")
+    override fun onDisconnect() {
+        // Our own size change stops and restarts the stream; that's not a drop.
+        if (!switching) emit("disconnected")
+    }
 
     override fun onAuthError() {
         main.post { stopStreaming() }
