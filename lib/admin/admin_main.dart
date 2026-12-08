@@ -205,11 +205,12 @@ class _AdminSignInState extends State<_AdminSignIn> {
                 ),
               ],
               if (err != null) ...[const SizedBox(height: 8), Text(err!, style: T.err)],
-              TextButton(
-                onPressed: () =>
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => const BackendScreen())),
-                child: const Text('Backend settings'),
-              ),
+              if (!Env.fromBuild)
+                TextButton(
+                  onPressed: () =>
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => const BackendScreen())),
+                  child: const Text('Backend settings'),
+                ),
             ]),
           ),
         ),

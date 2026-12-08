@@ -98,6 +98,7 @@ class MoreScreen extends StatelessWidget {
               onTap: () => open(const ExportsScreen())),
           ListRow(leading: const IconCircle(Icons.notifications_outlined), title: context.tr('notifications'),
               onTap: () => open(const NotificationsScreen())),
+          if (!Env.fromBuild)
           ListRow(
             leading: const IconCircle(Icons.cloud_outlined),
             title: context.tr('backend'),

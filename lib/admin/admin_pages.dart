@@ -818,11 +818,13 @@ class SettingsPage extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(Env.hasSupabase ? 'Connected to ${Env.supabaseUrl}' : 'Showing demo data. No Supabase project is connected.',
               style: T.body),
-          const SizedBox(height: 12),
-          OutlinedButton(
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BackendScreen())),
-            child: const Text('Supabase settings'),
-          ),
+          if (!Env.fromBuild) ...[
+            const SizedBox(height: 12),
+            OutlinedButton(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BackendScreen())),
+              child: const Text('Supabase settings'),
+            ),
+          ],
         ]),
       ),
       const SizedBox(height: 16),

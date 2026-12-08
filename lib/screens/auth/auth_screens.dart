@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../config/env.dart';
 import '../../data/app_state.dart';
 import '../../data/supabase_repository.dart';
 import '../../l10n/strings.dart';
@@ -153,12 +154,14 @@ class _SignInScreenState extends State<SignInScreen> {
           const SizedBox(height: 12),
           Text(err!, style: T.err),
         ],
-        const SizedBox(height: 32),
-        TextButton(
-          onPressed: () => Navigator.of(context)
-              .push(MaterialPageRoute(builder: (_) => const BackendScreen())),
-          child: Text(context.tr('backend')),
-        ),
+        if (!Env.fromBuild) ...[
+          const SizedBox(height: 32),
+          TextButton(
+            onPressed: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const BackendScreen())),
+            child: Text(context.tr('backend')),
+          ),
+        ],
       ]),
     );
   }
@@ -271,11 +274,12 @@ class ErrorScreen extends StatelessWidget {
                   onPressed: () => context.read<AppState>().init(),
                   child: Text(context.tr('retry')),
                 ),
-                TextButton(
-                  onPressed: () => Navigator.of(context)
-                      .push(MaterialPageRoute(builder: (_) => const BackendScreen())),
-                  child: Text(context.tr('backend')),
-                ),
+                if (!Env.fromBuild)
+                  TextButton(
+                    onPressed: () => Navigator.of(context)
+                        .push(MaterialPageRoute(builder: (_) => const BackendScreen())),
+                    child: Text(context.tr('backend')),
+                  ),
               ]),
             ),
           ),
