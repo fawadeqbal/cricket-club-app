@@ -4,7 +4,7 @@ A Flutter Android app for local cricket clubs: team money, a ball-by-ball live s
 
 ## Download
 
-Every push to `main` builds an APK (Actions > *Android APK* > artifact). Tags `v*` publish it under **Releases**.
+Every push to `main` builds the APK and publishes it under **Releases** (latest: https://github.com/fawadeqbal/cricket-club-app/releases/latest/download/cricket-club-manager.apk).
 
 ## Modules
 
