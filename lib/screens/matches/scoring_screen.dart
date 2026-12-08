@@ -640,27 +640,17 @@ class _ScoringScreenState extends State<ScoringScreen> {
       toolbarHeight: land ? 48 : null,
       title: Text('${m.teamA} ${context.tr('vs')} ${m.teamB}'),
       actions: [
-        if (land && streaming)
-          SizedBox(
-            width: 330,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(end: 8),
-              child: LiveControls(dark: true, onStop: _endStream),
-            ),
-          )
-        else ...[
-          IconButton(
-            tooltip: context.tr('share_link'),
-            icon: const Icon(Icons.link),
-            onPressed: () => showMatchShare(context, m),
-          ),
-          IconButton(
-            tooltip: context.tr('scorecard'),
-            icon: const Icon(Icons.table_chart_outlined),
-            onPressed: () => Navigator.push(
-                context, MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id))),
-          ),
-        ],
+        IconButton(
+          tooltip: context.tr('share_link'),
+          icon: const Icon(Icons.link),
+          onPressed: () => showMatchShare(context, m),
+        ),
+        IconButton(
+          tooltip: context.tr('scorecard'),
+          icon: const Icon(Icons.table_chart_outlined),
+          onPressed: () => Navigator.push(
+              context, MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id))),
+        ),
         PopupMenuButton<String>(
           onSelected: (v) {
             if (v == 'commentary') {
@@ -746,15 +736,9 @@ class _ScoringScreenState extends State<ScoringScreen> {
           )
         : null;
 
-    /// The space between the score and the keypad: camera, Go live, or
-    /// recent overs when not streaming.
+    /// The space between the score and the keypad when not streaming:
+    /// Go live, or recent overs.
     Widget gap() {
-      if (streaming) {
-        return Column(mainAxisSize: MainAxisSize.min, children: [
-          const LivePreview(),
-          if (!land) ...[const SizedBox(height: 8), LiveControls(onStop: _endStream)],
-        ]);
-      }
       if (!_liveHidden && LiveStream.supported) {
         final card = GoLiveCard(onGoLive: _goLive, onHide: () => _hideLive(true), isPro: app.isPro);
         return land ? AspectRatio(aspectRatio: 16 / 9, child: card) : SizedBox(height: 230, child: card);
@@ -784,8 +768,111 @@ class _ScoringScreenState extends State<ScoringScreen> {
       if (inn.freeHitNext) InfoBanner(context.tr('free_hit_on'), kind: BannerKind.error),
     ];
 
+    // Score + need, used beside / under the camera picture.
+    final scoreCard = AppCard(
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      child: Row(children: [
+        Expanded(child: scoreLine),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(needText == null ? rateText : '$needText\n$rateText',
+              textAlign: TextAlign.end,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: T.inter(12, 600, needText == null ? C.muted : C.g700)),
+        ),
+      ]),
+    );
+    final playersCard = prompt ??
+        AppCard(padding: const EdgeInsets.fromLTRB(12, 6, 12, 6), child: batterBowler);
+
+    if (land && streaming) {
+      // Sideways and live: the picture stays clear on the left with its
+      // controls under it; everything for scoring is on the right.
+      return Scaffold(
+        appBar: appBar,
+        backgroundColor: C.ground,
+        body: SafeArea(
+          top: false,
+          child: Column(children: [
+            ...banners,
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                child: LayoutBuilder(builder: (context, box) {
+                  const controlsH = 48.0;
+                  final vidW = [box.maxWidth * .6, (box.maxHeight - controlsH - 8) * 16 / 9]
+                      .reduce((a, b) => a < b ? a : b)
+                      .clamp(200.0, 900.0);
+                  return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    SizedBox(
+                      width: vidW,
+                      child: Column(children: [
+                        const LivePreview(),
+                        const SizedBox(height: 8),
+                        SizedBox(height: controlsH, child: LiveControls(onStop: _endStream)),
+                      ]),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        scoreCard,
+                        const SizedBox(height: 6),
+                        playersCard,
+                        const SizedBox(height: 6),
+                        thisOverRow,
+                        const SizedBox(height: 6),
+                        Expanded(child: keypad),
+                      ]),
+                    ),
+                  ]);
+                }),
+              ),
+            ),
+          ]),
+        ),
+      );
+    }
+
+    if (!land && streaming) {
+      // Upright and live: the picture on top, clear, then its controls,
+      // then the score, and the keypad at the bottom.
+      return Scaffold(
+        appBar: appBar,
+        backgroundColor: Colors.white,
+        body: Column(children: [
+          ...banners,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            child: Column(children: [
+              const LivePreview(),
+              const SizedBox(height: 6),
+              LiveControls(onStop: _endStream),
+            ]),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                scoreLine,
+                if (needText != null) ...[
+                  const SizedBox(height: 2),
+                  Text('$needText · $rateText', style: T.inter(13, 600, C.g700)),
+                ],
+                const SizedBox(height: 8),
+                prompt ?? batterBowler,
+                const SizedBox(height: 8),
+                thisOverRow,
+              ]),
+            ),
+          ),
+          keypad,
+        ]),
+      );
+    }
+
     if (land) {
-      // Phone sideways: picture (or recent overs) on the left, keypad on the right.
+      // Phone sideways, not live: Go live or recent overs on the left, keypad on the right.
       return Scaffold(
         appBar: appBar,
         backgroundColor: C.ground,
@@ -803,34 +890,18 @@ class _ScoringScreenState extends State<ScoringScreen> {
                       width: leftW,
                       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         Expanded(
-                          child: streaming
-                              ? Center(child: gap())
-                              : (!_liveHidden && LiveStream.supported)
+                          child: (!_liveHidden && LiveStream.supported)
                                   ? GoLiveCard(onGoLive: _goLive, onHide: () => _hideLive(true), isPro: app.isPro)
                                   : SingleChildScrollView(child: gap()),
                         ),
                         const SizedBox(height: 8),
-                        if (prompt != null) prompt
-                        else AppCard(padding: const EdgeInsets.fromLTRB(12, 8, 12, 8), child: batterBowler),
+                        playersCard,
                       ]),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        AppCard(
-                          padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-                          child: Row(children: [
-                            Expanded(child: scoreLine),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(needText == null ? rateText : '$needText\n$rateText',
-                                  textAlign: TextAlign.end,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: T.inter(12, 600, C.muted)),
-                            ),
-                          ]),
-                        ),
+                        scoreCard,
                         const SizedBox(height: 6),
                         thisOverRow,
                         const SizedBox(height: 6),
@@ -881,7 +952,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
                   const SizedBox(width: 6),
                   _info('${context.tr('pship')} ', '${p?.runs ?? 0} (${p?.balls ?? 0})'),
                 ]),
-                if (needText != null && (streaming || !_liveHidden)) ...[
+                if (needText != null && !_liveHidden) ...[
                   const SizedBox(height: 8),
                   Text(
                     '$needText · ${context.tr('target')} ${inn.rules.target} · ${context.tr('crr')} ${inn.runRate.toStringAsFixed(2)}',
