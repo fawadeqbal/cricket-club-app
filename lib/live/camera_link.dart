@@ -155,7 +155,7 @@ class CameraLinkController extends ChangeNotifier {
   VoidCallback? onFansChanged;
   Timer? _shoutTimer;
   static const shoutFor = Duration(seconds: 10);
-  static const _fanKey = 'fan_settings';
+  static const _fanKey = 'fan_settings.v2'; // v2: reactions start off
 
   bool get available => repo.supportsCameraLinks;
 

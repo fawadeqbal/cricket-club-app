@@ -21,7 +21,12 @@
  * yet by the app's OverlayPainter. opt.now (ms) sets the clock for the
  * countdown; the camera page redraws every second while `pre` shows.
  *
- * Fans, from the scorer's app in `data`:
+ * The top shows only LIVE, an eye with the viewer count (from 1 up) and the
+ * club; `title` is no longer drawn.
+ *
+ * Fans, from the scorer's app in `data`. Reactions show only when
+ * reactions === true, the comment feed only when comments === 'all', and the
+ * fan stats at the break only with one of those or a finished poll:
  *   fans: {viewers: bool, reactions: bool, comments: 'all'|'picked'|'off'},
  *   shout: {name, text} | null          (a comment the scorer picked)
  *   poll: {question, hint, options: ['Lions', 'Eagles'], since, until?} | null
@@ -124,128 +129,150 @@
   function clip(c, x, y, w, h, r) { c.save(); rr(c, x, y, w, h, r); c.clip(); }
 
   // ---------------------------------------------------------------- top chips
+  // LIVE, then an eye with the viewer count (no words), on the left; the
+  // club on the right. Nothing else, so the picture stays clear.
   function top(c, d, fans) {
-    var liveW = measure(c, '● LIVE', inter(14, 700), 0.8);
-    rect(c, 32, 24, liveW + 24, 31, K.red, 6);
-    textC(c, '● LIVE', inter(14, 700), K.white, 44, 24 + 15.5, 2000, 0.8);
-    var x = 32 + liveW + 24 + 8;
+    var y = 24, h = 30;
+    var lw = measure(c, 'LIVE', inter(13, 800), 1.2);
+    shadowed(c, 32, y, lw + 38, h, 8);
+    rect(c, 32, y, lw + 38, h, K.red, 8);
+    circle(c, 32 + 15, y + h / 2, 4.5, K.white);
+    textC(c, 'LIVE', inter(13, 800), K.white, 32 + 26, y + h / 2, 2000, 1.2);
+    var x = 32 + lw + 38 + 8;
     var set = d.fans || {};
-    if (set.viewers !== false && fans && fans.viewers != null) {
-      var vt = fmt(fans.viewers) + (d.pre ? ' waiting' : ' watching');
-      var vw = measure(c, vt, inter(14, 600));
-      rect(c, x, 24, 12 + 18 + 6 + vw + 12, 31, K.dark, 6);
-      eye(c, x + 12 + 9, 24 + 15.5);
-      textC(c, vt, inter(14, 600), K.white, x + 12 + 18 + 6, 24 + 15.5);
-      x += 12 + 18 + 6 + vw + 12 + 8;
-    }
-    if (d.title) {
-      c.font = inter(14, 600);
-      var t = fit(c, d.title, 520), tw = c.measureText(t).width;
-      rect(c, x, 24, tw + 24, 31, K.dark, 6);
-      textC(c, t, inter(14, 600), K.white, x + 12, 24 + 15.5);
+    if (set.viewers !== false && fans && fans.viewers > 0) {
+      var vt = fmt(fans.viewers), vw = measure(c, vt, inter(14, 700));
+      var w = 12 + 18 + 7 + vw + 12;
+      rect(c, x, y, w, h, GLASS, 8);
+      eye(c, x + 12 + 9, y + h / 2);
+      textC(c, vt, inter(14, 700), K.white, x + 12 + 18 + 7, y + h / 2);
     }
     if (d.club) {
       c.font = inter(13, 600);
-      var ct = fit(c, d.club, 300), cw = c.measureText(ct).width;
-      var w = cw + 12 + 28 + 8 + 6, x2 = W - 32 - w;
-      rect(c, x2, 24, w, 40, K.dark, 20);
-      circle(c, x2 + 6 + 14, 44, 14, K.white);
-      textM(c, initials(d.club), inter(11, 700), K.g700, x2 + 20, 44);
-      textC(c, ct, inter(13, 600), K.white, x2 + 6 + 28 + 8, 44);
+      var ct = fit(c, d.club, 220), cw = c.measureText(ct).width;
+      var bw = 4 + 24 + 8 + cw + 12, x2 = W - 32 - bw;
+      rect(c, x2, y, bw, h, GLASS, 15);
+      circle(c, x2 + 4 + 12, y + h / 2, 12, K.white);
+      textM(c, initials(d.club), inter(10, 800), K.g700, x2 + 16, y + h / 2);
+      textC(c, ct, inter(13, 600), K.white, x2 + 4 + 24 + 8, y + h / 2);
     }
   }
 
   // ---------------------------------------------------------------- strip
-  var STRIP_TOP = H - 24 - 106;
+  // One dark glass bar: the batting side on brand green at the left, then
+  // batters, bowler and this over in two aligned rows, and the target or
+  // run rate on the right. A slim line under it carries the ticker.
+  var GLASS = 'rgba(10,20,16,0.80)', BAR = 'rgba(12,22,18,0.93)', SEP = 'rgba(255,255,255,0.12)';
+  var DIM = 'rgba(255,255,255,0.62)', FAINT = 'rgba(255,255,255,0.45)';
+  var MAIN_H = 64, TICK_H = 26;
+  var STRIP_TOP = H - 24 - MAIN_H - TICK_H;
 
-  function ball(c, label, x, y, maxRight) {
+  // "LIO" for Lions, "EG" for Eagles Gulberg, "RCB" for three words.
+  function teamCode(team, fallback) {
+    var p = String(team || '').trim().split(/\s+/).filter(Boolean);
+    if (!p.length) return String(fallback || '?').toUpperCase();
+    if (p.length === 1) return p[0].slice(0, 3).toUpperCase();
+    return p.slice(0, 3).map(function (w) { return w[0]; }).join('').toUpperCase();
+  }
+
+  function ball(c, label, x, cy, maxRight) {
     label = String(label);
     var isW = label.indexOf('W') >= 0, four = label === '4', six = label === '6';
     var extra = !isW && /(wd|nb|b|lb)/.test(label);
-    var bg = isW ? K.red : four ? K.four : six ? K.six : extra ? K.extraBg : K.white;
-    var fg = (isW || four || six) ? K.white : K.ink;
-    var w = Math.max(28, measure(c, label, inter(13, 700)) + 12);
+    var bg = isW ? K.red : four ? K.four : six ? K.six : extra ? 'rgba(246,196,83,0.20)' : 'rgba(255,255,255,0.14)';
+    var fg = extra ? K.gold : K.white;
+    var font = inter(label.length > 2 ? 11 : 12, 700);
+    var w = Math.max(24, measure(c, label, font) + 12);
     if (x + w > maxRight) return 0;
-    rect(c, x, y, w, 28, bg, 14);
-    if (!(isW || four || six)) {
-      rr(c, x + 0.5, y + 0.5, w - 1, 27, 13.5);
-      c.strokeStyle = extra ? K.extraLine : K.ballLine; c.lineWidth = 1; c.stroke();
-    }
-    textM(c, label, inter(13, 700), fg, x + w / 2, y + 14);
+    rect(c, x, cy - 12, w, 24, bg, 12);
+    textM(c, label, font, fg, x + w / 2, cy);
     return w;
   }
 
   function strip(c, d) {
-    var left = 32, right = 1248, t = STRIP_TOP, h = 76;
-    shadowed(c, left, t, right - left, 106, 10);
-    clip(c, left, t, right - left, 106, 10);
+    var left = 32, right = 1248, t = STRIP_TOP, h = MAIN_H, r1 = t + 21, r2 = t + 44;
+    shadowed(c, left, t, right - left, h + TICK_H, 14);
+    clip(c, left, t, right - left, h + TICK_H, 14);
+    rect(c, left, t, right - left, h, BAR);
 
-    // team
-    var x = left;
-    rect(c, x, t, 310, h, K.g900);
-    circle(c, x + 38, t + h / 2, 22, K.white);
-    textM(c, d.teamShort || initials(d.team), inter(15, 700), K.g700, x + 38, t + h / 2);
-    text(c, String(d.team || '').toUpperCase(), inter(13, 700), K.pale, x + 72, t + 12, 220, 1.5);
-    var sw = text(c, (d.score || 0) + '/' + (d.wickets || 0), grot(36, 700), K.white, x + 72, t + 32);
-    text(c, (d.overs || '0') + ' ov', inter(16, 500), K.pale, x + 72 + sw + 6, t + 46, 310 - 72 - sw - 16);
-    x += 310;
+    // batting side
+    var x = left, teamW = 270;
+    var g = c.createLinearGradient(x, t, x + teamW, t);
+    g.addColorStop(0, K.g900); g.addColorStop(1, K.g700);
+    c.fillStyle = g; c.fillRect(x, t, teamW, h);
+    rect(c, x, t, 5, h, K.gold);
+    var cw2 = text(c, teamCode(d.team, d.teamShort), grot(20, 700), 'rgba(255,255,255,0.86)', x + 22, t + h / 2 - 10, 70, 1);
+    var sx = x + 22 + Math.max(cw2, 36) + 14;
+    var sw = text(c, (d.score || 0) + '/' + (d.wickets || 0), grot(34, 700), K.white, sx, t + h / 2 - 17);
+    text(c, String(d.overs || '0'), grot(17, 600), K.pale, sx + sw + 10, t + h / 2 - 6, teamW - (sx - x) - sw - 40);
+    var ow = measure(c, String(d.overs || '0'), grot(17, 600));
+    text(c, 'OV', inter(10, 700), 'rgba(207,231,220,0.75)', sx + sw + 10 + ow + 4, t + h / 2 - 1, 30, 0.8);
+    x += teamW;
 
     // batters
-    rect(c, x, t, 270, h, K.white);
+    var batW = 296;
     function batter(b, on, cy) {
       if (!b) return;
-      var bx = x + 16;
+      var bx = x + 18;
       if (on) {
-        c.beginPath(); c.moveTo(bx, cy - 6); c.lineTo(bx + 8, cy); c.lineTo(bx, cy + 6); c.closePath();
-        c.fillStyle = K.six; c.fill();
-        bx += 12;
+        c.beginPath(); c.moveTo(bx, cy - 5); c.lineTo(bx + 7, cy); c.lineTo(bx, cy + 5); c.closePath();
+        c.fillStyle = K.gold; c.fill();
       }
-      var rx = x + 270 - 16 - 40;
-      textC(c, '(' + (b.balls || 0) + ')', inter(13, 400), K.muted, rx + 4, cy);
-      var runs = String(b.runs || 0), rw = measure(c, runs, grot(20, 700));
-      textC(c, runs, grot(20, 700), K.ink, rx - rw, cy);
-      textC(c, b.name, inter(16, on ? 700 : 500), K.ink, bx, cy, rx - rw - 8 - bx);
+      bx += 13;
+      var balls = String(b.balls || 0), bw2 = measure(c, balls, inter(12, 500));
+      var rx = x + batW - 18 - bw2;
+      textC(c, balls, inter(12, 500), FAINT, rx, cy + 1);
+      var runs = String(b.runs || 0), rw = measure(c, runs, grot(18, 700));
+      textC(c, runs, grot(18, 700), K.white, rx - 6 - rw, cy);
+      textC(c, b.name, inter(15, on ? 700 : 500), on ? K.white : DIM, bx, cy, rx - 6 - rw - 12 - bx);
     }
-    batter(d.striker, true, t + 25);
-    batter(d.nonStriker, false, t + 52);
-    x += 270;
-    rect(c, x, t, 1, h, K.line);
+    batter(d.striker, true, r1);
+    batter(d.nonStriker, false, r2);
+    x += batW;
+    rect(c, x, t + 12, 1, h - 24, SEP);
 
-    // bowler
-    rect(c, x, t, 200, h, K.g50);
-    text(c, 'BOWLER', inter(11, 700), K.muted, x + 16, t + 11, 2000, 1.1);
-    text(c, d.bowlerName || '', inter(16, 600), K.ink, x + 16, t + 27, 170);
-    if (d.bowlerFigures) {
-      var fw = text(c, d.bowlerFigures, grot(20, 700), K.ink, x + 16, t + 49);
-      text(c, '(' + (d.bowlerOvers || '') + ')', inter(13, 500), K.muted, x + 16 + fw + 6, t + 53);
+    // bowler: name, then figures
+    var bowlW = 186;
+    if (d.bowlerName) {
+      circle(c, x + 22, r1, 5, K.red);
+      c.save(); c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 1;
+      c.beginPath(); c.arc(x + 22, r1, 5, -0.9, 0.9); c.stroke(); c.restore();
+      textC(c, d.bowlerName, inter(15, 600), K.white, x + 34, r1, bowlW - 34 - 14);
     }
-    x += 200;
-    rect(c, x, t, 1, h, K.line);
+    if (d.bowlerFigures) {
+      var fw = measure(c, d.bowlerFigures, grot(18, 700));
+      textC(c, d.bowlerFigures, grot(18, 700), K.white, x + 34, r2);
+      if (d.bowlerOvers) textC(c, d.bowlerOvers + ' ov', inter(12, 500), FAINT, x + 34 + fw + 8, r2 + 1);
+    }
+    x += bowlW;
+    rect(c, x, t + 12, 1, h - 24, SEP);
 
     // this over
-    var eqW = 210, overW = right - eqW - x;
-    rect(c, x, t, overW, h, K.white);
-    text(c, 'THIS OVER', inter(11, 700), K.muted, x + 16, t + 13, 2000, 1.1);
-    var bx = x + 16, all = d.thisOver || [];
-    var labels = all.length > 7 ? all.slice(all.length - 7) : all;
-    for (var i = 0; i < labels.length; i++) bx += ball(c, labels[i], bx, t + 32, x + overW - 8) + 6;
+    var eqW = 220, overW = right - eqW - x;
+    text(c, 'THIS OVER', inter(10, 700), FAINT, x + 18, r1 - 6, 2000, 1.2);
+    var bx = x + 18, all = d.thisOver || [], maxR = x + overW - 12;
+    var labels = all.length > 8 ? all.slice(all.length - 8) : all;
+    for (var i = 0; i < labels.length; i++) bx += ball(c, labels[i], bx, r2, maxR) + 5;
     var legal = all.filter(function (l) { l = String(l); return l.indexOf('wd') < 0 && l.indexOf('nb') < 0; }).length;
-    for (var j = legal; j < (d.ballsPerOver || 6) && bx + 28 <= x + overW - 8; j++) {
-      circle(c, bx + 14, t + 46, 13.5, K.ballLine, true);
-      bx += 34;
+    for (var j = legal; j < (d.ballsPerOver || 6) && bx + 24 <= maxR; j++) {
+      c.save(); c.strokeStyle = 'rgba(255,255,255,0.28)'; c.lineWidth = 1.5;
+      c.beginPath(); c.arc(bx + 12, r2, 10.5, 0, Math.PI * 2); c.stroke(); c.restore();
+      bx += 29;
     }
     x += overW;
 
-    // equation
+    // target or run rate
     rect(c, x, t, eqW, h, K.g700);
-    text(c, d.equation || '', grot(18, 700), K.white, x + 16, t + 21, eqW - 24);
-    text(c, d.rates || '', inter(13, 500), K.pale, x + 16, t + 46, eqW - 24);
+    text(c, d.equation || '', grot(18, 700), K.white, x + 18, r1 - 10, eqW - 30);
+    text(c, d.rates || '', inter(12, 500), K.pale, x + 18, r2 - 7, eqW - 30);
 
     // ticker
-    rect(c, left, t + h, right - left, 30, K.night);
-    var brand = 'Scored live with Club Manager', bw = measure(c, brand, inter(13, 500));
-    textC(c, brand, inter(13, 500), K.grey, right - 16 - bw, t + h + 15);
-    textC(c, d.ticker || '', inter(13, 600), K.gold, left + 16, t + h + 15, right - left - 48 - bw);
+    var ty = t + h;
+    rect(c, left, ty, right - left, TICK_H, 'rgba(5,12,9,0.92)');
+    var brand = 'Club Manager', bw = measure(c, brand, inter(11, 600), 0.4);
+    textC(c, brand, inter(11, 600), FAINT, right - 16 - bw, ty + TICK_H / 2, 2000, 0.4);
+    circle(c, right - 16 - bw - 9, ty + TICK_H / 2, 3, K.green);
+    textC(c, d.ticker || '', inter(12, 600), K.gold, left + 18, ty + TICK_H / 2, right - left - 60 - bw);
     c.restore();
   }
 
@@ -718,7 +745,7 @@
       });
       if (fresh.length) feed(c, fresh, 32, STRIP_TOP - 12 - 68 - 16, 420);
     }
-    if (set.reactions !== false && fans.reactions != null && y < PILL_Y - 40) reactions(c, fans, opt.bubbles, now, Math.max(y, 160));
+    if (set.reactions === true && fans.reactions > 0 && y < PILL_Y - 40) reactions(c, fans, opt.bubbles, now, Math.max(y, 160));
   }
 
   function draw(c, d, opt) {
@@ -734,7 +761,11 @@
     top(c, d, opt.fans);
     if (d.card) {
       var cardTop = card(c, d.card);
-      if (opt.fans) fansCard(c, d, opt.fans, 1248 - 420, cardTop - 16, 420);
+      // Fan stats only when the scorer shows reactions or comments, or ran a poll.
+      var set = d.fans || {};
+      if (opt.fans && (set.reactions === true || set.comments === 'all' || (d.poll && d.poll.until))) {
+        fansCard(c, d, opt.fans, 1248 - 420, cardTop - 16, 420);
+      }
     } else {
       fanLayer(c, d, opt);
       strip(c, d);

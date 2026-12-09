@@ -80,7 +80,7 @@ class LiveFans {
 class FanSettings {
   bool viewers, reactions;
   String comments; // all | picked | off
-  FanSettings({this.viewers = true, this.reactions = true, this.comments = 'picked'});
+  FanSettings({this.viewers = true, this.reactions = false, this.comments = 'picked'});
 
   Map<String, dynamic> toJson() => {'viewers': viewers, 'reactions': reactions, 'comments': comments};
 
@@ -89,7 +89,7 @@ class FanSettings {
     final c = '${m['comments'] ?? ''}';
     return FanSettings(
       viewers: m['viewers'] != false,
-      reactions: m['reactions'] != false,
+      reactions: m['reactions'] == true,
       comments: const ['all', 'picked', 'off'].contains(c) ? c : 'picked',
     );
   }

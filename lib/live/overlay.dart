@@ -195,6 +195,15 @@ class OverlayData {
   }
 }
 
+/// The batting side's short code on the strip: "LIO" for Lions, "EG" for
+/// Eagles Gulberg, "RCB" for three words.
+String teamCode(String team, [String fallback = '?']) {
+  final p = team.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (p.isEmpty) return fallback.toUpperCase();
+  if (p.length == 1) return p.first.substring(0, math.min(3, p.first.length)).toUpperCase();
+  return p.take(3).map((w) => w[0]).join().toUpperCase();
+}
+
 String _initials(String name) {
   final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
   if (parts.isEmpty) return '?';
@@ -566,7 +575,6 @@ class OverlayCard {
 class _K {
   static const g900 = Color(0xFF0B3D2E);
   static const g700 = Color(0xFF0F5C46);
-  static const g50 = Color(0xFFEFF7F3);
   static const ink = Color(0xFF13201B);
   static const muted = Color(0xFF53625C);
   static const line = Color(0xFFD9E1DC);
@@ -578,10 +586,6 @@ class _K {
   static const gold = Color(0xFFF6C453);
   static const night = Color(0xFF13201B);
   static const grey = Color(0xFFC9D6D0);
-  static const extraBg = Color(0xFFFFF1D6);
-  static const extraLine = Color(0xFFE9C98A);
-  static const ballLine = Color(0xFFB9C6C0);
-  static const dark = Color(0xC70B1A14);
 }
 
 /// Draws the overlay for a 1280 × 720 frame. A bigger frame (1920 × 1080) is
@@ -662,125 +666,153 @@ class OverlayPainter extends CustomPainter {
 
   // ---- top chips
 
+  static const _glass = Color(0xCC0A1410); // rgba(10,20,16,.80)
+  static const _bar = Color(0xED0C1612); // rgba(12,22,18,.93)
+  static const _sep = Color(0x1FFFFFFF);
+  static const _dim = Color(0x9EFFFFFF);
+  static const _faint = Color(0x73FFFFFF);
+  static const _white = Color(0xFFFFFFFF);
+
+  /// LIVE on the left, the club on the right. Nothing else, so the picture
+  /// stays clear.
   void _top(Canvas c) {
-    // LIVE + title, top left
-    final live = _tp('● LIVE', _inter(14, 700, const Color(0xFFFFFFFF)), spacing: .8);
-    _rect(c, Rect.fromLTWH(32, 24, live.width + 24, 31), _K.red, 6);
-    live.paint(c, Offset(44, 24 + (31 - live.height) / 2));
-    if (d.title.isNotEmpty) {
-      final t = _tp(d.title, _inter(14, 600, const Color(0xFFFFFFFF)), max: 520);
-      final x = 32 + live.width + 24 + 8;
-      _rect(c, Rect.fromLTWH(x, 24, t.width + 24, 31), _K.dark, 6);
-      t.paint(c, Offset(x + 12, 24 + (31 - t.height) / 2));
-    }
+    const y = 24.0, h = 30.0;
+    final live = _tp('LIVE', _inter(13, 800, _white), spacing: 1.2);
+    final lw = live.width + 38;
+    c.drawShadow(Path()..addRRect(RRect.fromLTRBR(32, y, 32 + lw, y + h, const Radius.circular(8))),
+        const Color(0xFF000000), 3, false);
+    _rect(c, Rect.fromLTWH(32, y, lw, h), _K.red, 8);
+    c.drawCircle(const Offset(32 + 15, y + h / 2), 4.5, Paint()..color = _white);
+    live.paint(c, Offset(32 + 26, y + (h - live.height) / 2));
     if (d.club.isNotEmpty) {
-      final t = _tp(d.club, _inter(13, 600, const Color(0xFFFFFFFF)), max: 300);
-      final w = t.width + 12 + 28 + 8 + 6;
+      final t = _tp(d.club, _inter(13, 600, _white), max: 220);
+      final w = 4 + 24 + 8 + t.width + 12;
       final x = 1280 - 32 - w;
-      _rect(c, Rect.fromLTWH(x, 24, w, 40), _K.dark, 20);
-      c.drawCircle(Offset(x + 6 + 14, 44), 14, Paint()..color = const Color(0xFFFFFFFF));
-      final ini = _tp(_initials(d.club), _inter(11, 700, _K.g700));
-      ini.paint(c, Offset(x + 20 - ini.width / 2, 44 - ini.height / 2));
-      t.paint(c, Offset(x + 6 + 28 + 8, 44 - t.height / 2));
+      _rect(c, Rect.fromLTWH(x, y, w, h), _glass, 15);
+      c.drawCircle(Offset(x + 4 + 12, y + h / 2), 12, Paint()..color = _white);
+      final ini = _tp(_initials(d.club), _inter(10, 800, _K.g700));
+      ini.paint(c, Offset(x + 16 - ini.width / 2, y + h / 2 - ini.height / 2));
+      t.paint(c, Offset(x + 4 + 24 + 8, y + h / 2 - t.height / 2));
     }
   }
 
   // ---- the strip
+  //
+  // One dark glass bar: the batting side on brand green at the left, then
+  // batters, bowler and this over in two aligned rows, and the target or run
+  // rate on the right. A slim line under it carries the ticker.
 
-  static const _stripTop = 720.0 - 24 - 106; // 76 main + 30 ticker
+  static const _mainH = 64.0, _tickH = 26.0;
+  static const _stripTop = 720.0 - 24 - _mainH - _tickH;
 
   void _strip(Canvas c) {
-    const left = 32.0, right = 1248.0, top = _stripTop, h = 76.0;
-    final outer = RRect.fromLTRBR(left, top, right, top + 106, const Radius.circular(10));
+    const left = 32.0, right = 1248.0, top = _stripTop, h = _mainH;
+    const r1 = top + 21, r2 = top + 44;
+    final outer = RRect.fromLTRBR(left, top, right, top + h + _tickH, const Radius.circular(14));
     _shadow(c, outer);
     c.save();
     c.clipRRect(outer);
+    _rect(c, const Rect.fromLTWH(left, top, right - left, h), _bar);
 
-    // team
+    // batting side
     var x = left;
-    _rect(c, Rect.fromLTWH(x, top, 310, h), _K.g900);
-    c.drawCircle(Offset(x + 16 + 22, top + h / 2), 22, Paint()..color = const Color(0xFFFFFFFF));
-    final ini = _tp(d.teamShort, _inter(15, 700, _K.g700));
-    ini.paint(c, Offset(x + 38 - ini.width / 2, top + h / 2 - ini.height / 2));
-    _text(c, d.team.toUpperCase(), _inter(13, 700, _K.pale), x + 72, top + 12, max: 220, spacing: 1.5);
-    final sw = _text(c, '${d.score}/${d.wickets}', _grot(36, 700, const Color(0xFFFFFFFF)), x + 72, top + 32);
-    _text(c, '${d.overs} ov', _inter(16, 500, _K.pale), x + 72 + sw + 6, top + 44, max: 310 - 72 - sw - 16);
-    x += 310;
+    const teamW = 270.0;
+    c.drawRect(
+        const Rect.fromLTWH(left, top, teamW, h),
+        Paint()
+          ..shader = ui.Gradient.linear(const Offset(left, top), const Offset(left + teamW, top), [_K.g900, _K.g700]));
+    _rect(c, const Rect.fromLTWH(left, top, 5, h), _K.gold);
+    final code = _tp(teamCode(d.team, d.teamShort), _grot(20, 700, const Color(0xDBFFFFFF)), max: 70, spacing: 1);
+    code.paint(c, Offset(x + 22, top + h / 2 - code.height / 2));
+    final sx = x + 22 + math.max(code.width, 36) + 14;
+    final score = _tp('${d.score}/${d.wickets}', _grot(34, 700, _white));
+    score.paint(c, Offset(sx, top + h / 2 - score.height / 2));
+    final ov = _tp(d.overs, _grot(17, 600, _K.pale), max: math.max(10, teamW - (sx - x) - score.width - 40));
+    ov.paint(c, Offset(sx + score.width + 10, top + h / 2 - ov.height / 2 + 4));
+    _textC(c, 'OV', _inter(10, 700, const Color(0xBFCFE7DC)), sx + score.width + 10 + ov.width + 4, top + h / 2 + 4,
+        spacing: .8);
+    x += teamW;
 
     // batters
-    _rect(c, Rect.fromLTWH(x, top, 270, h), const Color(0xFFFFFFFF));
+    const batW = 296.0;
     void batter(OverlayBatter? b, bool on, double cy) {
       if (b == null) return;
-      var bx = x + 16;
+      var bx = x + 18;
       if (on) {
         final p = Path()
-          ..moveTo(bx, cy - 6)
-          ..lineTo(bx + 8, cy)
-          ..lineTo(bx, cy + 6)
+          ..moveTo(bx, cy - 5)
+          ..lineTo(bx + 7, cy)
+          ..lineTo(bx, cy + 5)
           ..close();
-        c.drawPath(p, Paint()..color = _K.six);
-        bx += 12;
+        c.drawPath(p, Paint()..color = _K.gold);
       }
-      final balls = _tp('(${b.balls})', _inter(13, 400, _K.muted));
-      final runs = _tp('${b.runs}', _grot(20, 700, _K.ink));
-      final rx = x + 270 - 16 - 40;
-      balls.paint(c, Offset(rx + 4, cy - balls.height / 2 + 1));
-      runs.paint(c, Offset(rx - runs.width, cy - runs.height / 2));
-      _textC(c, b.name, _inter(16, on ? 700 : 500, _K.ink), bx, cy, max: rx - runs.width - 8 - bx);
+      bx += 13;
+      final balls = _tp('${b.balls}', _inter(12, 500, _faint));
+      final rx = x + batW - 18 - balls.width;
+      balls.paint(c, Offset(rx, cy - balls.height / 2 + 1));
+      final runs = _tp('${b.runs}', _grot(18, 700, _white));
+      runs.paint(c, Offset(rx - 6 - runs.width, cy - runs.height / 2));
+      _textC(c, b.name, _inter(15, on ? 700 : 500, on ? _white : _dim), bx, cy,
+          max: math.max(10, rx - 6 - runs.width - 12 - bx));
     }
 
-    batter(d.striker, true, top + 25);
-    batter(d.nonStriker, false, top + 52);
-    x += 270;
-    _rect(c, Rect.fromLTWH(x, top, 1, h), _K.line);
+    batter(d.striker, true, r1);
+    batter(d.nonStriker, false, r2);
+    x += batW;
+    _rect(c, Rect.fromLTWH(x, top + 12, 1, h - 24), _sep);
 
-    // bowler
-    _rect(c, Rect.fromLTWH(x, top, 200, h), _K.g50);
-    _text(c, 'BOWLER', _inter(11, 700, _K.muted), x + 16, top + 10, spacing: 1.1);
-    _text(c, d.bowlerName, _inter(16, 600, _K.ink), x + 16, top + 26, max: 170);
+    // bowler: name, then figures
+    const bowlW = 186.0;
+    if (d.bowlerName.isNotEmpty) {
+      c.drawCircle(Offset(x + 22, r1), 5, Paint()..color = _K.red);
+      _textC(c, d.bowlerName, _inter(15, 600, _white), x + 34, r1, max: bowlW - 34 - 14);
+    }
     if (d.bowlerFigures.isNotEmpty) {
-      final fw = _text(c, d.bowlerFigures, _grot(20, 700, _K.ink), x + 16, top + 48);
-      _text(c, '(${d.bowlerOvers})', _inter(13, 500, _K.muted), x + 16 + fw + 6, top + 50);
+      final fw = _textC(c, d.bowlerFigures, _grot(18, 700, _white), x + 34, r2);
+      if (d.bowlerOvers.isNotEmpty) _textC(c, '${d.bowlerOvers} ov', _inter(12, 500, _faint), x + 34 + fw + 8, r2 + 1);
     }
-    x += 200;
-    _rect(c, Rect.fromLTWH(x, top, 1, h), _K.line);
+    x += bowlW;
+    _rect(c, Rect.fromLTWH(x, top + 12, 1, h - 24), _sep);
 
     // this over
-    final eqW = 210.0;
+    const eqW = 220.0;
     final overW = right - eqW - x;
-    _rect(c, Rect.fromLTWH(x, top, overW, h), const Color(0xFFFFFFFF));
-    _text(c, 'THIS OVER', _inter(11, 700, _K.muted), x + 16, top + 12, spacing: 1.1);
-    var bx = x + 16;
-    final labels = d.thisOver.length > 7 ? d.thisOver.sublist(d.thisOver.length - 7) : d.thisOver;
+    _text(c, 'THIS OVER', _inter(10, 700, _faint), x + 18, r1 - 6, spacing: 1.2);
+    var bx = x + 18;
+    final maxR = x + overW - 12;
+    final labels = d.thisOver.length > 8 ? d.thisOver.sublist(d.thisOver.length - 8) : d.thisOver;
     for (final l in labels) {
-      bx += _ball(c, l, bx, top + 32, maxRight: x + overW - 8) + 6;
+      bx += _ball(c, l, bx, r2, maxRight: maxR) + 5;
     }
     // empty slots for the balls still to come
     final legal = d.thisOver.where((l) => !l.contains('wd') && !l.contains('nb')).length;
-    for (var i = legal; i < d.ballsPerOver && bx + 28 <= x + overW - 8; i++) {
-      c.drawCircle(Offset(bx + 14, top + 46), 13.5,
+    for (var i = legal; i < d.ballsPerOver && bx + 24 <= maxR; i++) {
+      c.drawCircle(Offset(bx + 12, r2), 10.5,
           Paint()
             ..style = PaintingStyle.stroke
-            ..color = _K.ballLine);
-      bx += 34;
+            ..strokeWidth = 1.5
+            ..color = const Color(0x47FFFFFF));
+      bx += 29;
     }
     x += overW;
 
-    // equation
+    // target or run rate
     _rect(c, Rect.fromLTWH(x, top, eqW, h), _K.g700);
-    _text(c, d.equation, _grot(18, 700, const Color(0xFFFFFFFF)), x + 16, top + 20, max: eqW - 24);
-    _text(c, d.rates, _inter(13, 500, _K.pale), x + 16, top + 44, max: eqW - 24);
+    _textC(c, d.equation, _grot(18, 700, _white), x + 18, r1, max: eqW - 30);
+    _textC(c, d.rates, _inter(12, 500, _K.pale), x + 18, r2, max: eqW - 30);
 
     // ticker
-    _rect(c, Rect.fromLTWH(left, top + h, right - left, 30), _K.night);
-    final brand = _tp('Scored live with Club Manager', _inter(13, 500, _K.grey));
-    brand.paint(c, Offset(right - 16 - brand.width, top + h + 15 - brand.height / 2));
-    _textC(c, d.ticker, _inter(13, 600, _K.gold), left + 16, top + h + 15, max: right - left - 48 - brand.width);
+    const ty = top + h;
+    _rect(c, const Rect.fromLTWH(left, ty, right - left, _tickH), const Color(0xEB050C09));
+    final brand = _tp('Club Manager', _inter(11, 600, _faint), spacing: .4);
+    brand.paint(c, Offset(right - 16 - brand.width, ty + _tickH / 2 - brand.height / 2));
+    c.drawCircle(Offset(right - 16 - brand.width - 9, ty + _tickH / 2), 3, Paint()..color = _K.green);
+    _textC(c, d.ticker, _inter(12, 600, _K.gold), left + 18, ty + _tickH / 2, max: right - left - 60 - brand.width);
     c.restore();
   }
 
-  /// One ball chip; returns its width.
-  double _ball(Canvas c, String label, double x, double y, {required double maxRight}) {
+  /// One ball of this over, centred on [cy]; returns its width.
+  double _ball(Canvas c, String label, double x, double cy, {required double maxRight}) {
     final isW = label.contains('W');
     final four = label == '4', six = label == '6';
     final extra = !isW && RegExp(r'(wd|nb|b|lb)').hasMatch(label);
@@ -791,21 +823,13 @@ class OverlayPainter extends CustomPainter {
             : six
                 ? _K.six
                 : extra
-                    ? _K.extraBg
-                    : const Color(0xFFFFFFFF);
-    final fg = (isW || four || six) ? const Color(0xFFFFFFFF) : _K.ink;
-    final t = _tp(label, _inter(13, 700, fg));
-    final w = math.max(28.0, t.width + 12);
+                    ? const Color(0x33F6C453)
+                    : const Color(0x24FFFFFF);
+    final t = _tp(label, _inter(label.length > 2 ? 11 : 12, 700, extra ? _K.gold : _white));
+    final w = math.max(24.0, t.width + 12);
     if (x + w > maxRight) return 0;
-    final r = RRect.fromLTRBR(x, y, x + w, y + 28, const Radius.circular(14));
-    c.drawRRect(r, Paint()..color = bg);
-    if (!(isW || four || six)) {
-      c.drawRRect(r.deflate(.5),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..color = extra ? _K.extraLine : _K.ballLine);
-    }
-    t.paint(c, Offset(x + (w - t.width) / 2, y + 14 - t.height / 2));
+    c.drawRRect(RRect.fromLTRBR(x, cy - 12, x + w, cy + 12, const Radius.circular(12)), Paint()..color = bg);
+    t.paint(c, Offset(x + (w - t.width) / 2, cy - t.height / 2));
     return w;
   }
 

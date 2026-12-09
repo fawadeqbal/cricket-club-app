@@ -110,7 +110,9 @@ svg.i.fb{color:var(--fb)}
 .cam.full .frame{width:100%;height:100%;aspect-ratio:auto}
 body.is-full{overflow:hidden}
 .cam.full .hud{display:block;position:absolute;inset:0;pointer-events:none;color:#fff;transition:opacity .25s}
-.hud-top{position:absolute;top:calc(14px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));right:190px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+/* top centre: the score overlay keeps its LIVE badge top left and the club top right */
+.hud-top{position:absolute;top:calc(14px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);max-width:calc(100% - 400px);display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px}
+@media (max-width:700px){.hud-top{max-width:calc(100% - 140px)}}
 .hud .pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:14px;background:rgba(11,26,20,.72);font-size:13px}
 .hud .badge{align-self:center}
 .hud-btns{position:absolute;right:calc(16px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:auto}
