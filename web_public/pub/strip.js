@@ -243,21 +243,54 @@
   // ---------------------------------------------------------------- strip
   var STRIP_TOP = H - 24 - 106;
 
-  function ball(c, label, x, y, maxRight) {
-    label = String(label);
+  // One ball chip, [s] times its normal 28px size; returns its width.
+  function ball(c, label, x, y, maxRight, s) {
+    label = String(label); s = s || 1;
     var isW = label.indexOf('W') >= 0, four = label === '4', six = label === '6';
-    var extra = !isW && /(wd|nb|b|lb)/.test(label);
-    var bg = isW ? K.red : four ? K.four : six ? K.six : extra ? K.extraBg : K.white;
-    var fg = (isW || four || six) ? K.white : K.ink;
-    var w = Math.max(28, measure(c, label, inter(13, 700)) + 12);
-    if (x + w > maxRight) return 0;
-    rect(c, x, y, w, 28, bg, 14);
+    var more = label.charAt(0) === '+';
+    var extra = !isW && !more && /(wd|nb|b|lb)/.test(label);
+    var bg = isW ? K.red : four ? K.four : six ? K.six : extra ? K.extraBg : more ? K.g50 : K.white;
+    var fg = (isW || four || six) ? K.white : more ? K.muted : K.ink;
+    var size = 28 * s, font = inter(13 * s, 700);
+    var w = Math.max(size, measure(c, label, font) + 12 * s);
+    if (x + w > maxRight + 0.5) return 0;
+    rect(c, x, y, w, size, bg, size / 2);
     if (!(isW || four || six)) {
-      rr(c, x + 0.5, y + 0.5, w - 1, 27, 13.5);
+      rr(c, x + 0.5, y + 0.5, w - 1, size - 1, size / 2 - 0.5);
       c.strokeStyle = extra ? K.extraLine : K.ballLine; c.lineWidth = 1; c.stroke();
     }
-    textM(c, label, inter(13, 700), fg, x + w / 2, y + 14);
+    textM(c, label, font, fg, x + w / 2, y + size / 2);
     return w;
+  }
+
+  // Fits an over's balls into [avail] px. Wides and no-balls can stretch an
+  // over to 10 or more balls, so the chips shrink first, and past that the
+  // oldest fold into a "+n" chip: the newest ball is always on screen.
+  function fitBalls(c, labels, avail, gap) {
+    var scales = [1, 0.86, 0.74];
+    function cw(l, s) { return Math.max(28 * s, measure(c, String(l), inter(13 * s, 700)) + 12 * s); }
+    function total(ls, s, lead) {
+      var t = lead ? cw(lead, s) + gap * s : 0;
+      ls.forEach(function (l, i) { t += cw(l, s) + (i ? gap * s : 0); });
+      return t;
+    }
+    for (var k = 0; k < scales.length; k++) if (total(labels, scales[k]) <= avail) return { s: scales[k], hidden: 0 };
+    var s = scales[scales.length - 1];
+    for (var h = 1; h < labels.length; h++) if (total(labels.slice(h), s, '+' + h) <= avail) return { s: s, hidden: h };
+    return { s: s, hidden: Math.max(0, labels.length - 1) };
+  }
+
+  // Draws [labels] from [x], centred on [cy], within [avail] px. Returns the
+  // x after the last chip and the scale used.
+  function ballRow(c, labels, x, cy, avail, gap, last) {
+    var f = fitBalls(c, labels, avail, gap), s = f.s, bx = x, end = x + avail;
+    if (f.hidden) bx += ball(c, '+' + f.hidden, bx, cy - 14 * s, end, s) + gap * s;
+    var shown = labels.slice(f.hidden);
+    for (var i = 0; i < shown.length; i++) {
+      var w = i === shown.length - 1 && last ? last(shown[i], bx, s) : ball(c, shown[i], bx, cy - 14 * s, end, s);
+      bx += w + gap * s;
+    }
+    return { x: bx, s: s };
   }
 
   function strip(c, d, an) {
@@ -323,28 +356,25 @@
     var eqW = 210, overW = right - eqW - x;
     rect(c, x, t, overW, h, K.white);
     text(c, 'THIS OVER', inter(11, 700), K.muted, x + 16, t + 13, 2000, 1.1);
-    var bx = x + 16, all = d.thisOver || [];
-    var labels = all.length > 7 ? all.slice(all.length - 7) : all;
-    for (var i = 0; i < labels.length; i++) {
+    var all = (d.thisOver || []).map(String);
+    var legal = all.filter(function (l) { return l.indexOf('wd') < 0 && l.indexOf('nb') < 0; }).length;
+    var row = ballRow(c, all, x + 16, t + 46, overW - 24, 6, an.ball < BALL_POP ? function (lb, bx, s) {
       // The ball just bowled pops in with a ring around it.
-      if (i === labels.length - 1 && an.ball < BALL_POP) {
-        var lb = String(labels[i]), bw0 = Math.max(28, measure(c, lb, inter(13, 700)) + 12), bcx = bx + bw0 / 2;
-        var ring = seg(an.ball, 120, BALL_POP);
-        if (ring > 0 && ring < 1) {
-          c.save(); c.globalAlpha = 1 - ring; c.strokeStyle = K.gold; c.lineWidth = 2;
-          c.beginPath(); c.arc(bcx, t + 46, 14 + ring * 14, 0, Math.PI * 2); c.stroke(); c.restore();
-        }
-        var bwDrawn = 0;
-        zoom(c, bcx, t + 46, back(seg(an.ball, 0, 340)), function () { bwDrawn = ball(c, lb, bx, t + 32, x + overW - 8); });
-        bx += (bwDrawn || bw0) + 6;
-      } else {
-        bx += ball(c, labels[i], bx, t + 32, x + overW - 8) + 6;
+      var bw0 = Math.max(28 * s, measure(c, lb, inter(13 * s, 700)) + 12 * s), bcx = bx + bw0 / 2;
+      var ring = seg(an.ball, 120, BALL_POP);
+      if (ring > 0 && ring < 1) {
+        c.save(); c.globalAlpha = 1 - ring; c.strokeStyle = K.gold; c.lineWidth = 2;
+        c.beginPath(); c.arc(bcx, t + 46, 14 * s + ring * 14, 0, Math.PI * 2); c.stroke(); c.restore();
       }
-    }
-    var legal = all.filter(function (l) { l = String(l); return l.indexOf('wd') < 0 && l.indexOf('nb') < 0; }).length;
-    for (var j = legal; j < (d.ballsPerOver || 6) && bx + 28 <= x + overW - 8; j++) {
-      circle(c, bx + 14, t + 46, 13.5, K.ballLine, true);
-      bx += 34;
+      var drawn = 0;
+      zoom(c, bcx, t + 46, back(seg(an.ball, 0, 340)), function () { drawn = ball(c, lb, bx, t + 46 - 14 * s, x + overW - 8, s); });
+      return drawn || bw0;
+    } : null);
+    // Empty slots for the legal balls still to come, while there is room.
+    var bx = row.x, rs = row.s;
+    for (var j = legal; j < (d.ballsPerOver || 6) && bx + 28 * rs <= x + overW - 8; j++) {
+      circle(c, bx + 14 * rs, t + 46, 13.5 * rs, K.ballLine, true);
+      bx += 34 * rs;
     }
     x += overW;
 
@@ -974,6 +1004,16 @@
   function wicketDot(c, x, y) { circle(c, x, y, 5.5, K.white); circle(c, x, y, 4, K.red); }
 
   // Runs per over as bars; the last over in gold, wickets as red dots.
+  // Which over numbers to label under a bar chart: all of a short innings,
+  // every other one up to 26 overs, then every 5th. The latest over is always
+  // labelled, and a regular label too close to it is dropped (no "4748").
+  function overTick(j, n) {
+    var step = n <= 12 ? 1 : n <= 26 ? 2 : 5;
+    if (j === n - 1) return true;
+    var on = step === 1 || (step === 2 ? j % 2 === 0 : j === 0 || (j + 1) % step === 0);
+    return on && n - 1 - j >= step / 2;
+  }
+
   function manhattan(c, x, y, w, h, per, wk, overs) {
     per = per || []; var n = Math.max(per.length, overs || 0, 1);
     var max = 6; for (var i = 0; i < per.length; i++) max = Math.max(max, per[i]);
@@ -989,7 +1029,7 @@
       var bx = pl + j * slot + (slot - bw) / 2, bh = Math.max(per[j] ? 2 : 0, ph * per[j] / max);
       if (bh > 0) rect(c, bx, pb - bh, bw, bh, j === per.length - 1 ? K.gold : (j % 2 ? '#157A5C' : '#3E9B7A'), Math.min(3, bw / 2));
       if ((wk || []).indexOf(j) >= 0) wicketDot(c, bx + bw / 2, pb - bh - 9);
-      if (n <= 12 || j % 2 === 0 || j === per.length - 1) textM(c, String(j + 1), inter(10, 500), G.tick, bx + bw / 2, pb + 9);
+      if (overTick(j, per.length)) textM(c, String(j + 1), inter(10, 500), G.tick, bx + bw / 2, pb + 9);
     }
   }
 
@@ -1167,19 +1207,14 @@
     gPanel(c, x, y, w, h);
     var yy = y + gHead(c, x, y, w, { kind: 'over', tag: g.tag, title: g.title, score: g.score });
     gLab(c, 'This over', x + 24, yy + 23);
-    var bx = x + 120;
-    (g.balls || []).forEach(function (l) { var bw = ball(c, l, bx, yy + 15, x + w - 200); if (bw) bx += bw + 8; });
-    if (g.partnership) {
-      var pw = measure(c, g.partnership, inter(15, 700));
-      text(c, g.partnership, inter(15, 700), K.ink, x + w - 24 - pw, yy + 21);
-      var lw = measure(c, 'Partnership ', inter(13, 400));
-      text(c, 'Partnership ', inter(13, 400), K.muted, x + w - 24 - pw - lw, yy + 23);
-    }
+    // The whole row is for the balls (an over with extras can run to 12 or
+    // more); the partnership sits with the stats below.
+    ballRow(c, (g.balls || []).map(String), x + 120, yy + 29, w - 144, 8);
     yy += 58;
     gLab(c, 'Runs per over', x + 24, yy);
     manhattan(c, x + 16, yy + 14, w - 40, chartH - 14, g.perOver, g.wkOvers, 0);
     yy += chartH + 12;
-    gStats(c, x, yy, w, g.stats, 64);
+    gStats(c, x, yy, w, (g.stats || []).concat(g.partnership ? [['Partnership', g.partnership]] : []), 64);
   }
 
   function gProjected(c, x, w, g) {
@@ -1356,7 +1391,7 @@
   }
   function wagonLegend(c, x, y, shots) {
     var n = [0, 0, 0];
-    (shots || []).forEach(function (s) { n[s[1] >= 6 ? 2 : s[1] >= 4 ? 1 : 0] += s[1]; });
+    (shots || []).forEach(function (s) { n[s[1] >= 6 ? 2 : s[1] >= 4 ? 1 : 0] += 1; }); // shots, not runs
     [['1s-3s', '#B9C6C0', n[0]], ['Fours', G.blue, n[1]], ['Sixes', K.six, n[2]]].forEach(function (l, i) {
       circle(c, x + 5, y + 8 + i * 20, 5, l[1]);
       text(c, l[0] + ' ' + l[2], inter(12, 500), K.muted, x + 16, y + 1 + i * 20);
@@ -1394,12 +1429,13 @@
   function ballStrip(c, x, y, w, balls) {
     balls = balls || [];
     var n = balls.length; if (!n) return;
-    var bw = Math.max(3, Math.min(12, (w - n * 2) / n));
-    for (var i = 0; i < n && x + i * (bw + 2) + bw <= x + w; i++) {
+    // A long innings (80+ balls) packs tighter instead of losing its end.
+    var gap = n > 60 ? 1 : 2, bw = Math.min(12, (w - (n - 1) * gap) / n);
+    for (var i = 0; i < n; i++) {
       var r = balls[i];
       var col = r >= 6 ? K.six : r >= 4 ? G.blue : r > 0 ? '#3E9B7A' : '#C9D6D0';
       var h = r >= 6 ? 26 : r >= 4 ? 22 : r > 0 ? 10 + r * 3 : 6;
-      rect(c, x + i * (bw + 2), y + 26 - h, bw, h, col, 2);
+      rect(c, x + i * (bw + gap), y + 26 - h, bw, h, col, Math.min(2, bw / 2));
     }
   }
 

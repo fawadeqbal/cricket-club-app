@@ -976,20 +976,20 @@ class _ScoringScreenState extends State<ScoringScreen> {
       ]),
     );
 
-    final thisOverRow = SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(children: [
-        Pill(context.tr('this_over')),
-        for (final b in inn.thisOver) ...[const SizedBox(width: 6), BallChip(b.label)],
-        if (inn.thisOver.isEmpty && inn.overs.isNotEmpty) ...[
-          const SizedBox(width: 6),
-          for (final b in inn.overs.last) ...[
-            Opacity(opacity: .45, child: BallChip(b.label)),
-            const SizedBox(width: 4),
-          ]
-        ],
-      ]),
-    );
+    // Between overs the last over shows faded until the next ball.
+    final lastOver = inn.thisOver.isEmpty && inn.overs.isNotEmpty;
+    final thisOverRow = Row(children: [
+      Pill(context.tr('this_over')),
+      const SizedBox(width: 6),
+      Expanded(
+        child: lastOver
+            ? Opacity(opacity: .45, child: OverBalls([for (final b in inn.overs.last) b.label]))
+            : OverBalls(
+                [for (final b in inn.thisOver) b.label],
+                slots: inn.rules.ballsPerOver - inn.thisOver.where((b) => b.legal).length,
+              ),
+      ),
+    ]);
 
     final batterBowler = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Expanded(child: batterCell(striker, true)),
@@ -1277,13 +1277,18 @@ class _ScoringScreenState extends State<ScoringScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           decoration: BoxDecoration(color: C.g50, borderRadius: BorderRadius.circular(8)),
-          child: Text.rich(
-            TextSpan(children: [
-              TextSpan(text: k, style: T.inter(13, 400, C.ink)),
-              TextSpan(text: v, style: T.inter(13, 700, C.ink)),
-            ]),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          // The value never cuts off ("P'ship 102 (64)" on a small phone):
+          // the text shrinks to fit instead.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: k, style: T.inter(13, 400, C.ink)),
+                TextSpan(text: v, style: T.inter(13, 700, C.ink)),
+              ]),
+              maxLines: 1,
+            ),
           ),
         ),
       );

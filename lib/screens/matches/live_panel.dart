@@ -219,16 +219,8 @@ class RecentOversPanel extends StatelessWidget {
                   child: Row(
                     children: [
                       SizedBox(width: 48, child: Text(context.tr('ov_n', {'n': n}), style: T.inter(13, 600, C.ink))),
-                      Expanded(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              for (final b in balls) ...[Transform.scale(scale: .8, child: BallChip(b.label))],
-                            ],
-                          ),
-                        ),
-                      ),
+                      Expanded(child: OverBalls([for (final b in balls) b.label], size: 26, gap: 4)),
+                      const SizedBox(width: 8),
                       Text('${balls.fold<int>(0, (s, b) => s + b.total)}', style: T.inter(13, 600, C.muted)),
                     ],
                   ),

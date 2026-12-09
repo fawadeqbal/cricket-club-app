@@ -1,6 +1,10 @@
-import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'dart:math' as math;
 
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' hide TextDirection;
+
+import '../l10n/strings.dart';
+import '../live/ball_fit.dart';
 import '../theme/tokens.dart';
 
 final _fmt = NumberFormat('#,##0', 'en');
@@ -207,16 +211,19 @@ class ListRow extends StatelessWidget {
   );
 }
 
-/// Ball in the "this over" strip.
+/// Ball in the "this over" strip. [size] is its height; a "+n" label is the
+/// chip for older balls that [OverBalls] folded away.
 class BallChip extends StatelessWidget {
   final String label;
-  const BallChip(this.label, {super.key});
+  final double size;
+  const BallChip(this.label, {super.key, this.size = 32});
   @override
   Widget build(BuildContext context) {
     final isW = label.contains('W');
     final four = label == '4';
     final six = label == '6';
-    final extra = !isW && RegExp(r'(wd|nb|b|lb)').hasMatch(label);
+    final more = label.startsWith('+');
+    final extra = !isW && !more && RegExp(r'(wd|nb|b|lb)').hasMatch(label);
     final bg = isW
         ? C.danger
         : four
@@ -225,22 +232,105 @@ class BallChip extends StatelessWidget {
         ? C.six
         : extra
         ? C.dueBg
+        : more
+        ? C.g50
         : Colors.white;
-    final fg = (isW || four || six) ? Colors.white : C.ink;
-    // Sized to the label (a plain run is a 32px circle), never stretched to
-    // the row's width, so balls sit side by side and wrap onto a new row.
+    final fg = (isW || four || six) ? Colors.white : more ? C.muted : C.ink;
+    final k = size / 32;
+    // Sized to the label (a plain run is a circle), never stretched to the
+    // row's width, so balls sit side by side.
     return Container(
-      height: 32,
-      constraints: const BoxConstraints(minWidth: 32),
-      padding: const EdgeInsets.symmetric(horizontal: 6),
+      height: size,
+      constraints: BoxConstraints(minWidth: size),
+      padding: EdgeInsets.symmetric(horizontal: 6 * k),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(size / 2),
         border: (isW || four || six)
             ? null
             : Border.all(color: extra ? C.extraBallBorder : C.line),
       ),
-      child: Center(widthFactor: 1, child: Text(label, style: T.inter(13, 700, fg))),
+      child: Center(widthFactor: 1, child: Text(label, style: T.inter(13 * k, 700, fg))),
+    );
+  }
+}
+
+/// An over's balls on one line that fits its width. Wides and no-balls can
+/// make an over 10 or more balls long, so the chips shrink first, and past
+/// that the oldest fold into a "+n" chip: the newest ball always shows and
+/// nothing scrolls out of sight. [slots] empty rings mark the legal balls
+/// still to come, while there is room.
+class OverBalls extends StatelessWidget {
+  final List<String> labels;
+  final int slots;
+  final double size;
+  final double gap;
+  const OverBalls(this.labels, {super.key, this.slots = 0, this.size = 32, this.gap = 6});
+
+  @override
+  Widget build(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final k = size / 32;
+    double chipW(String l, double s) {
+      final tp = TextPainter(
+        text: TextSpan(text: l, style: T.inter(13 * k * s, 700, C.ink)),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+      )..layout();
+      // Text lays out to whole pixels, and a Container adds its 1px border
+      // on each side to the padding.
+      return math.max(size * s, tp.width.ceilToDouble() + 12 * k * s + 2);
+    }
+
+    return LayoutBuilder(builder: (context, box) {
+      final avail = box.maxWidth.isFinite ? box.maxWidth - 1 : double.infinity;
+      final fit = fitBalls(labels, avail, gap, chipW);
+      final s = fit.scale;
+      final shown = [if (fit.hidden > 0) '+${fit.hidden}', ...labels.skip(fit.hidden)];
+      var used = 0.0;
+      final children = <Widget>[];
+      for (final (i, l) in shown.indexed) {
+        if (children.isNotEmpty) children.add(SizedBox(width: gap * s));
+        final chip = BallChip(l, size: size * s);
+        // Tapping "+n" shows the whole over.
+        children.add(i == 0 && fit.hidden > 0
+            ? Semantics(
+                button: true,
+                label: context.tr('more_balls', {'n': fit.hidden}),
+                child: GestureDetector(onTap: () => _showAll(context), child: chip),
+              )
+            : chip);
+        used += chipW(l, s) + (children.length > 1 ? gap * s : 0);
+      }
+      for (var i = 0; i < slots && used + (gap + size) * s <= avail; i++) {
+        if (children.isNotEmpty) children.add(SizedBox(width: gap * s));
+        children.add(Container(
+          width: size * s,
+          height: size * s,
+          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: C.line)),
+        ));
+        used += (gap + size) * s;
+      }
+      return SizedBox(
+        height: size,
+        child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      );
+    });
+  }
+
+  void _showAll(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(context.tr('over_all_balls', {'n': labels.length}).toUpperCase(), style: T.label),
+            const SizedBox(height: 12),
+            Wrap(spacing: 6, runSpacing: 6, children: [for (final l in labels) BallChip(l)]),
+          ]),
+        ),
+      ),
     );
   }
 }

@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 
+import 'ball_fit.dart';
+
 /// Draws a stream graphic ([OverlayGraphic.toJson]) onto the 1280 × 720
 /// overlay, above the score strip. This is the same drawing as the camera
 /// page's (web_public/pub/strip.js, "graphics"), for streams from the
@@ -222,14 +224,18 @@ class GraphicPainter {
   List<Map<String, dynamic>> _maps(Object? v) => [for (final e in (v as List?) ?? const []) (e as Map).cast<String, dynamic>()];
   List<List<dynamic>> _rows(Object? v) => [for (final e in (v as List?) ?? const []) e as List];
 
-  double _ball(String l, double x, double y, double size, double maxRight) {
-    final isW = l.contains('W'), four = l == '4', six = l == '6';
-    final extra = !isW && RegExp(r'(wd|nb|b|lb)').hasMatch(l);
-    final bg = isW ? _red : four ? _blue : six ? _six : extra ? _extraBg : _white;
-    final fg = (isW || four || six) ? _white : _ink;
-    final st = _inter(13, 700, fg);
-    final w = math.max(size, _w(l, st) + 12);
-    if (x + w > maxRight) return 0;
+  double _chipW(String l, double s) => math.max(28 * s, _w(l, _inter(13 * s, 700, _ink)) + 12 * s);
+
+  /// One ball chip at [s] times its 28px size; returns its width.
+  double _ball(String l, double x, double y, double s, double maxRight) {
+    final isW = l.contains('W'), four = l == '4', six = l == '6', more = l.startsWith('+');
+    final extra = !isW && !more && RegExp(r'(wd|nb|b|lb)').hasMatch(l);
+    final bg = isW ? _red : four ? _blue : six ? _six : extra ? _extraBg : more ? _g50 : _white;
+    final fg = (isW || four || six) ? _white : more ? _muted : _ink;
+    final st = _inter(13 * s, 700, fg);
+    final size = 28 * s;
+    final w = math.max(size, _w(l, st) + 12 * s);
+    if (x + w > maxRight + .5) return 0;
     _rect(x, y, w, size, bg, size / 2);
     if (!(isW || four || six)) {
       c.drawRRect(
@@ -242,7 +248,28 @@ class GraphicPainter {
     return w;
   }
 
+  /// An over's balls from [x], centred on [cy], within [avail] (see [fitBalls]).
+  void _ballRow(List<String> labels, double x, double cy, double avail, double gap) {
+    final f = fitBalls(labels, avail, gap, _chipW);
+    final s = f.scale;
+    var bx = x;
+    for (final l in [if (f.hidden > 0) '+${f.hidden}', ...labels.skip(f.hidden)]) {
+      bx += _ball(l, bx, cy - 14 * s, s, x + avail) + gap * s;
+    }
+  }
+
   // ------------------------------------------------------------ charts
+
+  /// Which over numbers to label under a bar chart (same rule as strip.js):
+  /// all of a short innings, every other one up to 26 overs, then every 5th.
+  /// The latest over is always labelled, and a regular label too close to it
+  /// is dropped.
+  static bool _overTick(int j, int n) {
+    final step = n <= 12 ? 1 : n <= 26 ? 2 : 5;
+    if (j == n - 1) return true;
+    final on = step == 1 || (step == 2 ? j.isEven : j == 0 || (j + 1) % step == 0);
+    return on && n - 1 - j >= step / 2;
+  }
 
   void _manhattan(double x, double y, double w, double h, List<num> per, List<num> wk) {
     final n = math.max(per.length, 1);
@@ -265,7 +292,7 @@ class GraphicPainter {
       final col = j == per.length - 1 ? _gold : (j.isOdd ? const Color(0xFF157A5C) : const Color(0xFF3E9B7A));
       if (bh > 0) _rect(bx, pb - bh, bw, bh, col, math.min(3, bw / 2));
       if (wk.contains(j)) _wicketDot(bx + bw / 2, pb - bh - 9);
-      if (n <= 12 || j.isEven || j == per.length - 1) _textM('${j + 1}', _inter(10, 500, _tick), bx + bw / 2, pb + 9);
+      if (_overTick(j, per.length)) _textM('${j + 1}', _inter(10, 500, _tick), bx + bw / 2, pb + 9);
     }
   }
 
@@ -442,23 +469,15 @@ class GraphicPainter {
     _panel(x, y, w, h);
     var yy = y + _head(x, y, w, {'kind': 'over', 'tag': g['tag'], 'title': g['title'], 'score': g['score']});
     _lab('This over', x + 24, yy + 23);
-    var bx = x + 120;
-    for (final l in (g['balls'] as List? ?? const [])) {
-      final bw = _ball('$l', bx, yy + 15, 28, x + w - 200);
-      if (bw > 0) bx += bw + 8;
-    }
-    final p = '${g['partnership'] ?? ''}';
-    if (p.isNotEmpty) {
-      final pw = _w(p, _inter(15, 700, _ink));
-      _text(p, _inter(15, 700, _ink), x + w - 24 - pw, yy + 20);
-      final lw = _w('Partnership ', _inter(13, 400, _muted));
-      _text('Partnership ', _inter(13, 400, _muted), x + w - 24 - pw - lw, yy + 22);
-    }
+    // The whole row is for the balls (an over with extras can run to 12 or
+    // more); the partnership sits with the stats below.
+    _ballRow([for (final l in (g['balls'] as List? ?? const [])) '$l'], x + 120, yy + 29, w - 144, 8);
     yy += 58;
     _lab('Runs per over', x + 24, yy);
     _manhattan(x + 16, yy + 14, w - 40, chartH - 14, _nums(g['perOver']), _nums(g['wkOvers']));
     yy += chartH + 12;
-    _stats(x, yy, w, _rows(g['stats']), 64);
+    final p = '${g['partnership'] ?? ''}';
+    _stats(x, yy, w, [..._rows(g['stats']), if (p.isNotEmpty) ['Partnership', p]], 64);
     c.restore();
   }
 
@@ -627,7 +646,8 @@ class GraphicPainter {
       _text('${g['chasing']} $pc% now', _inter(12, 700, _ink), e.dx + 12, e.dy - 8, x + w - e.dx - 30);
     }
     yy += wormH;
-    _stats(x, yy, w, _rows(g['stats']), 64);
+    final p = '${g['partnership'] ?? ''}';
+    _stats(x, yy, w, [..._rows(g['stats']), if (p.isNotEmpty) ['Partnership', p]], 64);
     yy += 64;
     _rect(x, yy, w, 34, _night);
     _textC(g['foot'], _inter(13, 500, _soft), x + 24, yy + 17, w - 48);
@@ -706,7 +726,7 @@ class GraphicPainter {
     final n = [0, 0, 0];
     for (final s in shots) {
       final r = (s[1] as num).toInt();
-      n[r >= 6 ? 2 : r >= 4 ? 1 : 0] += r;
+      n[r >= 6 ? 2 : r >= 4 ? 1 : 0] += 1; // shots, not runs
     }
     for (final (i, (l, col)) in [('1s-3s', _ballLine), ('Fours', _blue), ('Sixes', _six)].indexed) {
       _circle(x + 5, y + 8 + i * 20, 5, col);
@@ -814,12 +834,13 @@ class GraphicPainter {
   void _ballStrip(double x, double y, double w, List<num> balls) {
     final n = balls.length;
     if (n == 0) return;
-    final bw = math.max(3.0, math.min(12.0, (w - n * 2) / n));
-    for (var i = 0; i < n && x + i * (bw + 2) + bw <= x + w; i++) {
+    // A long innings (80+ balls) packs tighter instead of losing its end.
+    final gap = n > 60 ? 1.0 : 2.0, bw = math.min(12.0, (w - (n - 1) * gap) / n);
+    for (var i = 0; i < n; i++) {
       final r = balls[i];
       final col = r >= 6 ? _six : r >= 4 ? _blue : r > 0 ? const Color(0xFF3E9B7A) : const Color(0xFFC9D6D0);
       final h = r >= 6 ? 26.0 : r >= 4 ? 22.0 : r > 0 ? 10.0 + r * 3 : 6.0;
-      _rect(x + i * (bw + 2), y + 26 - h, bw, h, col, 2);
+      _rect(x + i * (bw + gap), y + 26 - h, bw, h, col, math.min(2, bw / 2));
     }
   }
 

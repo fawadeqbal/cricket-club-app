@@ -8,6 +8,7 @@ import 'package:qr/qr.dart';
 import '../models/models.dart';
 import '../scoring/engine.dart';
 import 'graphics.dart';
+import 'ball_fit.dart';
 import 'graphics_painter.dart';
 
 export 'graphics.dart';
@@ -868,19 +869,20 @@ class OverlayPainter extends CustomPainter {
     final overW = right - eqW - x;
     _rect(c, Rect.fromLTWH(x, top, overW, h), const Color(0xFFFFFFFF));
     _text(c, 'THIS OVER', _inter(11, 700, _K.muted), x + 16, top + 12, spacing: 1.1);
+    final fit = fitBalls(d.thisOver, overW - 24, 6, (l, s) => _chipW(l, s));
+    final sc = fit.scale, cy = top + 46;
     var bx = x + 16;
-    final labels = d.thisOver.length > 7 ? d.thisOver.sublist(d.thisOver.length - 7) : d.thisOver;
-    for (final l in labels) {
-      bx += _ball(c, l, bx, top + 32, maxRight: x + overW - 8) + 6;
+    for (final l in [if (fit.hidden > 0) '+${fit.hidden}', ...d.thisOver.skip(fit.hidden)]) {
+      bx += _ball(c, l, bx, cy - 14 * sc, maxRight: x + overW - 8, scale: sc) + 6 * sc;
     }
-    // empty slots for the balls still to come
-    final legal = d.thisOver.where((l) => !l.contains('wd') && !l.contains('nb')).length;
-    for (var i = legal; i < d.ballsPerOver && bx + 28 <= x + overW - 8; i++) {
-      c.drawCircle(Offset(bx + 14, top + 46), 13.5,
+    // empty slots for the legal balls still to come, while there is room
+    final legal = d.thisOver.where(legalLabel).length;
+    for (var i = legal; i < d.ballsPerOver && bx + 28 * sc <= x + overW - 8; i++) {
+      c.drawCircle(Offset(bx + 14 * sc, cy), 13.5 * sc,
           Paint()
             ..style = PaintingStyle.stroke
             ..color = _K.ballLine);
-      bx += 34;
+      bx += 34 * sc;
     }
     x += overW;
 
@@ -897,11 +899,15 @@ class OverlayPainter extends CustomPainter {
     c.restore();
   }
 
-  /// One ball chip; returns its width.
-  double _ball(Canvas c, String label, double x, double y, {required double maxRight}) {
+  double _chipW(String label, double s) => math.max(28 * s, _tp(label, _inter(13 * s, 700, _K.ink)).width + 12 * s);
+
+  /// One ball chip at [scale] times its 28px size; returns its width. A
+  /// "+n" label is the chip for balls folded away by [fitBalls].
+  double _ball(Canvas c, String label, double x, double y, {required double maxRight, double scale = 1}) {
     final isW = label.contains('W');
     final four = label == '4', six = label == '6';
-    final extra = !isW && RegExp(r'(wd|nb|b|lb)').hasMatch(label);
+    final more = label.startsWith('+');
+    final extra = !isW && !more && RegExp(r'(wd|nb|b|lb)').hasMatch(label);
     final bg = isW
         ? _K.red
         : four
@@ -910,12 +916,15 @@ class OverlayPainter extends CustomPainter {
                 ? _K.six
                 : extra
                     ? _K.extraBg
-                    : const Color(0xFFFFFFFF);
-    final fg = (isW || four || six) ? const Color(0xFFFFFFFF) : _K.ink;
-    final t = _tp(label, _inter(13, 700, fg));
-    final w = math.max(28.0, t.width + 12);
-    if (x + w > maxRight) return 0;
-    final r = RRect.fromLTRBR(x, y, x + w, y + 28, const Radius.circular(14));
+                    : more
+                        ? _K.g50
+                        : const Color(0xFFFFFFFF);
+    final fg = (isW || four || six) ? const Color(0xFFFFFFFF) : more ? _K.muted : _K.ink;
+    final size = 28 * scale;
+    final t = _tp(label, _inter(13 * scale, 700, fg));
+    final w = math.max(size, t.width + 12 * scale);
+    if (x + w > maxRight + .5) return 0;
+    final r = RRect.fromLTRBR(x, y, x + w, y + size, Radius.circular(size / 2));
     c.drawRRect(r, Paint()..color = bg);
     if (!(isW || four || six)) {
       c.drawRRect(r.deflate(.5),
@@ -923,7 +932,7 @@ class OverlayPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..color = extra ? _K.extraLine : _K.ballLine);
     }
-    t.paint(c, Offset(x + (w - t.width) / 2, y + 14 - t.height / 2));
+    t.paint(c, Offset(x + (w - t.width) / 2, y + size / 2 - t.height / 2));
     return w;
   }
 

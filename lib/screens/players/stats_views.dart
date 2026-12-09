@@ -319,14 +319,14 @@ class PlayerBattingTab extends StatelessWidget {
             Expanded(child: Center(child: WagonWheel(shots: st.shots, size: 200))),
             const SizedBox(width: 12),
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              for (final (label, col, runs) in [
+              for (final (label, col, shots) in [
                 (context.tr('singles_to_threes'), const Color(0xFFB9C6C0), st.shots.where((s) => s.$2 < 4)),
                 (context.tr('fours'), ChartColors.blue, st.shots.where((s) => s.$2 == 4 || s.$2 == 5)),
                 (context.tr('sixes'), ChartColors.orange, st.shots.where((s) => s.$2 >= 6)),
               ])
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: LegendDot(col, '$label ${runs.fold<int>(0, (a, s) => a + s.$2)}'),
+                  child: LegendDot(col, '$label ${shots.length}'), // shots, matching the sub line
                 ),
             ]),
           ]),
