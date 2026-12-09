@@ -122,7 +122,11 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
       color: bg,
       child: InkWell(
         onTap: onTap,
-        child: Padding(
+        // One thin line, but never under a thumb's 48.
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          alignment: Alignment.center,
+          child: Padding(
           padding: EdgeInsets.fromLTRB(compact ? 10 : 14, compact ? 2 : 8, 8, compact ? 2 : 8),
           // On a narrow phone the status pill says enough: the title would be
           // squeezed to a letter or two per line, so it is left out and the
@@ -152,6 +156,7 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
             ]);
           }),
         ),
+        ),
       ),
     );
   }
@@ -166,13 +171,10 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
           backgroundColor: bg,
           foregroundColor: fg,
           minimumSize: Size(0, small ? 30 : 40),
-          tapTargetSize: small ? MaterialTapTargetSize.shrinkWrap : null,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           textStyle: T.inter(13, 600, fg),
         );
-    final textTight = small
-        ? TextButton.styleFrom(minimumSize: const Size(0, 30), tapTargetSize: MaterialTapTargetSize.shrinkWrap)
-        : null;
+    final textTight = small ? TextButton.styleFrom(minimumSize: const Size(0, 30)) : null;
 
     if (l == null) {
       return _bar(

@@ -968,9 +968,13 @@ class _LiveInfoPanelState extends State<LiveInfoPanel> {
             decoration: BoxDecoration(color: C.ground, borderRadius: BorderRadius.circular(8)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               for (final (i, t) in tabs.indexed)
+                // The tab looks 32 high; the tap area is a full 48.
                 GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: () => setState(() => tab = i),
-                  child: Container(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Container(
                     constraints: const BoxConstraints(minHeight: 32),
                     alignment: Alignment.center,
                     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -979,6 +983,7 @@ class _LiveInfoPanelState extends State<LiveInfoPanel> {
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(t, style: T.inter(12, tab == i ? 700 : 500, tab == i ? C.g700 : C.muted)),
+                  ),
                   ),
                 ),
             ]),

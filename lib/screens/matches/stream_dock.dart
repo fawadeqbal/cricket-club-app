@@ -68,6 +68,7 @@ class _StreamDockState extends State<StreamDock> {
   // a preview (one row of tiles when nothing is on), 0 folded to one line.
   // Wide screens put eight tiles in a row.
   int _level = 2;
+  double _need = 0; // the panel's height at [_level], by the sums above
   bool _wide = false;
   bool get _full => _level >= 2;
 
@@ -80,14 +81,14 @@ class _StreamDockState extends State<StreamDock> {
       return;
     }
     final ts = MediaQuery.textScalerOf(context).scale(1);
-    const frame = 14.0 + 22; // outer padding, panel padding and border
-    const head = 36.0;
+    const frame = 14.0 + 16; // outer padding, panel padding and border
+    const head = 48.0;
     final tileRow = 60 + 30 * ts + 12 * ts; // icon, two lines of name, the "when" line
     final inner = width - 24 - 22;
     final pw = math.min(inner * .45, 260.0);
     final hint = 26 + 33 * ts;
     double preview(double extra) => math.max(pw * 9 / 16, 19.5 * ts + 2 + 32.2 * ts + extra);
-    const buttons = 50.0;
+    const buttons = 58.0;
     final pick = 16 + 14.3 * ts;
     final rows = _wide ? 1 : 2;
     final double full, part;
@@ -104,6 +105,7 @@ class _StreamDockState extends State<StreamDock> {
       full = frame + head + tileRow * rows + 8 * (rows - 1) + extra;
     }
     _level = room >= full ? 2 : room >= part ? 1 : -1;
+    _need = _level == 2 ? full : part;
     // Opened by hand: at least the short panel, even if the page scrolls.
     if (d.panelOpen == true && _level < 1) _level = 1;
   }
@@ -208,6 +210,26 @@ class _StreamDockState extends State<StreamDock> {
           );
         } else if (!_open(context)) {
           body = _folded(context);
+        } else if (room != null && room - _need >= 46 * MediaQuery.textScalerOf(context).scale(1)) {
+          // The panel fits with room to spare: the match at a glance takes
+          // the rest, so there is no empty gap above the panel.
+          final panel = d.showing != null
+              ? _onAir(context)
+              : d.suggested != null && !_paused
+                  ? _upNext(context)
+                  : _idle(context);
+          return SizedBox(
+            height: room,
+            child: Column(children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                  child: MatchGlance(match: m, innings: n),
+                ),
+              ),
+              Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 8), child: panel),
+            ]),
+          );
         } else if (d.showing != null) {
           body = _onAir(context);
         } else if (d.suggested != null && !_paused) {
@@ -228,7 +250,7 @@ class _StreamDockState extends State<StreamDock> {
   Widget _panel({required Key key, required Color bg, required Color line, required List<Widget> children}) =>
       Container(
         key: key,
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.fromLTRB(10, 2, 4, 10),
         decoration: BoxDecoration(
           color: bg,
           borderRadius: BorderRadius.circular(16),
@@ -237,15 +259,15 @@ class _StreamDockState extends State<StreamDock> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: children),
       );
 
-  Widget _head(String text, Color color, {IconData? icon, String? sub, Widget? end}) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
+  Widget _head(String text, Color color, {IconData? icon, String? sub, Widget? end}) => SizedBox(
+        height: 48, // the Auto and fold buttons are full thumb size
         child: Row(children: [
           if (icon != null) ...[Icon(icon, size: 13, color: color), const SizedBox(width: 5)],
           Expanded(
             child: Text.rich(
               TextSpan(children: [
                 TextSpan(text: text.toUpperCase(), style: T.inter(11, 700, color).copyWith(letterSpacing: 1)),
-                if (sub != null) TextSpan(text: '  ·  $sub', style: T.inter(11, 500, _faint)),
+                if (sub != null) TextSpan(text: '  ·  $sub', style: T.inter(11, 500, C.muted)),
               ]),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -264,8 +286,8 @@ class _StreamDockState extends State<StreamDock> {
           onTap: () => d.togglePanel(open),
           radius: 22,
           child: SizedBox(
-            width: 32,
-            height: 28,
+            width: 48,
+            height: 48,
             child: Icon(open ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_up, size: 22, color: color),
           ),
         ),
@@ -329,18 +351,21 @@ class _StreamDockState extends State<StreamDock> {
     );
   }
 
-  Widget _pill(String label, VoidCallback onTap, Color color) => Padding(
-        padding: const EdgeInsets.only(left: 6),
-        child: Material(
-          color: color,
-          shape: const StadiumBorder(),
-          child: InkWell(
-            customBorder: const StadiumBorder(),
-            onTap: onTap,
+  // Looks 34 high; the tap area is a full 48.
+  Widget _pill(String label, VoidCallback onTap, Color color) => Semantics(
+        button: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+            padding: const EdgeInsets.only(left: 6),
+            alignment: Alignment.center,
             child: Container(
-              constraints: const BoxConstraints(minHeight: 34),
+              height: 34,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               alignment: Alignment.center,
+              decoration: ShapeDecoration(color: color, shape: const StadiumBorder()),
               child: Text(label, style: T.inter(12.5, 700, Colors.white)),
             ),
           ),
@@ -570,8 +595,10 @@ class _StreamDockState extends State<StreamDock> {
   Widget _autoButton(BuildContext context) => InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: () => showAutoShowSheet(context, d),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             const Icon(Icons.settings_outlined, size: 15, color: C.g700),
             const SizedBox(width: 4),
@@ -660,7 +687,7 @@ class _StreamDockState extends State<StreamDock> {
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: T.inter(10, 500, _faint)),
+                style: T.inter(10, 500, C.muted)),
         ]),
       );
 
@@ -700,7 +727,9 @@ class _StreamDockState extends State<StreamDock> {
 
   Widget _btn(String label, VoidCallback onTap, {Color bg = Colors.white, Color fg = C.ink, IconData? icon}) =>
       Expanded(
-        child: Material(
+        child: Semantics(
+          button: true,
+          child: Material(
           color: bg,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
@@ -710,7 +739,7 @@ class _StreamDockState extends State<StreamDock> {
             borderRadius: BorderRadius.circular(10),
             onTap: onTap,
             child: Container(
-              constraints: const BoxConstraints(minHeight: 40),
+              constraints: const BoxConstraints(minHeight: 48),
               padding: const EdgeInsets.symmetric(horizontal: 6),
               alignment: Alignment.center,
               child: FittedBox(
@@ -722,6 +751,7 @@ class _StreamDockState extends State<StreamDock> {
               ),
             ),
           ),
+        ),
         ),
       );
 
@@ -1084,7 +1114,7 @@ class MoreCardsSheet extends StatelessWidget {
                           : rule == AutoRule.manual
                               ? context.tr('gfx_manual')
                               : '${context.tr('gfx_auto')} · ${context.tr('gfx_rule_${rule.name}')}',
-                      style: T.inter(11, 600, on ? C.danger : rule == AutoRule.manual ? _faint : C.g700),
+                      style: T.inter(11, 600, on ? C.danger : rule == AutoRule.manual ? C.muted : C.g700),
                     ),
                   ]),
                 ),
@@ -1154,6 +1184,30 @@ class MatchGlance extends StatelessWidget {
     );
     return LayoutBuilder(builder: (context, c) {
       final headH = (chance != null ? 104 : 78) * ts + 8;
+      if (c.maxHeight < headH) {
+        // Little room: one line, if even that fits.
+        if (c.maxHeight < 38 * ts) return const SizedBox.shrink();
+        return Align(
+          alignment: Alignment.bottomCenter,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [C.g900, C.g700]),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(children: [
+              Flexible(
+                child: Text(big, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.grotesk(15, 700, Colors.white)),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(chance == null ? sub : '$sub · ${m.team(m.battingSide(n))} $chance%',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(12, 500, C.tabInactive)),
+              ),
+            ]),
+          ),
+        );
+      }
       final factsH = 154 * ts;
       final left = c.maxHeight - headH - 10;
       // Never scrolls: it only keeps a line the sums missed from overflowing.

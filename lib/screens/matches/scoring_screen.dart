@@ -1082,15 +1082,16 @@ class _ScoringScreenState extends State<ScoringScreen> {
       Expanded(child: batterCell(striker, true)),
       Expanded(child: batterCell(non, false)),
       Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          InkWell(
-            onTap: inn.bowler == null ? null : () => _editPlayer(inn.bowler!),
-            child: Text(name(inn.bowler), style: T.inter(15, 400, C.ink), overflow: TextOverflow.ellipsis),
-          ),
-          const SizedBox(height: 4),
-          Text('${bowler?.wickets ?? 0}-${bowler?.runs ?? 0}', style: T.grotesk(land ? 20 : 24, 700, C.ink)),
-          Text('(${bowler?.overs(bpo) ?? '0'} ov)', style: T.sub),
-        ]),
+        // The whole cell is the tap target, big enough for a thumb.
+        child: InkWell(
+          onTap: inn.bowler == null ? null : () => _editPlayer(inn.bowler!),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(name(inn.bowler), style: T.inter(15, 400, C.ink), overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 4),
+            Text('${bowler?.wickets ?? 0}-${bowler?.runs ?? 0}', style: T.grotesk(land ? 20 : 24, 700, C.ink)),
+            Text('(${bowler?.overs(bpo) ?? '0'} ov)', style: T.sub),
+          ]),
+        ),
       ),
     ]);
 
@@ -1373,7 +1374,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
                 const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(color: C.g600, borderRadius: BorderRadius.circular(14)),
+                  decoration: BoxDecoration(color: C.g700, borderRadius: BorderRadius.circular(14)),
                   child: Row(children: [
                     Expanded(child: Text(context.tr('batsman'), style: T.inter(12, 700, Colors.white).copyWith(letterSpacing: .6))),
                     Text(context.tr('bowler'), style: T.inter(12, 700, Colors.white).copyWith(letterSpacing: .6)),
