@@ -1,9 +1,13 @@
 import 'dart:async';
 
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/env.dart';
 import '../data/repository.dart';
+import 'fans.dart';
 
 /// Where a camera link stands, as the scorer sees it.
 enum CameraStatus { waiting, live, reconnecting, lost, ended }
@@ -24,6 +28,8 @@ class CameraLink {
   bool auto; // made by Start match for the club camera
   int seq;
   bool strip, popups;
+  LiveFans? fans; // viewers, reactions and comments, from Facebook through the server
+  Map<String, dynamic>? savedPoll; // the poll on the strip when this phone last wrote it
 
   CameraLink({
     required this.id,
@@ -69,6 +75,8 @@ class CameraLink {
     if (r['overlay_seq'] is int && (r['overlay_seq'] as int) > seq) seq = r['overlay_seq'] as int;
     if (r['show_strip'] is bool) strip = r['show_strip'] as bool;
     if (r['show_popups'] is bool) popups = r['show_popups'] as bool;
+    if (r['fans'] is Map) fans = LiveFans.fromJson(r['fans']) ?? fans;
+    if (r['poll'] is Map) savedPoll = Map<String, dynamic>.from(r['poll'] as Map);
   }
 
   /// The link the scorer sends to whoever films.
@@ -139,6 +147,16 @@ class CameraLinkController extends ChangeNotifier {
   Map<String, dynamic>? _pending; // strip not written yet
   bool _disposed = false;
 
+  // Fans: what the scorer shows of them on the video. The scoring screen
+  // adds [fanOverlay] to the strip and pushes it again on [onFansChanged].
+  FanSettings fanSettings = FanSettings();
+  FanComment? shout; // a comment on the video for [shoutFor]
+  FanPoll? poll;
+  VoidCallback? onFansChanged;
+  Timer? _shoutTimer;
+  static const shoutFor = Duration(seconds: 10);
+  static const _fanKey = 'fan_settings';
+
   bool get available => repo.supportsCameraLinks;
 
   /// The link to show: none once it has ended.
@@ -146,16 +164,90 @@ class CameraLinkController extends ChangeNotifier {
 
   Future<void> init() async {
     if (!available) return;
+    await _loadFanSettings();
     try {
       final row = await repo.loadCameraLink(matchId);
       if (row != null) {
         link = CameraLink.fromRow(row);
+        poll = FanPoll.fromJson(link!.savedPoll); // a poll still running after the app restarted
         _startPolling();
         _notify();
       }
     } catch (e) {
       debugPrint('camera link load failed: $e');
     }
+  }
+
+  Future<void> _loadFanSettings() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(_fanKey);
+      if (raw != null) fanSettings = FanSettings.fromJson(jsonDecode(raw));
+    } catch (_) {
+      // Defaults.
+    }
+  }
+
+  /// The fans' part of the strip: what to show, the comment on the video,
+  /// and the poll.
+  Map<String, dynamic> get fanOverlay => {
+        'fans': fanSettings.toJson(),
+        if (shout case final c?) 'shout': {'name': c.who, 'text': c.text},
+        'poll': ?poll?.toJson(),
+      };
+
+  /// Turns the viewer count, reactions or comments on the video on or off.
+  Future<void> setFans({bool? viewers, bool? reactions, String? comments}) async {
+    if (viewers != null) fanSettings.viewers = viewers;
+    if (reactions != null) fanSettings.reactions = reactions;
+    if (comments != null) fanSettings.comments = comments;
+    _fansChanged();
+    try {
+      await (await SharedPreferences.getInstance()).setString(_fanKey, jsonEncode(fanSettings.toJson()));
+    } catch (_) {
+      // Kept for this match only.
+    }
+  }
+
+  /// Puts a fan's comment on the video for a few seconds.
+  void showComment(FanComment c) {
+    _shoutTimer?.cancel();
+    shout = c;
+    _shoutTimer = Timer(shoutFor, () {
+      shout = null;
+      _fansChanged();
+    });
+    _fansChanged();
+  }
+
+  void hideComment() {
+    _shoutTimer?.cancel();
+    shout = null;
+    _fansChanged();
+  }
+
+  /// Starts a poll: fans answer by commenting a number.
+  void startPoll(FanPoll p) {
+    poll = p;
+    _fansChanged();
+  }
+
+  /// Stops counting votes. The result stays for the innings break card.
+  void endPoll() {
+    final p = poll;
+    if (p == null || !p.open) return;
+    p.until = DateTime.now();
+    _fansChanged();
+  }
+
+  /// Takes the poll off the video altogether.
+  void clearPoll() {
+    poll = null;
+    _fansChanged();
+  }
+
+  void _fansChanged() {
+    _notify();
+    onFansChanged?.call();
   }
 
   Future<CameraLink> create({
@@ -284,6 +376,7 @@ class CameraLinkController extends ChangeNotifier {
     _disposed = true;
     _poll?.cancel();
     _push?.cancel();
+    _shoutTimer?.cancel();
     if (_pending != null) unawaited(_flush());
     super.dispose();
   }

@@ -1,0 +1,66 @@
+import 'dart:io';
+
+import 'package:cricket_club/live/camera_link.dart';
+import 'package:cricket_club/live/fans.dart';
+import 'package:cricket_club/screens/matches/fans_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fake_camera_db.dart';
+import 'live_fans_test.dart' show serverFans;
+import 'teams_test.dart' show boot, check, nav;
+
+Future<void> _font(String family, String path) async {
+  final l = FontLoader(family)..addFont(Future.value(ByteData.sublistView(File(path).readAsBytesSync())));
+  await l.load();
+}
+
+void main() {
+  setUpAll(() async {
+    await _font('Inter', 'assets/fonts/Inter.ttf');
+    await _font('SpaceGrotesk', 'assets/fonts/SpaceGrotesk.ttf');
+    await _font('NotoNastaliqUrdu', 'assets/fonts/NotoNastaliqUrdu.ttf');
+  });
+
+  testWidgets('the fans screen renders in English and Urdu, and puts a comment on the video', (t) async {
+    for (final (lang, width) in [('en', 1080.0), ('ur', 990.0)]) {
+      await boot(t, lang: lang, width: width);
+      final db = FakeCameraDb();
+      final c = CameraLinkController(db, 'm1', pollEvery: const Duration(hours: 1));
+      await t.runAsync(() async {
+        await c.create(destinationId: 'd1', title: 'Lions vs Eagles');
+        db.rows['cam1']!['fans'] = serverFans;
+        await c.refresh();
+      });
+      c.startPoll(FanPoll('Who wins today?', ['Lions', 'Eagles']));
+      final presets = [FanPoll('Who wins today?', ['Lions', 'Eagles'])];
+
+      nav(t).push(MaterialPageRoute(builder: (_) => FansScreen(controller: c, polls: () => presets)));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      check(t, '$lang fans');
+      expect(find.text('37'), findsOneWidget);
+      expect(find.text('52'), findsOneWidget);
+      expect(find.text('67%'), findsOneWidget);
+
+      // Show the first comment on the video.
+      final show = find.byType(OutlinedButton).first;
+      await t.ensureVisible(show);
+      await t.pump();
+      await t.tap(show);
+      await t.pump();
+      expect(c.shout?.text, '2 Eagles all the way');
+      check(t, '$lang fans showing');
+
+      // End the poll: the presets come back.
+      c.endPoll();
+      await t.pump();
+      check(t, '$lang fans poll closed');
+
+      nav(t).pop();
+      await t.pump(const Duration(seconds: 1));
+      c.dispose();
+    }
+  });
+}
