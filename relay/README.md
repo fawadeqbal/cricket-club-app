@@ -22,6 +22,46 @@ camera page ──WebRTC (WHIP)──▶ MediaMTX ──RTSP──▶ ffmpeg ─
   SHA-256 in `relay_private.config`, with the relay's https address, which the
   camera page gets from `camera_join()`.
 
+## Studio (always-on stream)
+
+With the studio on, the camera page sends only the picture, and
+`studio/studio.js` owns the stream to Facebook from the first time a link's
+camera goes live until the link ends:
+
+```
+camera page ─WebRTC─▶ MediaMTX ─RTSP─▶ camera decoder ─raw frames─▶ studio (30 fps mixer) ─▶ encoder ─RTMPS─▶ Facebook
+                                                                       ▲
+                                     Supabase studio_feed(): strip, cards, fans, background choice
+```
+
+* Each frame it draws the background (camera picture; the last picture held
+  for up to 15 s after the camera drops; or the club background with a big
+  scoreboard), then the strip, cards and moments with the same `strip.js` the
+  camera page uses, then a small status note.
+* The encoder gets frames and sound every 33 ms whatever the camera does, so
+  Facebook keeps one live video through camera drops. Only the encoder's own
+  failure restarts it (straight away, then every 2 s), on the same video.
+* The scorer's choice in `live_cameras.background` (auto, camera, score)
+  forces the camera or the score screen. What the studio shows goes back in
+  `live_cameras.studio`.
+* Turn it on in Supabase (the worker then stops sending itself):
+  ```sql
+  update relay_private.config set studio = true where id = 1;
+  ```
+  Turn it off the same way with `false`: within about 30 s the studio lets go
+  of its streams and the worker sends each camera itself again. Neither
+  ends the Facebook live video; only an ended link does.
+
+Settings in `.env` (all optional): `FPS` (30), `VIDEO_KBPS` (2500),
+`X264_PRESET` (veryfast), `KEYINT_S` (2, Facebook wants 2 to 4), `HOLD_MS`
+(15000), `STALL_MS` (1500).
+
+Testing it on a laptop without Supabase or Facebook: run MediaMTX, publish a
+test camera to `cam_ABCDEFGHJK` over RTSP, and start the studio with
+`ONLY_TOKEN=ABCDEFGHJK TARGET_OVERRIDE=/tmp/out.mkv FEED_FILE=feed.json`
+(feed.json = a `studio_feed()` answer). Stop and start the test camera and
+look at /tmp/out.mkv.
+
 ## Install or update (on the server)
 
 ```
