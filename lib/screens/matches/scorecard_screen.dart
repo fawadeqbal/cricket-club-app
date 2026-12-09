@@ -142,7 +142,7 @@ class _InningsView extends StatelessWidget {
           ],
         ]),
       ),
-      ..._inningsTables(context, m, n),
+      ...inningsTables(context, m, n),
       const SizedBox(height: 24),
     ]);
   }
@@ -156,7 +156,7 @@ String superOverLabel(BuildContext context, int n) {
 
 /// Batting, extras and total, bowling, fall of wickets and partnerships of
 /// innings [n].
-List<Widget> _inningsTables(BuildContext context, MatchRecord m, int n) {
+List<Widget> inningsTables(BuildContext context, MatchRecord m, int n) {
   final i = m.inningsAt(n);
   final bpo = i.rules.ballsPerOver;
   final side = m.battingSide(n);
@@ -263,7 +263,7 @@ class _SuperOverView extends StatelessWidget {
       for (var n = 2; n < m.innings.length; n++) ...[
         SectionBand('${superOverLabel(context, n)} · ${m.team(m.battingSide(n))} '
             '${m.inningsAt(n).score}/${m.inningsAt(n).wickets}'),
-        ..._inningsTables(context, m, n),
+        ...inningsTables(context, m, n),
         const SizedBox(height: 8),
       ],
       if (m.result.isNotEmpty)

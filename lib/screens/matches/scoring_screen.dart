@@ -26,6 +26,8 @@ import '../../live/fans.dart';
 import '../../live/overlay.dart';
 import 'camera_link_panel.dart';
 import 'fans_screen.dart';
+import 'innings_summary_screen.dart';
+import 'score_feedback.dart';
 import 'stream_graphics.dart';
 import 'shot_picker.dart';
 import '../../stats/stats.dart';
@@ -84,6 +86,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
 
   // Full graphics (scorecards, charts) the scorer puts on a camera link stream.
   late final GraphicsDirector _gfx = GraphicsDirector(onAir: _pushOverlay)..load();
+  // What each tap did, as a pill under the app bar.
+  final _cues = ScoreCues();
 
   @override
   void initState() {
@@ -92,7 +96,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
     if (m.innings.isEmpty) m.innings.add([]);
     n = m.innings.length - 1;
     inn = m.inningsAt(n);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _ensure());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _cues.attach(context);
+      _ensure();
+    });
     ShotDirections.load().then((v) {
       if (mounted) setState(() => _shotDirs = v);
     });
@@ -124,6 +131,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
     _bannerTimer?.cancel();
     _overTimer?.cancel();
     _gfx.dispose();
+    _cues.dispose();
     // The camera is only shown here: leaving the scorer ends the stream.
     if (live.matchId == m.id) live.close();
     super.dispose();
@@ -339,6 +347,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
 
   bool _add(ScoreEvent e) {
     final facing = inn.striker;
+    final oversBefore = inn.overs.length;
+    final runsBefore = facing == null ? 0 : inn.batters[facing]?.runs ?? 0;
     try {
       inn.add(e);
     } on StateError catch (err) {
@@ -346,6 +356,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
       return false;
     }
     HapticFeedback.lightImpact();
+    _cues.show(_cuesFor(e, facing, oversBefore, runsBefore));
     if (e is Ball && (_streamingThis || _camOn)) {
       _showBanners(OverlayPopup.forBall(m, inn, e, facing), OverlayMoment.forLastBall(m, inn, n),
           OverlayOverSummary.forLastBall(m, inn, n));
@@ -358,9 +369,70 @@ class _ScoringScreenState extends State<ScoringScreen> {
     return true;
   }
 
+  /// A short name for an event, for "Undone: ...".
+  String _eventName(ScoreEvent e) => switch (e) {
+        Ball b => b.label,
+        NewBatter b => context.tr('fb_batter_in', {'name': m.playerName(b.player)}),
+        NewBowler b => context.tr('fb_bowler', {'name': m.playerName(b.player)}),
+        SwapStrike _ => context.tr('fb_swap'),
+        _ => '',
+      };
+
+  /// The cues for one event just added: what happened, then the end of the
+  /// over or a milestone if it brought one.
+  List<ScoreCue> _cuesFor(ScoreEvent e, String? facing, int oversBefore, int runsBefore) {
+    String name(String? id) => id == null ? '' : m.playerName(id);
+    switch (e) {
+      case NewBatter b:
+        return [ScoreCue(context.tr('fb_batter_in', {'name': name(b.player)}), CueKind.info)];
+      case NewBowler b:
+        return [ScoreCue(context.tr('fb_bowler', {'name': name(b.player)}), CueKind.info)];
+      case SwapStrike _:
+        return [ScoreCue(context.tr('fb_strike', {'name': name(inn.striker)}), CueKind.info)];
+      case Ball b:
+        final out = <ScoreCue>[];
+        if (b.wicket != null && b.wicket!.countsAsWicket) {
+          out.add(ScoreCue(context.tr('fb_wicket', {'name': name(b.outPlayer ?? facing)}), CueKind.wicket));
+        } else if (b.extra == Extra.wide) {
+          out.add(ScoreCue(context.tr('fb_wide', {'n': b.total}), CueKind.extra));
+        } else if (b.extra == Extra.noBall) {
+          out.add(ScoreCue(context.tr(inn.freeHitNext ? 'fb_noball' : 'fb_noball_plain', {'n': b.total}), CueKind.extra));
+        } else if (b.extra == Extra.bye) {
+          out.add(ScoreCue(context.tr('fb_byes', {'n': b.runs}), CueKind.extra));
+        } else if (b.extra == Extra.legBye) {
+          out.add(ScoreCue(context.tr('fb_legbyes', {'n': b.runs}), CueKind.extra));
+        } else if (b.boundary && b.runs == 6) {
+          out.add(ScoreCue(context.tr('fb_six'), CueKind.six));
+        } else if (b.boundary && b.runs == 4) {
+          out.add(ScoreCue(context.tr('fb_four'), CueKind.four));
+        } else if (b.runs == 0) {
+          out.add(ScoreCue(context.tr('fb_dot'), CueKind.dot));
+        } else {
+          out.add(ScoreCue(context.tr(b.runs == 1 ? 'fb_runs' : 'fb_runs_pl', {'n': b.runs}), CueKind.runs));
+        }
+        // A 50 or 100 for the batter who faced.
+        final now = facing == null ? 0 : inn.batters[facing]?.runs ?? 0;
+        for (final (mark, key) in [(100, 'fb_hundred'), (50, 'fb_fifty')]) {
+          if (runsBefore < mark && now >= mark) {
+            out.add(ScoreCue(context.tr(key, {'name': name(facing)}), CueKind.milestone));
+            break;
+          }
+        }
+        if (inn.overs.length > oversBefore && inn.overs.isNotEmpty) {
+          final runs = inn.overs.last.fold<int>(0, (a, x) => a + x.total);
+          out.add(ScoreCue(context.tr('fb_over', {'o': inn.overs.length, 'r': runs}), CueKind.over));
+        }
+        return out;
+      default:
+        return const [];
+    }
+  }
+
   void _undo() {
     _clearBanners(); // a pop-up or milestone for the ball taken back
     _gfx.clearQueue();
+    final last = inn.events.isEmpty ? null : inn.events.last;
+    if (last != null) _cues.show([ScoreCue(context.tr('fb_undo', {'what': _eventName(last)}), CueKind.undo)]);
     if (inn.undo()) {
       HapticFeedback.selectionClick();
       _commit();
@@ -595,25 +667,23 @@ class _ScoringScreenState extends State<ScoringScreen> {
     // The first innings of the match or of a Super Over: a break, then the chase.
     if (n.isEven) {
       final so = MatchRecord.isSuperOver(n);
-      final go = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => AlertDialog(
-          title: Text(so ? _superOverName() : context.tr('innings_break')),
-          content: Text(
-            '${m.team(batSide)} ${inn.score}/${inn.wickets} (${inn.oversText} ov)\n'
-            '${m.team(bowlSide)} ${context.tr('target')}: ${inn.score + 1}'
-            '${so ? ' ${context.tr('off_balls', {'b': inn.rules.ballsPerOver})}' : ''}',
-            style: T.body,
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('undo'))),
-            FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(context.tr(so ? 'start_chase' : 'start_2nd'))),
-          ],
+      // The full card of the innings just ended, with the target.
+      final next = m.rulesFor(n + 1);
+      final balls = so ? next.ballsPerOver : next.overs * next.ballsPerOver;
+      final need = inn.score + 1;
+      final go = await Navigator.of(context).push<bool>(MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => InningsSummaryScreen(
+          match: m,
+          innings: n,
+          title: so ? _superOverName() : context.tr('innings_break'),
+          headline: context.tr('ib_need', {'team': m.team(bowlSide), 'r': need}),
+          subline: balls > 0
+              ? context.tr('ib_need_sub', {'b': balls, 'rr': (need * next.ballsPerOver / balls).toStringAsFixed(2)})
+              : null,
+          go: context.tr(so ? 'start_chase' : 'start_2nd'),
         ),
-      );
+      ));
       if (go == true) {
         _nextInnings();
       } else {
@@ -661,18 +731,17 @@ class _ScoringScreenState extends State<ScoringScreen> {
     }
 
     m.result = m.computeResult();
-    final finish = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => AlertDialog(
-        title: Text(context.tr('match_over')),
-        content: Text(m.result, style: T.h2),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('undo'))),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.tr('finish_match'))),
-        ],
+    // The full card of the last innings, with the result over it.
+    final finish = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => InningsSummaryScreen(
+        match: m,
+        innings: n,
+        title: context.tr('match_over'),
+        headline: m.result,
+        go: context.tr('finish_match'),
       ),
-    );
+    ));
     if (finish == true) {
       _finish(s);
     } else {
@@ -689,6 +758,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
     m.innings.add([]);
     n = m.innings.length - 1;
     inn = m.inningsAt(n);
+    final t = inn.rules.target;
+    if (t != null) _cues.show([ScoreCue(context.tr('fb_innings', {'team': m.team(m.battingSide(n)), 't': t}), CueKind.over)]);
     if (n.isEven && MatchRecord.isSuperOver(n) && (_streamingThis || _camOn)) {
       _showBanners(null, [OverlayMoment.superOver(m, n)], null);
     }

@@ -56,7 +56,7 @@ void main() {
   });
 
   Future<void> state(WidgetTester t, String name, void Function(MatchRecord m) setup,
-      {bool landscape = false}) async {
+      {bool landscape = false, Future<void> Function(WidgetTester t)? then}) async {
     SharedPreferences.setMockInitialValues({'demo': true, 'lang': 'en'});
     final s = AppState();
     await t.runAsync(() => s.init());
@@ -71,6 +71,7 @@ void main() {
         .push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live')));
     await t.pumpAndSettle();
     expect(t.takeException(), isNull); // no overflow
+    if (then != null) await then(t);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/state_$name.png'));
     await t.pumpWidget(const SizedBox());
   }
@@ -127,5 +128,27 @@ void main() {
         play(m, 0, (_) => false);
         tie(m);
         play(m, 2, (i) => legal(i) >= 3 && !i.needsBatter);
+      }));
+
+  // What a tap did shows as a pill under the app bar.
+  Future<void> tapKey(WidgetTester t, String label) async {
+    await t.tap(find.descendant(of: find.byType(InkWell), matching: find.text(label)).last);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+  }
+
+  testWidgets('cue: four', (t) => state(t, 'cue_four', (_) {}, then: (t) => tapKey(t, '4')));
+  testWidgets('cue: six', (t) => state(t, 'cue_six', (_) {}, then: (t) => tapKey(t, '6')));
+  testWidgets('cue: runs', (t) => state(t, 'cue_runs', (_) {}, then: (t) => tapKey(t, '2')));
+  testWidgets('cue: fifty', (t) => state(t, 'cue_fifty', (_) {}, then: (t) async {
+        await tapKey(t, '4'); // Bilal Ahmed 47 -> 51: FOUR, then the 50
+        await t.pump(const Duration(milliseconds: 1500));
+        await t.pump(const Duration(milliseconds: 300));
+      }));
+  testWidgets('cue: undo', (t) => state(t, 'cue_undo', (_) {}, then: (t) => tapKey(t, 'UNDO')));
+  testWidgets('cue: strike change', (t) => state(t, 'cue_strike', (_) {}, then: (t) async {
+        await t.tap(find.text('Hamza Zafar').first);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 300));
       }));
 }
