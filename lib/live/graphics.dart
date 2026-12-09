@@ -111,7 +111,7 @@ class OverlayGraphic {
       if (!b.legal) continue;
       if (b.extra != Extra.none || b.runs == 0) dots[l.bowler] = (dots[l.bowler] ?? 0) + 1;
     }
-    final cards = [for (final id in inn.bowlingOrder) ?inn.bowlers[id]].where((c) => c.legalBalls > 0).toList();
+    final cards = inn.bowlingOrder.map((id) => inn.bowlers[id]).nonNulls.where((c) => c.legalBalls > 0).toList();
     final best = cards.fold<BowlerCard?>(
         null,
         (a, b) => a == null || b.wickets > a.wickets || (b.wickets == a.wickets && b.runs < a.runs) ? b : a);

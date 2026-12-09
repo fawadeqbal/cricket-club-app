@@ -25,6 +25,7 @@ import '../../live/fans.dart';
 import '../../live/overlay.dart';
 import 'camera_link_panel.dart';
 import 'fans_screen.dart';
+import 'stream_graphics.dart';
 import '../../widgets/pro_gate.dart';
 
 /// Score on top, 15-key keypad below. Every tap is saved to the phone first.
@@ -58,6 +59,9 @@ class _ScoringScreenState extends State<ScoringScreen> {
   CameraLinkController? _cam;
   bool get _camOn => _cam?.active != null;
   ClubLive? _club; // the club's Facebook live settings, when set up
+
+  // Full graphics (scorecards, charts) the scorer puts on a camera link stream.
+  late final GraphicsDirector _gfx = GraphicsDirector(onAir: _pushOverlay)..load();
 
   @override
   void initState() {
@@ -94,6 +98,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
     _cam?.dispose();
     _bannerTimer?.cancel();
     _overTimer?.cancel();
+    _gfx.dispose();
     // The camera is only shown here: leaving the scorer ends the stream.
     if (live.matchId == m.id) live.close();
     super.dispose();
@@ -130,7 +135,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
         link: m.isPublic ? publicLink('m', m.id) : null,
         popup: _popup,
         moment: _moment,
-        overSummary: _overSummary);
+        overSummary: _overSummary,
+        graphic: _gfx.showing == null ? null : OverlayGraphic.build(_gfx.showing!, m, n));
   }
 
   /// The strip for a camera link: the score, and what the scorer shows of
@@ -306,12 +312,14 @@ class _ScoringScreenState extends State<ScoringScreen> {
       _showBanners(null, OverlayMoment.forLastEvent(m, inn, n), null);
     }
     _commit();
+    if (_camOn) _gfx.afterChange(m, n);
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensure());
     return true;
   }
 
   void _undo() {
     _clearBanners(); // a pop-up or milestone for the ball taken back
+    _gfx.clearQueue();
     if (inn.undo()) {
       HapticFeedback.selectionClick();
       _commit();
@@ -634,6 +642,9 @@ class _ScoringScreenState extends State<ScoringScreen> {
 
   /// Starts the next innings: the chase, or a Super Over.
   void _nextInnings() {
+    // Cards about the innings just ended don't carry over into the next.
+    _gfx.clearQueue();
+    _gfx.hide();
     m.innings.add([]);
     n = m.innings.length - 1;
     inn = m.inningsAt(n);
@@ -987,6 +998,9 @@ class _ScoringScreenState extends State<ScoringScreen> {
       onExtra: _extraSheet,
     );
 
+    // Stream graphics for a camera link stream, in one row over the keypad.
+    final rail = _camOn && !streaming ? StreamRail(director: _gfx, match: m, innings: n) : null;
+
     final banners = [
       if (_cam != null && !streaming && _camOn)
         CameraLinkBar(
@@ -1133,6 +1147,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
                         const SizedBox(height: 6),
                         thisOverRow,
                         const SizedBox(height: 6),
+                        if (rail != null) ...[
+                          ClipRRect(borderRadius: BorderRadius.circular(12), child: rail),
+                          const SizedBox(height: 6),
+                        ],
                         Expanded(child: keypad),
                       ]),
                     ),
@@ -1150,7 +1168,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
       body: Column(children: [
         ...banners,
         Expanded(
-          child: Container(
+          child: LayoutBuilder(builder: (context, box) => Container(
             color: Colors.white,
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
             child: SingleChildScrollView(
@@ -1171,7 +1189,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
                 thisOverRow,
                 const SizedBox(height: 10),
                 Row(children: [
-                  _info('${context.tr('extras')} ', '${inn.extras.total}'),
+                  if (inn.runsNeeded != null && inn.ballsLeft != null && !inn.isComplete)
+                    _info('${context.tr('need_short')} ', '${inn.runsNeeded} (${inn.ballsLeft})')
+                  else
+                    _info('${context.tr('extras')} ', '${inn.extras.total}'),
                   const SizedBox(width: 6),
                   if (inn.requiredRate != null)
                     _info('${context.tr('rrr')} ', inn.requiredRate!.toStringAsFixed(2))
@@ -1182,11 +1203,17 @@ class _ScoringScreenState extends State<ScoringScreen> {
                 ]),
                 if (prompt != null) ...[const SizedBox(height: 12), prompt],
                 const SizedBox(height: 10),
-                SizedBox(width: double.infinity, child: gap()),
+                // The game so far fills the space; the chart only when it fits.
+                LiveInfoPanel(match: m, innings: n, showChart: box.maxHeight >= 620),
               ]),
             ),
-          ),
+          )),
         ),
+        if (rail != null)
+          DecoratedBox(
+            decoration: const BoxDecoration(border: Border(top: BorderSide(color: C.line))),
+            child: rail,
+          ),
         keypad,
       ]),
     );
