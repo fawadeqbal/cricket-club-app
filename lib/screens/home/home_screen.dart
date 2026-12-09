@@ -5,9 +5,9 @@ import 'package:provider/provider.dart';
 import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
+import '../../services/weather.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
-import '../matches/availability_screen.dart';
 import '../matches/scoring_screen.dart';
 import '../money/add_entry_screen.dart';
 import '../money/dues_screen.dart';
@@ -15,6 +15,7 @@ import '../money/fund_goals_screen.dart';
 import '../money/statement_screen.dart';
 import '../more/notifications_screen.dart';
 import '../shell.dart';
+import 'home_widgets.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -67,8 +68,13 @@ class HomeScreen extends StatelessWidget {
               action: TextButton(onPressed: s.syncNow, child: Text(context.tr('retry')))),
         Expanded(
           child: RefreshIndicator(
-            onRefresh: s.syncNow,
+            onRefresh: () async {
+              final place = await weatherPlace(s);
+              await Future.wait([s.syncNow(), WeatherStore.instance.load(place, force: true)]);
+            },
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 96), children: [
+              const WeatherCard(),
+              const SizedBox(height: 12),
               // Cash in hand
               AppCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -149,9 +155,13 @@ class HomeScreen extends StatelessWidget {
                 const SizedBox(height: 12),
               ],
               if (upcoming.isNotEmpty) ...[
-                _NextMatchCard(match: upcoming.first),
+                NextMatchCard(match: upcoming.first),
                 const SizedBox(height: 12),
               ],
+              const ClubFormCard(),
+              const StarsCard(),
+              const MilestoneCard(),
+              const StreakCard(),
               for (final g in s.data.goals)
                 AppCard(
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
@@ -210,50 +220,5 @@ class HomeScreen extends StatelessWidget {
               : '${i.oversText} ov · CRR ${i.runRate.toStringAsFixed(2)}',
           style: T.sub),
     ]);
-  }
-}
-
-class _NextMatchCard extends StatelessWidget {
-  final MatchRecord match;
-  const _NextMatchCard({required this.match});
-  @override
-  Widget build(BuildContext context) {
-    final s = context.watch<AppState>();
-    final yes = match.availability.values.where((v) => v == 'yes').length;
-    final active = s.data.members.where((m) => m.active).length;
-    final me = s.data.members.isEmpty ? null : s.data.members.first;
-    final mine = me == null ? null : match.availability[me.id];
-    final d = DateFormat('EEE d MMM', s.lang).format(match.startsAt);
-    final t = DateFormat.jm(s.lang).format(match.startsAt);
-    return AppCard(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      onTap: () => Navigator.push(context,
-          MaterialPageRoute(builder: (_) => AvailabilityScreen(matchId: match.id))),
-      child: Row(children: [
-        const IconCircle(Icons.event),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(start: 12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('$d · ${context.tr('vs')} ${match.teamB}', style: T.title),
-              Text(
-                  '${match.kind == 'practice' ? context.tr('practice') : match.format} · $t · '
-                  '$yes ${context.tr('of')} $active ${context.tr('coming')}',
-                  style: T.sub),
-            ]),
-          ),
-        ),
-        AppChip(
-          label: context.tr('im_in'),
-          selected: mine == 'yes',
-          onTap: me == null
-              ? null
-              : () {
-                  match.availability[me.id] = mine == 'yes' ? 'no' : 'yes';
-                  s.saveMatch(match);
-                },
-        ),
-      ]),
-    );
   }
 }

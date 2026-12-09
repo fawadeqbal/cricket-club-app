@@ -20,7 +20,7 @@ A web admin for running the app as a service: dashboard (clubs, paying Pro, tria
 
 | Module | Screens |
 |---|---|
-| Home | cash in hand, pending dues, live match, next match with "I'm in", fund goal |
+| Home | match-day weather (Open-Meteo forecast for the club city, cricket verdict, 7-day sheet), cash in hand, pending dues, live match, next match with countdown, forecast and "I'm in", club form, stars of the month, milestone nudge, playing streak, fund goal |
 | Money | ledger (All / In / Out), add entry with validation, void with reason, dues and WhatsApp reminders, members and profiles, club statement, export to PDF, PNG and Excel, share to WhatsApp, fund goals (Pro) |
 | Matches | Live / Upcoming / Completed, new match in 3 steps (teams and format, playing XI, toss), scoring keypad, wicket / no ball / wide / bye sheets, more options (run out, retire, penalty runs, change bowler, end innings), undo, scorecard, partnerships, fall of wickets, commentary, availability poll |
 | Tournaments | league, groups + knockout or knockout, any overs (5 to 50 or custom); round-robin fixtures then a seeded bracket (byes when needed) through quarter-finals, semis and the final, with winners moving forward on their own and a super over / toss pick for tied knockouts; ground clash warning, reschedule, results from the scorer or by hand, points table with NRR, knockout bracket (Pro), stats, tournament report and per-player report (PDF and WhatsApp) |
