@@ -427,15 +427,22 @@ class Studio {
         if (!this.target) this.encoder.fail(`Couldn't get the Facebook address (${e.message.slice(0, 120)})`);
       }
     } else if (!this.target && TARGET_OVERRIDE) this.target = TARGET_OVERRIDE;
+    this.report();
+  }
+
+  /** Tells the scorer's phone what viewers see: on a change, and every 20 s
+   *  so the phone knows the studio is alive. */
+  report(force = false) {
+    if (TARGET_OVERRIDE) return;
     const state = JSON.stringify({ bg: this.bg, mode: this.mode, out: this.output.state });
-    if (state !== this.reported && !TARGET_OVERRIDE) {
-      this.reported = state;
-      rpc('studio_report', {
-        p_token: this.token, p_secret: RELAY_SECRET,
-        p_state: { background: this.bg, mode: this.mode, output: this.output.state, note: this.output.note,
-          lost_at: this.lostAt ? new Date(this.lostAt).toISOString() : null },
-      }).catch((e) => log(short(this.token), 'studio_report failed:', e.message));
-    }
+    if (!force && state === this.reported && Date.now() - (this.reportedAt || 0) < 20000) return;
+    this.reported = state;
+    this.reportedAt = Date.now();
+    rpc('studio_report', {
+      p_token: this.token, p_secret: RELAY_SECRET,
+      p_state: { background: this.bg, mode: this.mode, output: this.output.state, note: this.output.note,
+        lost_at: this.lostAt ? new Date(this.lostAt).toISOString() : null },
+    }).catch((e) => log(short(this.token), 'studio_report failed:', e.message));
   }
 
   end(why) {
@@ -445,6 +452,7 @@ class Studio {
     this.camera.stop();
     this.encoder.stop();
     this.setOutput('idle', why);
+    this.report(true);
   }
 }
 

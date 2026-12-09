@@ -1,0 +1,58 @@
+import 'package:cricket_club/live/camera_link.dart';
+import 'package:cricket_club/screens/matches/camera_link_panel.dart';
+import 'package:flutter/material.dart';
+import 'package:cricket_club/data/app_state.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+
+import 'fake_camera_db.dart';
+
+String ago(int seconds) => DateTime.now().toUtc().subtract(Duration(seconds: seconds)).toIso8601String();
+
+void main() {
+  Future<CameraLinkController> setUp(WidgetTester t) async {
+    final db = FakeCameraDb()..studio = true;
+    final c = CameraLinkController(db, 'm', pollEvery: const Duration(hours: 1));
+    await t.runAsync(() async {
+      await c.init();
+      await c.create(destinationId: 'd1', title: 'Eagles vs Lions');
+    });
+    return c;
+  }
+
+  Widget app(Widget body) => ChangeNotifierProvider.value(value: AppState(), child: MaterialApp(home: Scaffold(body: body)));
+  Widget host(Widget child) => app(Column(children: [child]));
+
+  testWidgets('the bar offers Go live, then shows the studio on air', (t) async {
+    final c = await setUp(t);
+    await t.pumpWidget(host(CameraLinkBar(controller: c, onCreate: () {}, onManage: () {}, onResend: () {})));
+    expect(find.text('Go live'), findsOneWidget);
+
+    await t.tap(find.text('Go live'));
+    await t.pump();
+    expect(find.text('Starting the live…'), findsOneWidget);
+
+    c.active!.update({'studio': {'background': 'score', 'output': 'sending', 'at': ago(2)}});
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Score screen'), findsOneWidget);
+    expect(find.textContaining('Waiting for the camera'), findsOneWidget);
+    c.dispose();
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Manage lets the scorer choose what viewers see', (t) async {
+    t.view.physicalSize = const Size(360, 740);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final c = await setUp(t);
+    await t.pumpWidget(app(CameraManageSheet(controller: c, onResend: () {})));
+    expect(find.text('What viewers see'), findsOneWidget);
+    expect(find.text('Go live'), findsOneWidget);
+    await t.tap(find.text('Score screen'));
+    await t.pump();
+    expect(c.active!.background, 'score');
+    expect(find.textContaining('The score screen only'), findsOneWidget);
+    c.dispose();
+    await t.pumpWidget(const SizedBox());
+  });
+}

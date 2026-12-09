@@ -35,6 +35,46 @@ void main() {
     expect(l.status(), CameraStatus.ended);
   });
 
+  test('the studio: Go live from the app, choose what viewers see', () async {
+    final db = FakeCameraDb()..studio = true;
+    final c = CameraLinkController(db, 'match1', pollEvery: const Duration(hours: 1));
+    await c.init();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.studioOn, isTrue);
+    final l = await c.create(destinationId: 'd1', title: 'Eagles vs Lions');
+    expect(l.onAirAt, isNull);
+    expect(l.background, 'auto');
+
+    await c.goLive();
+    expect(db.rows['cam1']!['on_air_at'], isNotNull);
+    expect(l.onAirSince, isNotNull);
+    await c.goLive(); // once only
+    expect(db.updates.where((u) => u.containsKey('on_air_at')), hasLength(1));
+
+    await c.setBackground('score');
+    expect(db.rows['cam1']!['background'], 'score');
+    await c.setBackground('nonsense');
+    expect(l.background, 'score');
+
+    // Offline: the choice goes back and the scorer is told.
+    db.offline = true;
+    await expectLater(c.setBackground('camera'), throwsA(isA<StateError>()));
+    expect(l.background, 'score');
+    db.offline = false;
+
+    // The studio reports what viewers see, at least every 20 s while it holds the stream.
+    expect(l.studioLive(), isFalse);
+    l.update({'studio': {'background': 'score', 'output': 'sending', 'at': ago(5)}});
+    expect(l.studioLive(), isTrue);
+    expect(l.studioBackground, 'score');
+    expect(l.status(), CameraStatus.waiting); // no camera yet, but on air
+    l.update({'studio': {'background': 'score', 'output': 'sending', 'at': ago(90)}});
+    expect(l.studioLive(), isFalse);
+    l.update({'studio': {'background': 'score', 'output': 'idle', 'at': ago(1)}});
+    expect(l.studioLive(), isFalse);
+    c.dispose();
+  });
+
   test('makes a link, sends the strip after balls, and ends it', () async {
     final db = FakeCameraDb();
     final c = CameraLinkController(db, 'match1', pollEvery: const Duration(hours: 1));

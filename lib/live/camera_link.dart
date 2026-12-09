@@ -30,6 +30,11 @@ class CameraLink {
   bool strip, popups;
   LiveFans? fans; // viewers, reactions and comments, from Facebook through the server
   Map<String, dynamic>? savedPoll; // the poll on the strip when this phone last wrote it
+  // The relay's studio (when it's on): the stream starts at Go live, before
+  // any camera joins, and keeps going while the camera is away.
+  DateTime? onAirAt; // the scorer tapped Go live
+  String background = 'auto'; // the scorer's choice: auto, camera or score
+  Map<String, dynamic> studio = const {}; // what the studio shows: background, output, at
 
   CameraLink({
     required this.id,
@@ -77,7 +82,30 @@ class CameraLink {
     if (r['show_popups'] is bool) popups = r['show_popups'] as bool;
     if (r['fans'] is Map) fans = LiveFans.fromJson(r['fans']) ?? fans;
     if (r['poll'] is Map) savedPoll = Map<String, dynamic>.from(r['poll'] as Map);
+    onAirAt = _time(r['on_air_at']) ?? onAirAt;
+    if (r['background'] is String) background = r['background'] as String;
+    if (r['studio'] is Map) studio = Map<String, dynamic>.from(r['studio'] as Map);
   }
+
+  /// Whether the studio is sending this link to Facebook now: it reports at
+  /// least every 20 s while it holds the stream.
+  bool studioLive([DateTime? now]) {
+    final at = _time(studio['at']);
+    if (at == null || studio['output'] == 'idle') return false;
+    return (now ?? DateTime.now()).difference(at).inSeconds <= 45;
+  }
+
+  /// What viewers see, as the studio says: camera, held (the last picture,
+  /// up to 15 s after the camera drops) or score (the score screen).
+  String get studioBackground => '${studio['background'] ?? ''}';
+  String get studioOutput => '${studio['output'] ?? ''}';
+  String get studioNote => '${studio['note'] ?? ''}';
+
+  /// When the live video began: Go live, or the camera's first picture.
+  DateTime? get onAirSince => switch ((onAirAt, liveSince)) {
+        (final a?, final b?) => a.isBefore(b) ? a : b,
+        (final a, final b) => a ?? b,
+      };
 
   /// The link the scorer sends to whoever films.
   String get url {
@@ -159,12 +187,17 @@ class CameraLinkController extends ChangeNotifier {
 
   bool get available => repo.supportsCameraLinks;
 
+  /// Whether the relay's studio holds the streams (Go live from the app, the
+  /// score screen while the camera is away). Asked once at the start.
+  bool studioOn = false;
+
   /// The link to show: none once it has ended.
   CameraLink? get active => link == null || link!.status() == CameraStatus.ended ? null : link;
 
   Future<void> init() async {
     if (!available) return;
     await _loadFanSettings();
+    unawaited(_loadStudio());
     try {
       final row = await repo.loadCameraLink(matchId);
       if (row != null) {
@@ -175,6 +208,15 @@ class CameraLinkController extends ChangeNotifier {
       }
     } catch (e) {
       debugPrint('camera link load failed: $e');
+    }
+  }
+
+  Future<void> _loadStudio() async {
+    try {
+      studioOn = await repo.cameraStudio();
+      _notify();
+    } catch (_) {
+      // Off: the camera page sends the stream itself.
     }
   }
 
@@ -319,6 +361,39 @@ class CameraLinkController extends ChangeNotifier {
       'show_strip': ?strip,
       'show_popups': ?popups,
     });
+  }
+
+  /// Starts the live video now, before the camera joins: the studio shows
+  /// "Starting soon", then the score screen, until the camera's picture comes.
+  Future<void> goLive() async {
+    final l = active;
+    if (l == null || l.onAirAt != null) return;
+    l.onAirAt = DateTime.now();
+    _notify();
+    try {
+      await repo.updateCameraLink(l.id, {'on_air_at': l.onAirAt!.toUtc().toIso8601String()});
+    } catch (e) {
+      l.onAirAt = null;
+      _notify();
+      rethrow;
+    }
+  }
+
+  /// What viewers see: auto (the camera when there is one, else the score
+  /// screen), camera, or score.
+  Future<void> setBackground(String mode) async {
+    final l = active;
+    if (l == null || !const {'auto', 'camera', 'score'}.contains(mode)) return;
+    final was = l.background;
+    l.background = mode;
+    _notify();
+    try {
+      await repo.updateCameraLink(l.id, {'background': mode});
+    } catch (e) {
+      l.background = was;
+      _notify();
+      rethrow;
+    }
   }
 
   /// Ends the link [after] from now (a minute after the result), even if
