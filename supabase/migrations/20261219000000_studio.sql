@@ -5,6 +5,9 @@
 --
 -- * relay_private.config.studio turns studio mode on for every link. The
 --   camera page asks camera_studio() and stops drawing the strip itself.
+-- * live_cameras.on_air_at is set when the scorer taps Go live: the studio
+--   then streams before any camera joins (Starting soon, then the score
+--   screen), so the live video starts from the app.
 -- * live_cameras.background is the scorer's choice of what viewers see:
 --   auto (camera when there is one), camera, or score (the score screen).
 -- * live_cameras.studio is what the studio reports: background, output ...
@@ -17,6 +20,7 @@ alter table public.live_cameras add column if not exists background text not nul
 alter table public.live_cameras drop constraint if exists live_cameras_background_check;
 alter table public.live_cameras add constraint live_cameras_background_check
   check (background in ('auto', 'camera', 'score'));
+alter table public.live_cameras add column if not exists on_air_at timestamptz;
 alter table public.live_cameras add column if not exists studio jsonb not null default '{}'::jsonb;
 
 create or replace function relay_private.secret_ok(p_secret text)
@@ -41,7 +45,7 @@ as $$
 $$;
 
 -- For the relay: the links that should be on air now. A link is on air from
--- the first time its camera went live until it ends.
+-- Go live (or the first time its camera went live) until it ends.
 create or replace function public.studio_links(p_secret text)
 returns setof text
 language plpgsql stable security definer
@@ -56,7 +60,8 @@ begin
   end if;
   return query
     select c.token from live_cameras c
-     where camera_usable(c) and c.live_since is not null and c.destination_id is not null;
+     where camera_usable(c) and (c.on_air_at is not null or c.live_since is not null)
+       and c.destination_id is not null;
 end;
 $$;
 
@@ -84,6 +89,7 @@ begin
     'show_popups', c.show_popups,
     'fans', c.fans,
     'background', c.background,
+    'on_air_at', c.on_air_at,
     'camera_state', c.state,
     'camera_seen_at', c.camera_seen_at);
 end;

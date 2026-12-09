@@ -204,10 +204,12 @@ class Encoder {
       if (s) { this.tail.push(s); if (this.tail.length > 8) this.tail.shift(); }
     });
     p.on('exit', (code) => {
+      if (this.proc !== p && this.proc !== null) return; // replaced on purpose
       const last = this.tail[this.tail.length - 1] || `encoder stopped (${code})`;
       log(short(this.studio.token), 'encoder exited', code, '|', this.tail.slice(-3).join(' / '));
+      const wanted = this.stopped === p;
       this.proc = null;
-      if (!this.studio.ended && !stopping) this.fail(last.slice(0, 200));
+      if (!wanted && !this.studio.ended && !stopping) this.fail(last.slice(0, 200));
     });
     log(short(this.studio.token), 'encoder started, attempt', this.attempts + 1);
   }
@@ -234,6 +236,7 @@ class Encoder {
     const p = this.proc;
     this.proc = null;
     if (!p) return;
+    this.stopped = p;
     try { p.stdin.end(); p.stdio[3].end(); } catch (e) { /* closed */ }
     setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) { /* gone */ } }, 4000);
   }
@@ -269,6 +272,7 @@ class Studio {
     this.frames = 0;
     this.lastFeedAt = 0;
     this.started = Date.now();
+    this.targetAt = 0; // when the Facebook address was last asked for
   }
 
   clean(line) {
@@ -373,6 +377,7 @@ class Studio {
         fans: f.fans || null, now, stage: this.stage, noStrip: scoreScreen,
       });
     }
+    if (!d) Strip.note(c, 'Starting soon', 'dark');
     // Status note, top centre.
     if (this.bg === 'held') Strip.note(c, 'Camera reconnecting… score stays live', 'amber');
     else if (this.bg === 'score' && this.mode !== 'score' && this.hasHeld) Strip.note(c, 'Pictures back soon · live score continues', 'dark');
@@ -404,14 +409,24 @@ class Studio {
     const ready = readySet.has(this.token);
     if (ready && !this.camera.running) this.camera.start();
     if (!ready && this.camera.running && Date.now() - this.camera.frameAt > 5000) this.camera.stop();
-    if (!this.target) {
+    // The Facebook address: at the start, every 30 s (if Facebook ended the
+    // live video itself, relay_target makes a new one and the encoder moves
+    // to it), and before retrying a failing encoder.
+    const due = !this.target || Date.now() - this.targetAt > 30000
+      || (!this.encoder.up && this.encoder.attempts >= 2 && Date.now() - this.targetAt > 10000);
+    if (due && !TARGET_OVERRIDE) {
+      this.targetAt = Date.now();
       try {
-        this.target = await this.getTarget();
-        if (!this.target) this.encoder.fail('No Facebook destination for this link');
+        const t = await this.getTarget();
+        if (t && t !== this.target) {
+          if (this.target) log(short(this.token), 'Facebook gave a new live video, moving to it');
+          this.target = t;
+          if (this.encoder.up) { this.encoder.stop(); this.encoder.nextTry = 0; }
+        } else if (!t && !this.target) this.encoder.fail('No Facebook destination for this link');
       } catch (e) {
-        this.encoder.fail(`Couldn't get the Facebook address (${e.message.slice(0, 120)})`);
+        if (!this.target) this.encoder.fail(`Couldn't get the Facebook address (${e.message.slice(0, 120)})`);
       }
-    }
+    } else if (!this.target && TARGET_OVERRIDE) this.target = TARGET_OVERRIDE;
     const state = JSON.stringify({ bg: this.bg, mode: this.mode, out: this.output.state });
     if (state !== this.reported && !TARGET_OVERRIDE) {
       this.reported = state;
