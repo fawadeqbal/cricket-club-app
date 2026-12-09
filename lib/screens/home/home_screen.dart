@@ -131,7 +131,7 @@ class HomeScreen extends StatelessWidget {
                           Text('${m.format} · ${m.ground}', style: T.sub),
                         ]),
                       ),
-                      _liveScore(m),
+                      _liveScore(context, m),
                     ]),
                     const SizedBox(height: 10),
                     SizedBox(
@@ -198,13 +198,17 @@ class HomeScreen extends StatelessWidget {
         TextSpan(text: v, style: T.inter(13, 700, c)),
       ]));
 
-  Widget _liveScore(MatchRecord m) {
+  Widget _liveScore(BuildContext context, MatchRecord m) {
     if (m.innings.isEmpty) return const SizedBox();
     final n = m.innings.length - 1;
     final i = m.inningsAt(n);
     return Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
       Text('${i.score}/${i.wickets}', style: T.grotesk(22, 700, C.ink)),
-      Text('${i.oversText} ov · CRR ${i.runRate.toStringAsFixed(2)}', style: T.sub),
+      Text(
+          MatchRecord.isSuperOver(n)
+              ? '${context.tr('super_over')} · ${i.oversText} ov'
+              : '${i.oversText} ov · CRR ${i.runRate.toStringAsFixed(2)}',
+          style: T.sub),
     ]);
   }
 }

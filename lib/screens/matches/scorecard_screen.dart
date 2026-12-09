@@ -34,10 +34,11 @@ class ScorecardScreen extends StatelessWidget {
           }
           return m.team(side);
         }(),
+      if (m.superOvers > 0) context.tr('super_over'),
       context.tr('commentary'),
     ];
     return DefaultTabController(
-      length: 3,
+      length: tabs.length,
       initialIndex: initialTab,
       child: Scaffold(
         appBar: AppBar(
@@ -66,6 +67,7 @@ class ScorecardScreen extends StatelessWidget {
         body: TabBarView(children: [
           _InningsView(match: m, n: 0),
           _InningsView(match: m, n: 1),
+          if (m.superOvers > 0) _SuperOverView(match: m),
           _Commentary(match: m),
         ]),
       ),
@@ -76,7 +78,8 @@ class ScorecardScreen extends StatelessWidget {
     final text = StringBuffer('*${m.teamA} v ${m.teamB}* · ${m.format}\n');
     for (var n = 0; n < m.innings.length; n++) {
       final i = m.inningsAt(n);
-      text.writeln('${m.team(m.battingSide(n))} ${i.score}/${i.wickets} (${i.oversText} ov)');
+      final so = MatchRecord.isSuperOver(n) ? '${superOverLabel(context, n)}: ' : '';
+      text.writeln('$so${m.team(m.battingSide(n))} ${i.score}/${i.wickets} (${i.oversText} ov)');
     }
     if (m.result.isNotEmpty) text.writeln(m.result);
     final choice = await showAppSheet<String>(
@@ -124,12 +127,6 @@ class _InningsView extends StatelessWidget {
     if (n >= m.innings.length) {
       return EmptyState(icon: Icons.hourglass_empty, title: context.tr('yet_to_start'), subtitle: '');
     }
-    final i = m.inningsAt(n);
-    final bpo = i.rules.ballsPerOver;
-    final side = m.battingSide(n);
-    final dnb = m.squad(side).where((p) => !i.batters.containsKey(p.id)).map((p) => p.name).toList();
-    String ov(int balls) => '${balls ~/ bpo}${balls % bpo == 0 ? '' : '.${balls % bpo}'}';
-
     return ListView(children: [
       Container(
         color: Colors.white,
@@ -145,6 +142,30 @@ class _InningsView extends StatelessWidget {
           ],
         ]),
       ),
+      ..._inningsTables(context, m, n),
+      const SizedBox(height: 24),
+    ]);
+  }
+}
+
+/// "Super Over" or "Super Over 2" for innings [n].
+String superOverLabel(BuildContext context, int n) {
+  final k = MatchRecord.superOverOf(n);
+  return k <= 1 ? context.tr('super_over') : context.tr('super_over_n', {'n': k});
+}
+
+/// Batting, extras and total, bowling, fall of wickets and partnerships of
+/// innings [n].
+List<Widget> _inningsTables(BuildContext context, MatchRecord m, int n) {
+  final i = m.inningsAt(n);
+  final bpo = i.rules.ballsPerOver;
+  final side = m.battingSide(n);
+  // A Super Over has three batsmen at most: no "did not bat" list.
+  final dnb = MatchRecord.isSuperOver(n)
+      ? const <String>[]
+      : m.squad(side).where((p) => !i.batters.containsKey(p.id)).map((p) => p.name).toList();
+  String ov(int balls) => '${balls ~/ bpo}${balls % bpo == 0 ? '' : '.${balls % bpo}'}';
+  return [
       DsTable(
         header: const ['Batter', 'R', 'B', '4s', '6s', 'SR'],
         flex: const [5, 1, 1, 1, 1, 2],
@@ -227,6 +248,29 @@ class _InningsView extends StatelessWidget {
           ],
         ),
       ],
+  ];
+}
+
+/// Every Super Over, each side's innings one under the other.
+class _SuperOverView extends StatelessWidget {
+  final MatchRecord match;
+  const _SuperOverView({required this.match});
+
+  @override
+  Widget build(BuildContext context) {
+    final m = match;
+    return ListView(children: [
+      for (var n = 2; n < m.innings.length; n++) ...[
+        SectionBand('${superOverLabel(context, n)} · ${m.team(m.battingSide(n))} '
+            '${m.inningsAt(n).score}/${m.inningsAt(n).wickets}'),
+        ..._inningsTables(context, m, n),
+        const SizedBox(height: 8),
+      ],
+      if (m.result.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(m.result, style: T.inter(15, 700, C.g700)),
+        ),
       const SizedBox(height: 24),
     ]);
   }
@@ -243,7 +287,8 @@ class _Commentary extends StatelessWidget {
     for (var n = m.innings.length - 1; n >= 0; n--) {
       final i = m.inningsAt(n);
       final bpo = i.rules.ballsPerOver;
-      rows.add(SectionBand('${m.team(m.battingSide(n))} · ${context.tr('innings_n', {'n': n + 1})}'));
+      rows.add(SectionBand('${m.team(m.battingSide(n))} · '
+          '${MatchRecord.isSuperOver(n) ? superOverLabel(context, n) : context.tr('innings_n', {'n': n + 1})}'));
       var overRuns = 0;
       final lines = <Widget>[];
       for (final l in i.log) {

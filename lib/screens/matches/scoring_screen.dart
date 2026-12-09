@@ -397,8 +397,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
         .where((e) => e.value.how != Dismissal.retiredHurt)
         .map((e) => e.key)
         .toSet();
+    // Super Over: a batter out in an earlier one can't bat again.
+    final barred = MatchRecord.isSuperOver(n) ? m.superOverBarredBatters(MatchRecord.superOverOf(n)) : const <String>{};
     final options = m.eleven(batSide)
-        .where((p) => !batted.contains(p.id) && p.id != inn.striker && p.id != inn.nonStriker)
+        .where((p) => !batted.contains(p.id) && p.id != inn.striker && p.id != inn.nonStriker && !barred.contains(p.id))
         .toList();
     final team = m.team(batSide);
     final title = inn.batters.isEmpty
@@ -429,13 +431,16 @@ class _ScoringScreenState extends State<ScoringScreen> {
     return _resolvePick(r, batSide);
   }
 
-  int? get _quota => m.overs <= 0 ? null : (m.overs / 5).ceil();
+  int? get _quota => m.overs <= 0 || MatchRecord.isSuperOver(n) ? null : (m.overs / 5).ceil();
 
   Future<String?> _pickBowler({bool change = false}) async {
     final bpo = inn.rules.ballsPerOver;
     final quota = _quota;
     final pool = m.eleven(bowlSide);
+    // Super Over: whoever bowled the last one can't bowl this one.
+    final barred = MatchRecord.isSuperOver(n) ? m.superOverBarredBowlers(MatchRecord.superOverOf(n)) : const <String>{};
     String? why(Player p) {
+      if (barred.contains(p.id)) return context.trr('so_bowled_last');
       if (p.id == inn.lastOverBowler && !change) return context.trr('just_bowled');
       final c = inn.bowlers[p.id];
       if (quota != null && c != null && c.legalBalls >= quota * bpo) {
@@ -446,7 +451,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
 
     var disabled = {for (final p in pool) p.id: why(p)};
     if (pool.isNotEmpty && disabled.values.every((v) => v != null)) {
-      disabled = {for (final p in pool) p.id: p.id == inn.lastOverBowler ? why(p) : null};
+      disabled = {for (final p in pool) p.id: p.id == inn.lastOverBowler || barred.contains(p.id) ? why(p) : null};
     }
     String sub(Player p) {
       final c = inn.bowlers[p.id];
@@ -479,9 +484,11 @@ class _ScoringScreenState extends State<ScoringScreen> {
       context,
       title: change
           ? context.trr('change_bowler')
-          : inn.legalBalls == 0
-              ? context.trr('opening_bowler')
-              : context.trr('next_bowler'),
+          : MatchRecord.isSuperOver(n)
+              ? '${_superOverName()} · ${m.team(bowlSide)}'
+              : inn.legalBalls == 0
+                  ? context.trr('opening_bowler')
+                  : context.trr('next_bowler'),
       header: header,
       options: [
         for (final p in ordered)
@@ -528,37 +535,82 @@ class _ScoringScreenState extends State<ScoringScreen> {
     return null;
   }
 
+  /// "Super Over" or "Super Over 2" for the innings being scored.
+  String _superOverName([int? at]) {
+    final k = MatchRecord.superOverOf(at ?? n);
+    return k <= 1 ? context.trr('super_over') : context.trr('super_over_n', {'n': k});
+  }
+
   Future<void> _inningsOver() async {
     final s = context.read<AppState>();
-    if (n == 0) {
+    // The first innings of the match or of a Super Over: a break, then the chase.
+    if (n.isEven) {
+      final so = MatchRecord.isSuperOver(n);
       final go = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
         builder: (_) => AlertDialog(
-          title: Text(context.tr('innings_break')),
+          title: Text(so ? _superOverName() : context.tr('innings_break')),
           content: Text(
             '${m.team(batSide)} ${inn.score}/${inn.wickets} (${inn.oversText} ov)\n'
-            '${m.team(bowlSide)} ${context.tr('target')}: ${inn.score + 1}',
+            '${m.team(bowlSide)} ${context.tr('target')}: ${inn.score + 1}'
+            '${so ? ' ${context.tr('off_balls', {'b': inn.rules.ballsPerOver})}' : ''}',
             style: T.body,
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('undo'))),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.tr('start_2nd'))),
+            FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(context.tr(so ? 'start_chase' : 'start_2nd'))),
           ],
         ),
       );
       if (go == true) {
-        m.innings.add([]);
-        n = 1;
-        inn = m.inningsAt(1);
-        _commit();
-        _prompting = false;
-        WidgetsBinding.instance.addPostFrameCallback((_) => _ensure());
+        _nextInnings();
       } else {
         _undo();
       }
       return;
     }
+
+    // Scores level: the scorer may play a Super Over, or another one if the
+    // last was tied as well.
+    if (m.winnerSide == 'tie') {
+      final again = m.superOvers > 0;
+      final last = m.inningsAt(n);
+      final choice = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => AlertDialog(
+          title: Text(context.tr(again ? 'so_tied' : 'match_tied')),
+          content: Text(
+            again
+                ? context.tr('so_tied_body', {'score': last.score})
+                : context.tr('tied_body', {'score': last.score, 'team': m.team(m.battingSide(n + 1))}),
+            style: T.body,
+          ),
+          actionsOverflowDirection: VerticalDirection.up,
+          actionsOverflowButtonSpacing: 4,
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, 'undo'), child: Text(context.tr('undo'))),
+            TextButton(onPressed: () => Navigator.pop(context, 'finish'), child: Text(context.tr('finish_tied'))),
+            FilledButton(
+                onPressed: () => Navigator.pop(context, 'so'),
+                child: Text(context.tr(again ? 'play_another_so' : 'play_super_over'))),
+          ],
+        ),
+      );
+      if (choice == 'so') {
+        _nextInnings();
+      } else if (choice == 'finish') {
+        m.result = m.computeResult();
+        _finish(s);
+      } else {
+        _undo();
+      }
+      return;
+    }
+
     m.result = m.computeResult();
     final finish = await showDialog<bool>(
       context: context,
@@ -573,20 +625,36 @@ class _ScoringScreenState extends State<ScoringScreen> {
       ),
     );
     if (finish == true) {
-      m.status = MatchStatus.completed;
-      _updateFixture(s);
-      _commit();
-      // The camera stays on air a minute so viewers see the result.
-      if (_camOn && (_club?.endAfterResult ?? true)) {
-        _cam!.endAfter(const Duration(minutes: 1)).catchError((Object e) => debugPrint('camera end failed: $e'));
-      }
-      if (mounted) {
-        Navigator.pushReplacement(
-            context, MaterialPageRoute(builder: (_) => PlayerOfMatchScreen(matchId: m.id)));
-      }
+      _finish(s);
     } else {
       m.result = '';
       _undo();
+    }
+  }
+
+  /// Starts the next innings: the chase, or a Super Over.
+  void _nextInnings() {
+    m.innings.add([]);
+    n = m.innings.length - 1;
+    inn = m.inningsAt(n);
+    if (n.isEven && MatchRecord.isSuperOver(n) && (_streamingThis || _camOn)) {
+      _showBanners(null, [OverlayMoment.superOver(m, n)], null);
+    }
+    _commit();
+    _prompting = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensure());
+  }
+
+  void _finish(AppState s) {
+    m.status = MatchStatus.completed;
+    _updateFixture(s);
+    _commit();
+    // The camera stays on air a minute so viewers see the result.
+    if (_camOn && (_club?.endAfterResult ?? true)) {
+      _cam!.endAfter(const Duration(minutes: 1)).catchError((Object e) => debugPrint('camera end failed: $e'));
+    }
+    if (mounted) {
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => PlayerOfMatchScreen(matchId: m.id)));
     }
   }
 
@@ -597,7 +665,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
     final f = t?.fixtures.where((f) => f.id == m.fixtureId).firstOrNull;
     if (t == null || f == null) return;
     final aSide = t.teamName(f.teamA) == m.teamA ? 'A' : 'B';
-    for (var k = 0; k < m.innings.length; k++) {
+    // The match's own innings; a Super Over only decides the winner.
+    for (var k = 0; k < m.mainInnings; k++) {
       final i = m.inningsAt(k);
       final isA = m.battingSide(k) == aSide;
       if (isA) {
@@ -616,7 +685,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
     }
     f.status = 'done';
     f.matchId = m.id;
-    f.winner = f.aRuns > f.bRuns ? f.teamA : f.bRuns > f.aRuns ? f.teamB : 'tie';
+    final w = m.winnerSide;
+    f.winner = w == null || w == 'tie' ? 'tie' : (w == aSide ? f.teamA : f.teamB);
     s.saveTournament(t);
   }
 
@@ -842,7 +912,11 @@ class _ScoringScreenState extends State<ScoringScreen> {
         const SizedBox(width: 12),
         Text('${inn.score}/${inn.wickets}', style: T.grotesk(land ? 30 : 40, 700, C.ink)),
         const SizedBox(width: 6),
-        Text('(${inn.oversText}/${m.overs})', style: T.grotesk(land ? 14 : 16, 500, C.muted)),
+        Text('(${inn.oversText}/${inn.rules.overs})', style: T.grotesk(land ? 14 : 16, 500, C.muted)),
+        if (MatchRecord.isSuperOver(n)) ...[
+          const SizedBox(width: 10),
+          Pill(_superOverName().toUpperCase(), color: C.dueFg),
+        ],
       ]),
     );
 

@@ -134,17 +134,31 @@ class OverlayData {
     final bowler = inn.bowler == null ? null : inn.bowlers[inn.bowler];
     final crr = inn.runRate.toStringAsFixed(2);
     String equation, rates;
+    final so = MatchRecord.isSuperOver(n);
+    final soName = so ? _superOverName(MatchRecord.superOverOf(n)) : '';
     if (inn.runsNeeded != null && inn.ballsLeft != null) {
       equation = 'Need ${inn.runsNeeded} off ${inn.ballsLeft}';
       final rrr = inn.requiredRate;
-      rates = 'CRR $crr${rrr == null ? '' : ' · RRR ${rrr.toStringAsFixed(2)}'}';
+      rates = so
+          ? '${soName.toUpperCase()} · Target ${inn.rules.target}'
+          : 'CRR $crr${rrr == null ? '' : ' · RRR ${rrr.toStringAsFixed(2)}'}';
+    } else if (so) {
+      equation = soName.toUpperCase();
+      rates = '1 over · 2 wickets';
     } else {
       equation = 'CRR $crr';
       rates = m.overs > 0 ? '${m.overs} overs · ${m.format}' : m.format;
     }
 
     final tick = <String>[];
-    if (n == 1 && m.innings.isNotEmpty) {
+    if (so) {
+      tick.add('Scores level on ${m.inningsAt(0).score}');
+      if (n.isOdd) {
+        final first = m.inningsAt(n - 1);
+        tick.add('${m.team(m.battingSide(n - 1)).toUpperCase()} ${first.score}/${first.wickets} in the $soName');
+        tick.add('Target ${inn.rules.target}');
+      }
+    } else if (n == 1 && m.innings.isNotEmpty) {
       final first = m.inningsAt(0);
       tick.add('${m.team(m.battingSide(0)).toUpperCase()} ${first.score}/${first.wickets} (${first.oversText})');
       tick.add('Target ${inn.rules.target}');
@@ -161,8 +175,8 @@ class OverlayData {
     OverlayCard? summary;
     if (m.status == MatchStatus.completed && m.result.isNotEmpty) {
       summary = OverlayCard.result(m);
-    } else if (n == 0 && inn.isComplete) {
-      summary = OverlayCard.inningsBreak(m);
+    } else if (n.isEven && inn.isComplete) {
+      summary = OverlayCard.inningsBreak(m, n);
     }
 
     final team = m.team(bat);
@@ -194,6 +208,8 @@ class OverlayData {
     );
   }
 }
+
+String _superOverName(int k) => k <= 1 ? 'Super Over' : 'Super Over $k';
 
 String _initials(String name) {
   final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
@@ -458,6 +474,15 @@ class OverlayMoment {
     return [for (final l in mine.sublist(mine.length - 3)) l.ball.outPlayer ?? l.striker];
   }
 
+  /// A Super Over about to start: who bats first, and the score it decides.
+  static OverlayMoment superOver(MatchRecord m, int n) {
+    final k = MatchRecord.superOverOf(n);
+    final level = m.inningsAt(2 * k - 1).score; // the tied score before it
+    return OverlayMoment(MomentKind.alert, _superOverName(k).toUpperCase(), 'SO',
+        '${m.team(m.battingSide(n))} bat first',
+        '${k == 1 ? 'Scores level on $level' : 'Level again on $level'} · one over each, two wickets');
+  }
+
   /// When the scorer picks who comes in: a new batter (the openers together,
   /// once both are in), a bowler bowling for the first time in the innings,
   /// and the last over. [n] is the innings.
@@ -485,7 +510,13 @@ class OverlayMoment {
       final card = inn.bowlers[e.player];
       final fresh = card == null || (card.legalBalls == 0 && card.runs == 0 && card.wickets == 0);
       final lastOver = inn.rules.overs > 0 && over == inn.rules.overs && inn.legalBalls % bpo == 0;
-      if (lastOver) {
+      if (MatchRecord.isSuperOver(n)) {
+        if (inn.legalBalls == 0) {
+          final need = inn.runsNeeded;
+          out.add(OverlayMoment(MomentKind.alert, 'SUPER OVER', 'SO', m.playerName(e.player),
+              need != null ? 'to bowl · ${m.team(m.battingSide(n))} need $need off $bpo' : 'to bowl for ${m.team(m.other(m.battingSide(n)))}'));
+        }
+      } else if (lastOver) {
         final need = inn.runsNeeded;
         out.add(OverlayMoment(MomentKind.alert, 'LAST OVER', '$over', m.playerName(e.player),
             need != null ? '$side need $need off ${inn.ballsLeft ?? bpo}' : '$side ${inn.score}/${inn.wickets} · ${inn.ballsLeft ?? bpo} balls left'));
@@ -568,23 +599,26 @@ class OverlayCard {
         'footSub': footSub,
       };
 
-  static OverlayCard inningsBreak(MatchRecord m) {
-    final inn = m.inningsAt(0);
-    final bat = m.battingSide(0), bowl = m.other(bat);
+  /// After the first innings of the match, or of a Super Over ([n] 2, 4 ...).
+  static OverlayCard inningsBreak(MatchRecord m, [int n = 0]) {
+    final inn = m.inningsAt(n);
+    final bat = m.battingSide(n), bowl = m.other(bat);
+    final so = MatchRecord.isSuperOver(n);
     final bpo = inn.rules.ballsPerOver;
     final batters = inn.batters.values.where((c) => c.balls > 0 || c.runs > 0).toList()
       ..sort((a, b) => b.runs.compareTo(a.runs));
     final bowlers = inn.bowlers.values.toList()
       ..sort((a, b) => b.wickets != a.wickets ? b.wickets.compareTo(a.wickets) : a.runs.compareTo(b.runs));
     final target = inn.score + 1;
-    final balls = m.overs * bpo;
+    final overs = so ? 1 : m.overs;
+    final balls = overs * bpo;
     return OverlayCard(
       isResult: false,
-      head: '${m.team(bat)} batted first',
+      head: so ? '${m.team(bat)} · ${_superOverName(MatchRecord.superOverOf(n))}' : '${m.team(bat)} batted first',
       headScore: '${inn.score}/${inn.wickets}',
       headSub: '${inn.oversText} ov · RR ${inn.runRate.toStringAsFixed(2)}',
-      leftLabel: 'TOP BATTERS · ${m.team(bat).toUpperCase()}',
-      rightLabel: 'TOP BOWLERS · ${m.team(bowl).toUpperCase()}',
+      leftLabel: '${so ? 'BATSMEN' : 'TOP BATSMEN'} · ${m.team(bat).toUpperCase()}',
+      rightLabel: '${so ? 'BOWLER' : 'TOP BOWLERS'} · ${m.team(bowl).toUpperCase()}',
       left: [
         for (final c in batters.take(3))
           (m.playerName(c.id), '${c.runs}${c.isOut ? '' : '*'}', '(${c.balls})')
@@ -592,18 +626,23 @@ class OverlayCard {
       right: [
         for (final c in bowlers.take(3)) (m.playerName(c.id), '${c.wickets}-${c.runs}', '(${c.overs(bpo)} ov)')
       ],
-      foot: m.overs > 0
+      foot: overs > 0
           ? '${m.team(bowl)} need $target to win from $balls balls'
           : '${m.team(bowl)} need $target to win',
-      footSub: m.overs > 0 ? 'Required rate ${(target * bpo / balls).toStringAsFixed(2)}' : '',
+      footSub: so ? 'Two wickets end the innings' : overs > 0 ? 'Required rate ${(target * bpo / balls).toStringAsFixed(2)}' : '',
     );
   }
 
   static OverlayCard result(MatchRecord m) {
     final rows = <(String, String, String)>[];
-    for (var i = 0; i < m.innings.length; i++) {
+    for (var i = 0; i < m.mainInnings; i++) {
       final inn = m.inningsAt(i);
       rows.add((m.team(m.battingSide(i)), '${inn.score}/${inn.wickets}', '(${inn.oversText})'));
+    }
+    // The deciding Super Over on one line: "Super Over  11/2 v 15/1".
+    if (m.superOvers > 0 && m.innings.length >= 2 * m.superOvers + 2) {
+      final k = m.superOvers, a = m.inningsAt(2 * k), b = m.inningsAt(2 * k + 1);
+      rows.add((_superOverName(k), '${a.score}/${a.wickets} v ${b.score}/${b.wickets}', ''));
     }
     final pomId = m.awards['pom'];
     return OverlayCard(

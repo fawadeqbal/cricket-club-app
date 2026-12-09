@@ -247,7 +247,9 @@ class MatchResultScreen extends StatelessWidget {
             for (var n = 0; n < m.innings.length; n++)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: Text(_scoreLine(m, n), style: T.grotesk(18, 600, Colors.white)),
+                child: MatchRecord.isSuperOver(n)
+                    ? Text('${superOverLabel(context, n)} · ${_scoreLine(m, n)}', style: T.inter(14, 600, C.tabInactive))
+                    : Text(_scoreLine(m, n), style: T.grotesk(18, 600, Colors.white)),
               ),
           ]),
         ),

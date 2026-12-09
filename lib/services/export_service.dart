@@ -247,7 +247,9 @@ class ExportService {
         color: _dark,
         margin: const pw.EdgeInsets.only(top: 16, bottom: 4),
         padding: const pw.EdgeInsets.all(6),
-        child: pw.Text('${m.team(side)} ${i.score}/${i.wickets} (${i.oversText} ov)',
+        child: pw.Text(
+            '${MatchRecord.isSuperOver(n) ? '${MatchRecord.superOverOf(n) == 1 ? 'Super Over' : 'Super Over ${MatchRecord.superOverOf(n)}'} · ' : ''}'
+            '${m.team(side)} ${i.score}/${i.wickets} (${i.oversText} ov)',
             style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold)),
       ));
       widgets.add(pw.TableHelper.fromTextArray(
