@@ -313,9 +313,22 @@
 
   function inningsOf(c, side) {
     var r = null;
-    (c.innings || []).forEach(function (i) { if (i.side === side) r = i; });
+    // The match's own innings: a Super Over is shown apart.
+    (c.innings || []).forEach(function (i) { if (i.side === side && !i.super_over) r = i; });
     return r;
   }
+  function soName(k) { return k > 1 ? 'Super Over ' + k : 'Super Over'; }
+  // Between innings: after the first of a pair the chase is next; after the
+  // second, scores level means a Super Over, otherwise the result is coming.
+  function breakInfo(c) {
+    var inn = c.innings, last = inn[inn.length - 1], prev = inn[inn.length - 2];
+    var other = last.side === 'A' ? 'B' : 'A';
+    var label = last.super_over ? soName(last.super_over) : 'Innings break';
+    if (last.n % 2 === 1) return { label: label, need: teamName(c, other) + ' need ' + (last.score + 1) + ' to win', sub: 'This page goes on as soon as the chase starts.' };
+    if (prev && prev.score === last.score) return { label: last.super_over ? soName(last.super_over) + ' tied' : 'Match tied', line: 'Scores level', sub: 'This page goes on if a Super Over is played.' };
+    return { label: 'Match over', line: 'Result coming', sub: 'The result shows here in a moment.' };
+  }
+  function innName(i) { return i.super_over ? soName(i.super_over) + ' · ' + i.team : i.team + ' innings'; }
   function inningsBreak(c) {
     if (c.status !== 'live' || c.live) return false;
     var inn = c.innings || [];
@@ -334,12 +347,13 @@
       return '<div class="line"><span class="result">' + esc(c.result) + '</span></div>';
     }
     if (c.status === 'live') {
-      if (l && l.need) return '<div class="line">' + needLine(l.need) + (l.rrr ? ' · RRR ' + esc(l.rrr) : '') + ' · CRR ' + esc(l.crr) + '</div>';
+      var so = l && l.super_over ? '<span class="badge paid">' + esc(soName(l.super_over)) + '</span> ' : '';
+      if (l && l.need) return '<div class="line">' + so + needLine(l.need) + (l.rrr && !so ? ' · RRR ' + esc(l.rrr) : '') + (so ? '' : ' · CRR ' + esc(l.crr)) + '</div>';
+      if (l && so) return '<div class="line">' + so + 'Scores level · one over each</div>';
       if (l) return '<div class="line">CRR ' + esc(l.crr) + (c.toss && (c.innings || []).length === 1 ? ' · ' + esc(c.toss) : '') + '</div>';
       if (inningsBreak(c)) {
-        var last = c.innings[c.innings.length - 1];
-        var other = last.side === 'A' ? 'B' : 'A';
-        return '<div class="line">Innings break · ' + needLine(teamName(c, other) + ' need ' + (last.score + 1) + ' to win') + '</div>';
+        var b = breakInfo(c);
+        return '<div class="line">' + esc(b.label) + ' · ' + (b.need ? needLine(b.need) : esc(b.line)) + '</div>';
       }
       return '<div class="line">' + esc(c.toss || 'Waiting for the first ball') + '</div>';
     }
@@ -424,7 +438,7 @@
     items.forEach(function (e) {
       if (!limit && e.inn !== lastInn) {
         var inn = (c.innings || [])[e.inn - 1];
-        out += '<div class="li inn">' + esc(inn ? inn.team + ' innings · ' + inn.score + '/' + inn.wkts + ' (' + inn.overs + ')' : 'Innings ' + e.inn) + '</div>';
+        out += '<div class="li inn">' + esc(inn ? innName(inn) + ' · ' + inn.score + '/' + inn.wkts + ' (' + inn.overs + ')' : 'Innings ' + e.inn) + '</div>';
         lastInn = e.inn;
       }
       if (e.end_over && !limit) out += '<div class="li band">' + esc(e.end_over) + '</div>';
@@ -442,10 +456,9 @@
   function liveTab(c) {
     var l = c.live, out = '';
     if (inningsBreak(c)) {
-      var last = c.innings[c.innings.length - 1];
-      var other = last.side === 'A' ? 'B' : 'A';
-      out += '<div class="card stack"><div class="label">Innings break</div><div class="t">' + esc(last.team) + ' ' + esc(last.score + '/' + last.wkts) + ' (' + esc(last.overs) + ' ov)</div>' +
-        '<div class="sub">' + esc(teamName(c, other)) + ' need ' + esc(last.score + 1) + ' to win. This page goes on as soon as the chase starts.</div></div>';
+      var last = c.innings[c.innings.length - 1], b = breakInfo(c);
+      out += '<div class="card stack"><div class="label">' + esc(b.label) + '</div><div class="t">' + esc(last.team) + ' ' + esc(last.score + '/' + last.wkts) + ' (' + esc(last.overs) + ' ov)</div>' +
+        '<div class="sub">' + esc((b.need ? b.need + '. ' : '') + b.sub) + '</div></div>';
     } else if (!l) {
       out += '<div class="card stack"><div class="label">About to start</div><div class="sub ink">' + esc(c.toss || 'The toss is done. Waiting for the first ball.') + '</div></div>';
     }
@@ -453,7 +466,7 @@
       var bats = [];
       if (l.striker) bats.push(Object.assign({ star: true }, l.striker));
       if (l.non_striker) bats.push(l.non_striker);
-      if (bats.length) out += battingTable(bats, 'Batter', false);
+      if (bats.length) out += battingTable(bats, 'Batsman', false);
       if (l.bowler) out += bowlingTable([l.bowler], 'Bowler', false);
       out += '<div class="card tight stack"><div class="between"><span class="label">' + esc(l.over_label) + '</span><span class="sub">' + esc(l.this_over_runs) + ' run' + (l.this_over_runs === 1 ? '' : 's') + '</span></div>' +
         '<div class="balls">' + ((l.this_over || []).map(ballChip).join('') || '<span class="sub">New over</span>') + '</div>' +
@@ -481,13 +494,13 @@
     var k = pickInnings(c), i = inns[k], out = '';
     if (inns.length > 1) {
       out += '<div class="chips" role="tablist">' + inns.map(function (x, n) {
-        return '<button type="button" class="chip' + (n === k ? ' on' : '') + '" data-inn="' + n + '">' + esc(x.team + ' ' + x.score + '/' + x.wkts) + '</button>';
+        return '<button type="button" class="chip' + (n === k ? ' on' : '') + '" data-inn="' + n + '">' + esc((x.super_over ? soName(x.super_over) + ' · ' : '') + x.team + ' ' + x.score + '/' + x.wkts) + '</button>';
       }).join('') + '</div>';
     }
     var bats = (i.batting || []).map(function (b) { return Object.assign({ star: b.striker }, b); });
     var e = i.extras || {};
     var ex = ['b', 'lb', 'w', 'nb', 'pen'].filter(function (x) { return e[x]; }).map(function (x) { return x + ' ' + e[x]; }).join(', ');
-    out += '<div>' + battingTable(bats, S.wide ? i.team + ' batting' : 'Batter', true) +
+    out += '<div>' + battingTable(bats, S.wide ? i.team + ' batting' : 'Batsman', true) +
       '<div class="tfoot">Extras <b>' + esc(e.total || 0) + '</b>' + (ex ? ' (' + esc(ex) + ')' : '') + '</div>' +
       '<div class="tfoot"><b>Total ' + esc(i.score + '/' + i.wkts) + '</b> <span class="sub">(' + esc(i.overs) + ' ov, RR ' + esc(i.rr) + ')</span></div>' +
       ((i.dnb || []).length ? '<div class="tfoot sub">' + (i.complete ? 'Did not bat: ' : 'Yet to bat: ') + esc(i.dnb.join(', ')) + '</div>' : '') +
@@ -557,7 +570,7 @@
       var box = function (lbl, x) {
         return x ? '<div class="card tight"><div class="label">' + lbl + '</div><div class="t">' + esc(x.name) + '</div><div class="sub">' + esc(x.team + ' · ' + x.line) + '</div></div>' : '<div></div>';
       };
-      out += '<div class="grid2">' + box('Top batter', c.top_batter) + box('Best bowling', c.best_bowling) + '</div>';
+      out += '<div class="grid2">' + box('Top batsman', c.top_batter) + box('Best bowling', c.best_bowling) + '</div>';
     }
     if ((c.awards || []).length) {
       out += '<div class="list">' + c.awards.map(function (a) {

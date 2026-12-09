@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/app_state.dart';
 import '../../data/repository.dart';
@@ -13,8 +12,8 @@ import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import 'live_destinations.dart';
 
-/// Setup before going live: where to post, stream key, phone position and
-/// what the strip shows. Pops `true` once the camera is on and connecting.
+/// Setup before going live: which connected page or profile, phone position
+/// and what the strip shows. Pops `true` once the camera is on and connecting.
 class GoLiveScreen extends StatefulWidget {
   final String matchId;
   final int innings;
@@ -202,80 +201,6 @@ class StripPreview extends StatelessWidget {
           CustomPaint(painter: OverlayPainter(d)),
         ]),
       ),
-    );
-  }
-}
-
-/// Step by step: where to find the Facebook stream key. Pops with the pasted
-/// key, if the scorer pastes one here.
-class StreamKeyHelpScreen extends StatelessWidget {
-  const StreamKeyHelpScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    Widget step(int n, String t, String sub) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            CircleAvatar(
-              radius: 14,
-              backgroundColor: C.g700,
-              child: Text('$n', style: T.inter(13, 700, Colors.white)),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(t, style: T.title),
-                const SizedBox(height: 2),
-                Text(sub, style: T.sub),
-              ]),
-            ),
-          ]),
-        );
-    return Scaffold(
-      appBar: AppBar(title: Text(context.tr('key_help_title'))),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        Text(context.tr('key_help_intro'), style: T.body.copyWith(height: 1.45)),
-        const SizedBox(height: 12),
-        AppCard(
-          child: Column(children: [
-            step(1, context.tr('key_step1'), context.tr('key_step1_sub')),
-            step(2, context.tr('key_step2'), context.tr('key_step2_sub')),
-            step(3, context.tr('key_step3'), context.tr('key_step3_sub')),
-            step(4, context.tr('key_step4'), context.tr('key_step4_sub')),
-            step(5, context.tr('key_step5'), context.tr('key_step5_sub')),
-          ]),
-        ),
-        const SizedBox(height: 12),
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          onPressed: () => launchUrl(Uri.parse('https://www.facebook.com/live/producer'),
-              mode: LaunchMode.externalApplication),
-          icon: const Icon(Icons.open_in_new),
-          label: Text(context.tr('open_live_producer')),
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: C.dueBg, borderRadius: BorderRadius.circular(10)),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Icon(Icons.lock_outline, size: 18, color: Color(0xFF5C3600)),
-            const SizedBox(width: 8),
-            Expanded(child: Text(context.tr('key_private'), style: T.inter(13, 500, const Color(0xFF5C3600)))),
-          ]),
-        ),
-        const SizedBox(height: 16),
-        FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          onPressed: () async {
-            final c = await Clipboard.getData('text/plain');
-            if (!context.mounted) return;
-            final text = c?.text?.trim() ?? '';
-            if (text.isNotEmpty) toast(context, context.trr('key_pasted'));
-            Navigator.pop(context, text);
-          },
-          child: Text(context.tr('paste_key')),
-        ),
-      ]),
     );
   }
 }

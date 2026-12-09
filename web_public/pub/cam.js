@@ -99,10 +99,18 @@
   var camStream = null, micStream = null, audioCtx = null, gain = null, audioDest = null;
   var outTrack = null, pc = null, whipUrl = null;
 
+  // Banners wipe in and out like on TV: while anything moves, the overlay is
+  // drawn again about 30 times a second.
+  var animTimer = null;
   function drawOverlay() {
     octx.clearRect(0, 0, 1280, 720);
     if (S.overlay && window.Strip) {
-      window.Strip.draw(octx, S.overlay, { strip: S.strip, popups: S.popups, fans: S.fans, bubbles: S.bubbles, now: Date.now() });
+      if (!S.stage && window.Strip.stage) S.stage = window.Strip.stage();
+      var now = Date.now();
+      window.Strip.draw(octx, S.overlay, { strip: S.strip, popups: S.popups, fans: S.fans, bubbles: S.bubbles, now: now, stage: S.stage });
+      if (S.stage && !animTimer && S.stage.busy(now)) {
+        animTimer = setTimeout(function () { animTimer = null; drawOverlay(); }, 33);
+      }
     }
   }
 

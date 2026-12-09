@@ -395,7 +395,7 @@ class Innings {
       if (awaitingBowler || bowler == null) {
         throw StateError('Choose the bowler for this over');
       }
-      if (striker == null) throw StateError('Choose the batter');
+      if (striker == null) throw StateError('Choose the batsman');
       if (e.runs < 0) throw StateError('Runs cannot be negative');
       if (e.extra == Extra.bye || e.extra == Extra.legBye) {
         if (e.runs < 1 && e.wicket == null) {
@@ -418,7 +418,7 @@ class Innings {
         }
         final out = e.outPlayer ?? striker;
         if (out != striker && out != nonStriker) {
-          throw StateError('Out batter must be at the crease');
+          throw StateError('Out batsman must be at the crease');
         }
         if (out == nonStriker &&
             !(w == Dismissal.runOut || w == Dismissal.obstructing)) {
@@ -434,13 +434,13 @@ class Innings {
     } else if (e is NewBatter) {
       if (batters[e.player] != null &&
           batters[e.player]!.how != Dismissal.retiredHurt) {
-        throw StateError('That batter has already batted');
+        throw StateError('That batsman has already batted');
       }
       if (e.player == striker || e.player == nonStriker) {
-        throw StateError('That batter is already in');
+        throw StateError('That batsman is already in');
       }
       if (striker != null && nonStriker != null) {
-        throw StateError('Two batters are already in');
+        throw StateError('Two batsmen are already in');
       }
     }
   }

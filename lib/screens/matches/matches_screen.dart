@@ -158,9 +158,11 @@ class MatchCard extends StatelessWidget {
   String _liveLine(BuildContext context, MatchRecord m) {
     final n = m.innings.length - 1;
     final i = m.inningsAt(n);
-    if (n == 1 && i.runsNeeded != null && i.ballsLeft != null) {
-      return '${m.team(m.battingSide(1))} ${context.tr('need', {'r': i.runsNeeded!, 'b': i.ballsLeft!})}';
+    final so = MatchRecord.isSuperOver(n) ? '${context.tr('super_over')} · ' : '';
+    if (n.isOdd && i.runsNeeded != null && i.ballsLeft != null) {
+      return '$so${m.team(m.battingSide(n))} ${context.tr('need', {'r': i.runsNeeded!, 'b': i.ballsLeft!})}';
     }
+    if (so.isNotEmpty) return '$so${m.team(m.battingSide(n))} ${i.score}/${i.wickets} (${i.oversText})';
     final parts = <String>[];
     for (final id in [i.striker, i.nonStriker]) {
       if (id == null) continue;

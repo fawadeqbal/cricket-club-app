@@ -122,11 +122,11 @@ void main() {
     c.onFansChanged = () => pushes++;
 
     expect(c.fanOverlay, {
-      'fans': {'viewers': true, 'reactions': true, 'comments': 'picked'},
+      'fans': {'viewers': true, 'reactions': false, 'comments': 'picked'},
     });
 
     await c.setFans(comments: 'all', viewers: false);
-    expect(c.fanOverlay['fans'], {'viewers': false, 'reactions': true, 'comments': 'all'});
+    expect(c.fanOverlay['fans'], {'viewers': false, 'reactions': false, 'comments': 'all'});
     expect(pushes, 1);
 
     c.showComment(const FanComment('c5', 'Sara Khan', 'Shabash Lions!'));

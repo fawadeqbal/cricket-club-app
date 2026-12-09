@@ -480,20 +480,70 @@ class MatchRecord {
     return null;
   }
 
-  /// 'A', 'B', 'tie' or null when the match has no result yet.
-  String? get winnerSide {
-    if (innings.length < 2) return null;
-    final a = inningsAt(0), b = inningsAt(1);
+  // ------------------------------------------------------------ super over
+  // A tied match can be decided by a Super Over (ICC playing conditions):
+  // innings 0 and 1 are the match, 2 and 3 the first Super Over, 4 and 5 the
+  // next one if that is tied too, and so on. One over a side, two wickets end
+  // it, and the side that batted second bats first.
+
+  /// True for an innings of a Super Over.
+  static bool isSuperOver(int n) => n >= 2;
+
+  /// The Super Over an innings belongs to, from 1; 0 for the match itself.
+  static int superOverOf(int n) => n < 2 ? 0 : n ~/ 2;
+
+  /// Super Overs started so far.
+  int get superOvers => innings.length <= 2 ? 0 : (innings.length - 1) ~/ 2;
+
+  /// The innings of the match itself, without any Super Over.
+  int get mainInnings => innings.length < 2 ? innings.length : 2;
+
+  /// Winner of a pair of innings (the match, or one Super Over): 'A', 'B',
+  /// 'tie', or null while the second is still going.
+  String? _pairWinner(int first) {
+    if (innings.length < first + 2) return null;
+    final a = inningsAt(first), b = inningsAt(first + 1);
     if (!b.isComplete) return null;
-    if (b.score > a.score) return battingSide(1);
-    if (b.score < a.score) return battingSide(0);
+    if (b.score > a.score) return battingSide(first + 1);
+    if (b.score < a.score) return battingSide(first);
     return 'tie';
   }
 
-  /// Side batting in innings [n] (0-based).
+  /// True when the match itself ended level, so a Super Over can decide it.
+  bool get scoresLevel => _pairWinner(0) == 'tie';
+
+  /// Players who can't bat in Super Over [k]: anyone dismissed in an
+  /// earlier one.
+  Set<String> superOverBarredBatters(int k) => {
+        for (var n = 2; n < 2 * k && n < innings.length; n++)
+          for (final c in inningsAt(n).batters.values)
+            if (c.isOut) c.id,
+      };
+
+  /// Players who can't bowl in Super Over [k]: anyone who bowled in the one
+  /// before it.
+  Set<String> superOverBarredBowlers(int k) => k < 2
+      ? const {}
+      : {
+          for (var n = 2 * (k - 1); n < 2 * k && n < innings.length; n++) ...inningsAt(n).bowlers.keys,
+        };
+
+  /// 'A', 'B', 'tie' or null when the match has no result yet. A tie
+  /// decided by a Super Over goes to the side that won it.
+  String? get winnerSide {
+    final main = _pairWinner(0);
+    if (main != 'tie' || innings.length <= 2) return main;
+    // The last Super Over decides; an unfinished one is no result yet.
+    final last = 2 * superOvers;
+    return _pairWinner(last);
+  }
+
+  /// Side batting in innings [n] (0-based). In a Super Over the side that
+  /// batted second bats first, and in the next one the side that batted
+  /// second in the last.
   String battingSide(int n) {
     final first = battingFirst ?? 'A';
-    return n == 0 ? first : other(first);
+    return (n ~/ 2 + n % 2).isEven ? first : other(first);
   }
 
   String playerName(String id) {
@@ -505,8 +555,19 @@ class MatchRecord {
 
   InningsRules rulesFor(int n) {
     int? target;
-    if (n == 1 && innings.isNotEmpty) {
-      target = Innings(rulesFor(0), List.of(innings[0])).score + 1;
+    if (n.isOdd && innings.length >= n) {
+      target = Innings(rulesFor(n - 1), List.of(innings[n - 1])).score + 1;
+    }
+    if (isSuperOver(n)) {
+      // One over, and two wickets end it (three batters).
+      return InningsRules(
+        overs: 1,
+        ballsPerOver: ballsPerOver,
+        players: 3,
+        freeHit: freeHit,
+        lastManBats: false,
+        target: target,
+      );
     }
     final side = battingSide(n);
     return InningsRules(
@@ -544,8 +605,22 @@ class MatchRecord {
       final d = a.score - b.score;
       return '$first won by $d run${d == 1 ? '' : 's'}';
     }
+    if (superOvers > 0) {
+      final w = winnerSide;
+      if (w == null) return '';
+      final k = superOvers;
+      if (w == 'tie') return 'Match tied (${k == 1 ? 'Super Over' : '${_nth(k)} Super Over'} tied)';
+      return 'Match tied (${team(w)} won the ${k == 1 ? '' : '${_nth(k)} '}Super Over)';
+    }
     return 'Match tied';
   }
+
+  static String _nth(int k) => '$k${k % 100 >= 11 && k % 100 <= 13 ? 'th' : switch (k % 10) {
+        1 => 'st',
+        2 => 'nd',
+        3 => 'rd',
+        _ => 'th',
+      }}';
 
   Map<String, dynamic> toJson() => {
         'id': id,

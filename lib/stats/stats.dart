@@ -62,7 +62,8 @@ List<PlayerMatch> matchLines(MatchRecord m) {
   for (final p in [...m.squadA, ...m.squadB]) {
     line(p.id);
   }
-  for (var n = 0; n < m.innings.length; n++) {
+  // A Super Over decides the result but doesn't count in players' figures.
+  for (var n = 0; n < m.mainInnings; n++) {
     final inn = m.inningsAt(n);
     inn.batters.forEach((id, c) {
       final l = line(id);

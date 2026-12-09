@@ -1,20 +1,45 @@
-# Facebook live on a personal profile
+# Facebook live on pages and profiles
 
-The app can put every match live on Facebook in three ways:
+The app puts every match live on Facebook with no Go live button to press.
 
-| Where | How | Press Go live in Facebook? | Needs Meta approval? |
-|---|---|---|---|
-| Club page | **Connect Facebook page** (Facebook Login) | No | Yes, for people outside the app's roles |
-| Personal profile | **Connect my profile** (Facebook Login) | No | Yes, for people outside the app's roles |
-| Page, profile or group | Stream key from Live Producer | Yes | No |
+| Where | How | Needs Meta approval? |
+|---|---|---|
+| Pages | **Continue with Facebook** (Facebook Login), then tick the pages | Yes, for people outside the app's roles |
+| Personal profile | The same login, tick the profile | Yes, for people outside the app's roles |
 
-Groups only work with a stream key: Meta removed the Groups API for all apps
-in April 2024.
+Stream keys from Live Producer are no longer offered in the app. Groups only
+worked with a stream key (Meta removed the Groups API for all apps in April
+2024), so groups aren't offered either.
+
+## One login, then pick
+
+1. In **More › Facebook live** the owner or admin taps **Continue with
+   Facebook**. The app gets a one-time code from `fb_connect_start(club,
+   'all')` and opens `fb-oauth?state=<code>.x` in a tab inside the app
+   (flutter_web_auth_2, Custom Tabs).
+2. Facebook Login asks for the page permissions and `publish_video` together.
+3. `fb-oauth` swaps the code for a long-lived token and hands the person's
+   profile (when `publish_video` was allowed) and every page they manage, with
+   tokens, to `fb_connect_offer()`. That keeps them aside for 30 minutes under
+   a new code and the function redirects the tab to
+   `com.cricketclubmanager.app://facebook?choice=<code>` (or `?error=...`). The
+   tab closes and the app is back in front.
+4. The app shows `fb_connect_options(code)`: the account, its profile and
+   pages, without tokens. The owner ticks what to use and
+   `fb_connect_choose(code, ids)` keeps those (`fb_private.pages` and
+   `live_destinations`, with the account's id and name) and drops the
+   account's others. Tokens of pages not picked are never kept.
+5. **Add another Facebook account** opens the login in a fresh tab without the
+   browser's Facebook sign-in, so someone else can log in. The app lists every
+   page and profile under the Facebook account it came from.
+
+Older app versions keep using the pages-only and profile-only logins
+(`<code>` and `<code>.u`), which end on a page that says to go back to the app.
 
 ## How the automatic profile option works
 
-1. In **More › Facebook live** the club owner or admin taps **Connect my
-   profile**. Facebook Login asks for `publish_video`.
+1. In **More › Facebook live** the club owner or admin taps **Continue with
+   Facebook** and ticks the profile. Facebook Login asks for `publish_video`.
 2. The `fb-oauth` Edge Function swaps the login for a long-lived token
    (about 60 days) and saves it on the server (`fb_private.pages`, kind
    `profile`). It never reaches a phone.

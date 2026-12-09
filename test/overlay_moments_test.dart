@@ -187,4 +187,101 @@ void main() {
     expect(plain['overSummary'], isNull);
     expect(plain['score'], 1);
   });
+  test('the openers come out together, then each new bowler and batsman is introduced', () {
+    final m = match();
+    final i = Innings(m.rulesFor(0));
+    m.innings = [i.events];
+    i.add(const NewBatter('a0'));
+    expect(OverlayMoment.forLastEvent(m, i, 0), isEmpty, reason: 'wait for the second opener');
+    i.add(const NewBatter('a1', striker: false));
+    final openers = OverlayMoment.forLastEvent(m, i, 0).single;
+    expect(openers.kind, MomentKind.intro);
+    expect(openers.word, 'OPENERS');
+    expect(openers.badge, 'LI');
+    expect(openers.title, 'Lion 0 and Lion 1');
+    expect(openers.sub, 'open the batting for Lions');
+
+    i.add(const NewBowler('b5'));
+    final opening = OverlayMoment.forLastEvent(m, i, 0).single;
+    expect(opening.word, 'NEW BOWLER');
+    expect(opening.badge, '1');
+    expect(opening.title, 'Eagle 5');
+    expect(opening.sub, 'Opens the bowling');
+
+    i.add(const Ball(runs: 2));
+    i.add(const Ball(wicket: Dismissal.bowled));
+    i.add(const NewBatter('a2'));
+    final batter = OverlayMoment.forLastEvent(m, i, 0).single;
+    expect(batter.word, 'NEW BATSMAN');
+    expect(batter.badge, '3');
+    expect(batter.title, 'Lion 2');
+    expect(batter.sub, 'In at No. 3 · Lions 2/1');
+
+    for (var k = 0; k < 4; k++) {
+      i.add(const Ball());
+    }
+    i.add(const NewBowler('b6'));
+    final second = OverlayMoment.forLastEvent(m, i, 0).single;
+    expect(second.sub, 'Into the attack for over 2');
+
+    for (var k = 0; k < 6; k++) {
+      i.add(const Ball());
+    }
+    i.add(const NewBowler('b5'));
+    expect(OverlayMoment.forLastEvent(m, i, 0), isEmpty, reason: 'b5 has bowled already');
+  });
+
+  test('the last over of a chase says what is needed', () {
+    final m = match()..overs = 2;
+    final first = Innings(m.rulesFor(0));
+    first.add(const NewBatter('a0'));
+    first.add(const NewBatter('a1', striker: false));
+    first.add(const NewBowler('b5'));
+    for (var k = 0; k < 6; k++) {
+      first.add(const Ball(runs: 2));
+    }
+    first.add(const NewBowler('b6'));
+    for (var k = 0; k < 6; k++) {
+      first.add(const Ball(runs: 1));
+    }
+    expect(first.isComplete, isTrue);
+    m.innings = [first.events];
+    final i = Innings(m.rulesFor(1));
+    m.innings = [first.events, i.events];
+    i.add(const NewBatter('b0'));
+    i.add(const NewBatter('b1', striker: false));
+    i.add(const NewBowler('a5'));
+    for (var k = 0; k < 6; k++) {
+      i.add(const Ball(runs: 1));
+    }
+    i.add(const NewBowler('a6'));
+    final last = OverlayMoment.forLastEvent(m, i, 1).single;
+    expect(last.kind, MomentKind.alert);
+    expect(last.word, 'LAST OVER');
+    expect(last.badge, '2');
+    expect(last.title, 'Lion 6');
+    expect(last.sub, 'Eagles Gulberg need 13 off 6');
+  });
+
+  test('a no ball brings a free hit, and the side\'s 50 is up', () {
+    final m = match();
+    final i = start(m);
+    i.add(const Ball(extra: Extra.noBall));
+    final fh = OverlayMoment.forLastBall(m, i).single;
+    expect(fh.kind, MomentKind.alert);
+    expect(fh.word, 'FREE HIT');
+    expect(fh.sub, 'No ball from Eagle 5 · the batsman can only be run out');
+    i.add(const Ball(runs: 1));
+    expect(OverlayMoment.forLastBall(m, i), isEmpty, reason: 'the free hit has been bowled');
+
+    // 2 so far, then 8 sixes to 50.
+    for (var k = 0; k < 8; k++) {
+      toA0(i, const Ball(runs: 6, boundary: true));
+    }
+    final up = OverlayMoment.forLastBall(m, i).firstWhere((x) => x.kind == MomentKind.team);
+    expect(up.word, '50 UP');
+    expect(up.title, 'Lions');
+    expect(up.sub, startsWith('in 1.'));
+    expect(OverlayData.fromMatch(m, 0, moment: up).toJson()['moment']['kind'], 'team');
+  });
 }

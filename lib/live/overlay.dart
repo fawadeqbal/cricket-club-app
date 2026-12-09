@@ -134,17 +134,31 @@ class OverlayData {
     final bowler = inn.bowler == null ? null : inn.bowlers[inn.bowler];
     final crr = inn.runRate.toStringAsFixed(2);
     String equation, rates;
+    final so = MatchRecord.isSuperOver(n);
+    final soName = so ? _superOverName(MatchRecord.superOverOf(n)) : '';
     if (inn.runsNeeded != null && inn.ballsLeft != null) {
       equation = 'Need ${inn.runsNeeded} off ${inn.ballsLeft}';
       final rrr = inn.requiredRate;
-      rates = 'CRR $crr${rrr == null ? '' : ' · RRR ${rrr.toStringAsFixed(2)}'}';
+      rates = so
+          ? '${soName.toUpperCase()} · Target ${inn.rules.target}'
+          : 'CRR $crr${rrr == null ? '' : ' · RRR ${rrr.toStringAsFixed(2)}'}';
+    } else if (so) {
+      equation = soName.toUpperCase();
+      rates = '1 over · 2 wickets';
     } else {
       equation = 'CRR $crr';
       rates = m.overs > 0 ? '${m.overs} overs · ${m.format}' : m.format;
     }
 
     final tick = <String>[];
-    if (n == 1 && m.innings.isNotEmpty) {
+    if (so) {
+      tick.add('Scores level on ${m.inningsAt(0).score}');
+      if (n.isOdd) {
+        final first = m.inningsAt(n - 1);
+        tick.add('${m.team(m.battingSide(n - 1)).toUpperCase()} ${first.score}/${first.wickets} in the $soName');
+        tick.add('Target ${inn.rules.target}');
+      }
+    } else if (n == 1 && m.innings.isNotEmpty) {
       final first = m.inningsAt(0);
       tick.add('${m.team(m.battingSide(0)).toUpperCase()} ${first.score}/${first.wickets} (${first.oversText})');
       tick.add('Target ${inn.rules.target}');
@@ -161,8 +175,8 @@ class OverlayData {
     OverlayCard? summary;
     if (m.status == MatchStatus.completed && m.result.isNotEmpty) {
       summary = OverlayCard.result(m);
-    } else if (n == 0 && inn.isComplete) {
-      summary = OverlayCard.inningsBreak(m);
+    } else if (n.isEven && inn.isComplete) {
+      summary = OverlayCard.inningsBreak(m, n);
     }
 
     final team = m.team(bat);
@@ -194,6 +208,8 @@ class OverlayData {
     );
   }
 }
+
+String _superOverName(int k) => k <= 1 ? 'Super Over' : 'Super Over $k';
 
 String _initials(String name) {
   final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
@@ -356,7 +372,10 @@ class OverlayPre {
 // ---------------------------------------------------------------- big moments
 
 /// Colour of a moment: batting (gold), bowling (red) or a partnership (green).
-enum MomentKind { bat, bowl, pair }
+/// bat: a batter's milestone · bowl: a bowler's · pair: a partnership ·
+/// intro: a new batter or bowler · team: the side's 50, 100 ... up ·
+/// alert: free hit, last over.
+enum MomentKind { bat, bowl, pair, intro, team, alert }
 
 /// A milestone banner, shown where the 4/6/W pop-up goes, after it.
 class OverlayMoment {
@@ -368,11 +387,29 @@ class OverlayMoment {
 
   /// Milestones reached on the last delivery of [inn]: a batter's fifty or
   /// hundred, a bowler's 3 or 5 wickets or hat-trick, a 50 or 100 partnership.
-  static List<OverlayMoment> forLastBall(MatchRecord m, Innings inn) {
+  ///
+  /// Also the side's 50, 100, 150 ... up, and a free hit coming next.
+  /// [n] is the innings, for the side's name (the last one by default).
+  static List<OverlayMoment> forLastBall(MatchRecord m, Innings inn, [int? n]) {
     if (inn.log.isEmpty || inn.events.isEmpty || inn.events.last is! Ball) return const [];
     final last = inn.log.last;
     final before = Innings(inn.rules, inn.events.sublist(0, inn.events.length - 1));
     final out = <OverlayMoment>[];
+    final side = m.team(m.battingSide(n ?? m.innings.length - 1));
+
+    // A free hit next: first, as the next ball may come soon.
+    if (inn.freeHitNext && !before.freeHitNext && !inn.isComplete) {
+      out.add(OverlayMoment(MomentKind.alert, 'FREE HIT', 'FH', 'Next ball is a free hit',
+          'No ball from ${m.playerName(last.bowler)} · the batsman can only be run out'));
+    }
+
+    // The side: 50 up, 100 up ...
+    for (var t = 50; t <= 500; t += 50) {
+      if (before.score < t && inn.score >= t) {
+        out.add(OverlayMoment(MomentKind.team, '$t UP', _initials(side), side,
+            'in ${inn.oversText} overs · run rate ${inn.runRate.toStringAsFixed(2)}'));
+      }
+    }
 
     // Batter: runs go to the striker who faced it.
     final bat = inn.batters[last.striker];
@@ -435,6 +472,60 @@ class OverlayMoment {
     final run = mine.reversed.takeWhile(takes).length;
     if (run != 3) return null; // four in four is not shown again
     return [for (final l in mine.sublist(mine.length - 3)) l.ball.outPlayer ?? l.striker];
+  }
+
+  /// A Super Over about to start: who bats first, and the score it decides.
+  static OverlayMoment superOver(MatchRecord m, int n) {
+    final k = MatchRecord.superOverOf(n);
+    final level = m.inningsAt(2 * k - 1).score; // the tied score before it
+    return OverlayMoment(MomentKind.alert, _superOverName(k).toUpperCase(), 'SO',
+        '${m.team(m.battingSide(n))} bat first',
+        '${k == 1 ? 'Scores level on $level' : 'Level again on $level'} · one over each, two wickets');
+  }
+
+  /// When the scorer picks who comes in: a new batter (the openers together,
+  /// once both are in), a bowler bowling for the first time in the innings,
+  /// and the last over. [n] is the innings.
+  static List<OverlayMoment> forLastEvent(MatchRecord m, Innings inn, int n) {
+    if (inn.events.isEmpty || inn.isComplete) return const [];
+    final e = inn.events.last;
+    final side = m.team(m.battingSide(n));
+    final out = <OverlayMoment>[];
+    if (e is NewBatter) {
+      final at = inn.battingOrder.indexOf(e.player) + 1;
+      if (inn.log.isEmpty) {
+        // The openers: one banner once both are in.
+        if (inn.battingOrder.length == 2 && at == 2) {
+          out.add(OverlayMoment(MomentKind.intro, 'OPENERS', _initials(side),
+              '${m.playerName(inn.battingOrder[0])} and ${m.playerName(inn.battingOrder[1])}',
+              'open the batting for $side'));
+        }
+      } else if (at > 0) {
+        out.add(OverlayMoment(MomentKind.intro, 'NEW BATSMAN', '$at', m.playerName(e.player),
+            'In at No. $at · $side ${inn.score}/${inn.wickets}'));
+      }
+    } else if (e is NewBowler) {
+      final bpo = inn.rules.ballsPerOver;
+      final over = inn.legalBalls ~/ bpo + 1;
+      final card = inn.bowlers[e.player];
+      final fresh = card == null || (card.legalBalls == 0 && card.runs == 0 && card.wickets == 0);
+      final lastOver = inn.rules.overs > 0 && over == inn.rules.overs && inn.legalBalls % bpo == 0;
+      if (MatchRecord.isSuperOver(n)) {
+        if (inn.legalBalls == 0) {
+          final need = inn.runsNeeded;
+          out.add(OverlayMoment(MomentKind.alert, 'SUPER OVER', 'SO', m.playerName(e.player),
+              need != null ? 'to bowl · ${m.team(m.battingSide(n))} need $need off $bpo' : 'to bowl for ${m.team(m.other(m.battingSide(n)))}'));
+        }
+      } else if (lastOver) {
+        final need = inn.runsNeeded;
+        out.add(OverlayMoment(MomentKind.alert, 'LAST OVER', '$over', m.playerName(e.player),
+            need != null ? '$side need $need off ${inn.ballsLeft ?? bpo}' : '$side ${inn.score}/${inn.wickets} · ${inn.ballsLeft ?? bpo} balls left'));
+      } else if (fresh) {
+        out.add(OverlayMoment(MomentKind.intro, 'NEW BOWLER', '$over', m.playerName(e.player),
+            inn.legalBalls == 0 ? 'Opens the bowling' : 'Into the attack for over $over'));
+      }
+    }
+    return out;
   }
 }
 
@@ -508,23 +599,26 @@ class OverlayCard {
         'footSub': footSub,
       };
 
-  static OverlayCard inningsBreak(MatchRecord m) {
-    final inn = m.inningsAt(0);
-    final bat = m.battingSide(0), bowl = m.other(bat);
+  /// After the first innings of the match, or of a Super Over ([n] 2, 4 ...).
+  static OverlayCard inningsBreak(MatchRecord m, [int n = 0]) {
+    final inn = m.inningsAt(n);
+    final bat = m.battingSide(n), bowl = m.other(bat);
+    final so = MatchRecord.isSuperOver(n);
     final bpo = inn.rules.ballsPerOver;
     final batters = inn.batters.values.where((c) => c.balls > 0 || c.runs > 0).toList()
       ..sort((a, b) => b.runs.compareTo(a.runs));
     final bowlers = inn.bowlers.values.toList()
       ..sort((a, b) => b.wickets != a.wickets ? b.wickets.compareTo(a.wickets) : a.runs.compareTo(b.runs));
     final target = inn.score + 1;
-    final balls = m.overs * bpo;
+    final overs = so ? 1 : m.overs;
+    final balls = overs * bpo;
     return OverlayCard(
       isResult: false,
-      head: '${m.team(bat)} batted first',
+      head: so ? '${m.team(bat)} · ${_superOverName(MatchRecord.superOverOf(n))}' : '${m.team(bat)} batted first',
       headScore: '${inn.score}/${inn.wickets}',
       headSub: '${inn.oversText} ov · RR ${inn.runRate.toStringAsFixed(2)}',
-      leftLabel: 'TOP BATTERS · ${m.team(bat).toUpperCase()}',
-      rightLabel: 'TOP BOWLERS · ${m.team(bowl).toUpperCase()}',
+      leftLabel: '${so ? 'BATSMEN' : 'TOP BATSMEN'} · ${m.team(bat).toUpperCase()}',
+      rightLabel: '${so ? 'BOWLER' : 'TOP BOWLERS'} · ${m.team(bowl).toUpperCase()}',
       left: [
         for (final c in batters.take(3))
           (m.playerName(c.id), '${c.runs}${c.isOut ? '' : '*'}', '(${c.balls})')
@@ -532,18 +626,23 @@ class OverlayCard {
       right: [
         for (final c in bowlers.take(3)) (m.playerName(c.id), '${c.wickets}-${c.runs}', '(${c.overs(bpo)} ov)')
       ],
-      foot: m.overs > 0
+      foot: overs > 0
           ? '${m.team(bowl)} need $target to win from $balls balls'
           : '${m.team(bowl)} need $target to win',
-      footSub: m.overs > 0 ? 'Required rate ${(target * bpo / balls).toStringAsFixed(2)}' : '',
+      footSub: so ? 'Two wickets end the innings' : overs > 0 ? 'Required rate ${(target * bpo / balls).toStringAsFixed(2)}' : '',
     );
   }
 
   static OverlayCard result(MatchRecord m) {
     final rows = <(String, String, String)>[];
-    for (var i = 0; i < m.innings.length; i++) {
+    for (var i = 0; i < m.mainInnings; i++) {
       final inn = m.inningsAt(i);
       rows.add((m.team(m.battingSide(i)), '${inn.score}/${inn.wickets}', '(${inn.oversText})'));
+    }
+    // The deciding Super Over on one line: "Super Over  11/2 v 15/1".
+    if (m.superOvers > 0 && m.innings.length >= 2 * m.superOvers + 2) {
+      final k = m.superOvers, a = m.inningsAt(2 * k), b = m.inningsAt(2 * k + 1);
+      rows.add((_superOverName(k), '${a.score}/${a.wickets} v ${b.score}/${b.wickets}', ''));
     }
     final pomId = m.awards['pom'];
     return OverlayCard(
@@ -581,7 +680,6 @@ class _K {
   static const extraBg = Color(0xFFFFF1D6);
   static const extraLine = Color(0xFFE9C98A);
   static const ballLine = Color(0xFFB9C6C0);
-  static const dark = Color(0xC70B1A14);
 }
 
 /// Draws the overlay for a 1280 × 720 frame. A bigger frame (1920 × 1080) is
@@ -662,26 +760,29 @@ class OverlayPainter extends CustomPainter {
 
   // ---- top chips
 
+  static const _glass = Color(0xCC0A1410); // rgba(10,20,16,.80)
+  static const _white = Color(0xFFFFFFFF);
+
+  /// LIVE on the left, the club on the right. Nothing else, so the picture
+  /// stays clear.
   void _top(Canvas c) {
-    // LIVE + title, top left
-    final live = _tp('● LIVE', _inter(14, 700, const Color(0xFFFFFFFF)), spacing: .8);
-    _rect(c, Rect.fromLTWH(32, 24, live.width + 24, 31), _K.red, 6);
-    live.paint(c, Offset(44, 24 + (31 - live.height) / 2));
-    if (d.title.isNotEmpty) {
-      final t = _tp(d.title, _inter(14, 600, const Color(0xFFFFFFFF)), max: 520);
-      final x = 32 + live.width + 24 + 8;
-      _rect(c, Rect.fromLTWH(x, 24, t.width + 24, 31), _K.dark, 6);
-      t.paint(c, Offset(x + 12, 24 + (31 - t.height) / 2));
-    }
+    const y = 24.0, h = 30.0;
+    final live = _tp('LIVE', _inter(13, 800, _white), spacing: 1.2);
+    final lw = live.width + 38;
+    c.drawShadow(Path()..addRRect(RRect.fromLTRBR(32, y, 32 + lw, y + h, const Radius.circular(8))),
+        const Color(0xFF000000), 3, false);
+    _rect(c, Rect.fromLTWH(32, y, lw, h), _K.red, 8);
+    c.drawCircle(const Offset(32 + 15, y + h / 2), 4.5, Paint()..color = _white);
+    live.paint(c, Offset(32 + 26, y + (h - live.height) / 2));
     if (d.club.isNotEmpty) {
-      final t = _tp(d.club, _inter(13, 600, const Color(0xFFFFFFFF)), max: 300);
-      final w = t.width + 12 + 28 + 8 + 6;
+      final t = _tp(d.club, _inter(13, 600, _white), max: 220);
+      final w = 4 + 24 + 8 + t.width + 12;
       final x = 1280 - 32 - w;
-      _rect(c, Rect.fromLTWH(x, 24, w, 40), _K.dark, 20);
-      c.drawCircle(Offset(x + 6 + 14, 44), 14, Paint()..color = const Color(0xFFFFFFFF));
-      final ini = _tp(_initials(d.club), _inter(11, 700, _K.g700));
-      ini.paint(c, Offset(x + 20 - ini.width / 2, 44 - ini.height / 2));
-      t.paint(c, Offset(x + 6 + 28 + 8, 44 - t.height / 2));
+      _rect(c, Rect.fromLTWH(x, y, w, h), _glass, 15);
+      c.drawCircle(Offset(x + 4 + 12, y + h / 2), 12, Paint()..color = _white);
+      final ini = _tp(_initials(d.club), _inter(10, 800, _K.g700));
+      ini.paint(c, Offset(x + 16 - ini.width / 2, y + h / 2 - ini.height / 2));
+      t.paint(c, Offset(x + 4 + 24 + 8, y + h / 2 - t.height / 2));
     }
   }
 

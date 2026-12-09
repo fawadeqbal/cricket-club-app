@@ -21,7 +21,12 @@
  * yet by the app's OverlayPainter. opt.now (ms) sets the clock for the
  * countdown; the camera page redraws every second while `pre` shows.
  *
- * Fans, from the scorer's app in `data`:
+ * The top shows only LIVE, an eye with the viewer count (from 1 up) and the
+ * club; `title` is no longer drawn.
+ *
+ * Fans, from the scorer's app in `data`. Reactions show only when
+ * reactions === true, the comment feed only when comments === 'all', and the
+ * fan stats at the break only with one of those or a finished poll:
  *   fans: {viewers: bool, reactions: bool, comments: 'all'|'picked'|'off'},
  *   shout: {name, text} | null          (a comment the scorer picked)
  *   poll: {question, hint, options: ['Lions', 'Eagles'], since, until?} | null
@@ -124,36 +129,105 @@
   function clip(c, x, y, w, h, r) { c.save(); rr(c, x, y, w, h, r); c.clip(); }
 
   // ---------------------------------------------------------------- top chips
+  // LIVE, then an eye with the viewer count (no words), on the left; the
+  // club on the right. Nothing else, so the picture stays clear.
   function top(c, d, fans) {
-    var liveW = measure(c, '● LIVE', inter(14, 700), 0.8);
-    rect(c, 32, 24, liveW + 24, 31, K.red, 6);
-    textC(c, '● LIVE', inter(14, 700), K.white, 44, 24 + 15.5, 2000, 0.8);
-    var x = 32 + liveW + 24 + 8;
+    var y = 24, h = 30;
+    var lw = measure(c, 'LIVE', inter(13, 800), 1.2);
+    shadowed(c, 32, y, lw + 38, h, 8);
+    rect(c, 32, y, lw + 38, h, K.red, 8);
+    circle(c, 32 + 15, y + h / 2, 4.5, K.white);
+    textC(c, 'LIVE', inter(13, 800), K.white, 32 + 26, y + h / 2, 2000, 1.2);
+    var x = 32 + lw + 38 + 8;
     var set = d.fans || {};
-    if (set.viewers !== false && fans && fans.viewers != null) {
-      var vt = fmt(fans.viewers) + (d.pre ? ' waiting' : ' watching');
-      var vw = measure(c, vt, inter(14, 600));
-      rect(c, x, 24, 12 + 18 + 6 + vw + 12, 31, K.dark, 6);
-      eye(c, x + 12 + 9, 24 + 15.5);
-      textC(c, vt, inter(14, 600), K.white, x + 12 + 18 + 6, 24 + 15.5);
-      x += 12 + 18 + 6 + vw + 12 + 8;
-    }
-    if (d.title) {
-      c.font = inter(14, 600);
-      var t = fit(c, d.title, 520), tw = c.measureText(t).width;
-      rect(c, x, 24, tw + 24, 31, K.dark, 6);
-      textC(c, t, inter(14, 600), K.white, x + 12, 24 + 15.5);
+    if (set.viewers !== false && fans && fans.viewers > 0) {
+      var vt = fmt(fans.viewers), vw = measure(c, vt, inter(14, 700));
+      var w = 12 + 18 + 7 + vw + 12;
+      rect(c, x, y, w, h, GLASS, 8);
+      eye(c, x + 12 + 9, y + h / 2);
+      textC(c, vt, inter(14, 700), K.white, x + 12 + 18 + 7, y + h / 2);
     }
     if (d.club) {
       c.font = inter(13, 600);
-      var ct = fit(c, d.club, 300), cw = c.measureText(ct).width;
-      var w = cw + 12 + 28 + 8 + 6, x2 = W - 32 - w;
-      rect(c, x2, 24, w, 40, K.dark, 20);
-      circle(c, x2 + 6 + 14, 44, 14, K.white);
-      textM(c, initials(d.club), inter(11, 700), K.g700, x2 + 20, 44);
-      textC(c, ct, inter(13, 600), K.white, x2 + 6 + 28 + 8, 44);
+      var ct = fit(c, d.club, 220), cw = c.measureText(ct).width;
+      var bw = 4 + 24 + 8 + cw + 12, x2 = W - 32 - bw;
+      rect(c, x2, y, bw, h, GLASS, 15);
+      circle(c, x2 + 4 + 12, y + h / 2, 12, K.white);
+      textM(c, initials(d.club), inter(10, 800), K.g700, x2 + 16, y + h / 2);
+      textC(c, ct, inter(13, 600), K.white, x2 + 4 + 24 + 8, y + h / 2);
     }
   }
+
+  var GLASS = 'rgba(10,20,16,0.80)';
+
+  // ---------------------------------------------------------------- motion
+  // Like a TV broadcast, banners don't just appear: they wipe in, settle,
+  // and wipe out again. A Stage remembers when each one came and went; the
+  // camera page keeps one and redraws about 30 times a second while
+  // anything moves (Stage.busy). Without a Stage everything is drawn still.
+  function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+  function seg(t, a, b) { return clamp01((t - a) / (b - a)); }
+  function easeOut(x) { return 1 - Math.pow(1 - x, 3); }
+  function easeIn(x) { return x * x * x; }
+  function back(x) {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    var k = 1.70158;
+    return 1 + (k + 1) * Math.pow(x - 1, 3) + k * Math.pow(x - 1, 2);
+  }
+  function zoom(c, cx, cy, s, f) {
+    if (s <= 0.001) return;
+    c.save(); c.translate(cx, cy); c.scale(s, s); c.translate(-cx, -cy); f(); c.restore();
+  }
+  var STILL = { t: 1e9, out: -1 };
+  var ENTER = 1300, EXIT = 480, BALL_POP = 650, SCORE_POP = 1000;
+
+  function Stage() {
+    this.slots = {}; this.leaving = [];
+    this.ballKey = null; this.ballAt = -1e9; this.scoreKey = null; this.scoreAt = -1e9;
+  }
+  // Notes what is on screen now. A banner that goes away wipes out; one that
+  // replaces another waits for the old one to leave first.
+  Stage.prototype.update = function (d, opt, now) {
+    var live = !!d && !d.pre && !d.card && opt.strip !== false, pops = live && opt.popups !== false;
+    var want = {
+      banner: pops && d.popup ? ['popup', d.popup] : pops && d.moment ? ['moment', d.moment] : null,
+      over: pops && d.overSummary ? ['over', d.overSummary] : null,
+      shout: live && d.shout && d.shout.text ? ['shout', d.shout] : null,
+      poll: live && d.poll && !d.poll.until && (d.poll.options || []).length ? ['poll', d.poll] : null,
+      card: d && d.card && opt.strip !== false ? ['card', d.card] : null
+    };
+    for (var slot in want) {
+      var w = want[slot], cur = this.slots[slot] || null, key = w ? w[0] + JSON.stringify(w[1]) : null;
+      if (cur ? cur.key === key : !w) continue;
+      var delay = 0;
+      if (cur && slot !== 'card') {
+        this.leaving.push({ slot: slot, kind: cur.kind, v: cur.v, at: cur.at, out: Math.max(now, cur.at), y: cur.y });
+        if (w) delay = Math.max(0, cur.at - now) + EXIT * 0.75;
+      }
+      this.slots[slot] = w ? { kind: w[0], v: w[1], key: key, at: now + delay } : null;
+    }
+    if (d && !d.pre && !d.card) {
+      var n = (d.thisOver || []).length, bk = (d.overs || '') + '|' + n;
+      if (this.ballKey !== null && bk !== this.ballKey && n) this.ballAt = now;
+      this.ballKey = bk;
+      var sk = (d.score || 0) + '/' + (d.wickets || 0);
+      if (this.scoreKey !== null && sk !== this.scoreKey) this.scoreAt = now;
+      this.scoreKey = sk;
+    }
+    this.leaving = this.leaving.filter(function (l) { return now - l.out < EXIT; });
+  };
+  Stage.prototype.anim = function (slot, now) {
+    var s = this.slots[slot];
+    return s ? { t: now - s.at, out: -1 } : STILL;
+  };
+  // True while something is still moving.
+  Stage.prototype.busy = function (now) {
+    if (this.leaving.length) return true;
+    if (now - this.ballAt < BALL_POP || now - this.scoreAt < SCORE_POP) return true;
+    for (var k in this.slots) if (this.slots[k] && now - this.slots[k].at < ENTER) return true;
+    return false;
+  };
 
   // ---------------------------------------------------------------- strip
   var STRIP_TOP = H - 24 - 106;
@@ -175,7 +249,8 @@
     return w;
   }
 
-  function strip(c, d) {
+  function strip(c, d, an) {
+    an = an || { ball: 1e9, score: 1e9 };
     var left = 32, right = 1248, t = STRIP_TOP, h = 76;
     shadowed(c, left, t, right - left, 106, 10);
     clip(c, left, t, right - left, 106, 10);
@@ -186,7 +261,18 @@
     circle(c, x + 38, t + h / 2, 22, K.white);
     textM(c, d.teamShort || initials(d.team), inter(15, 700), K.g700, x + 38, t + h / 2);
     text(c, String(d.team || '').toUpperCase(), inter(13, 700), K.pale, x + 72, t + 12, 220, 1.5);
-    var sw = text(c, (d.score || 0) + '/' + (d.wickets || 0), grot(36, 700), K.white, x + 72, t + 32);
+    // When the score changes it glows gold for a moment and a gold line
+    // runs under it.
+    var scoreText = (d.score || 0) + '/' + (d.wickets || 0);
+    var sw = text(c, scoreText, grot(36, 700), K.white, x + 72, t + 32);
+    if (an.score < SCORE_POP) {
+      c.save(); c.globalAlpha = 1 - easeIn(seg(an.score, 200, SCORE_POP));
+      text(c, scoreText, grot(36, 700), K.gold, x + 72, t + 32);
+      c.restore();
+      c.save(); c.globalAlpha = 1 - seg(an.score, 650, SCORE_POP);
+      rect(c, x + 72, t + h - 7, sw * easeOut(seg(an.score, 80, 420)), 3, K.gold, 1.5);
+      c.restore();
+    }
     text(c, (d.overs || '0') + ' ov', inter(16, 500), K.pale, x + 72 + sw + 6, t + 46, 310 - 72 - sw - 16);
     x += 310;
 
@@ -228,7 +314,22 @@
     text(c, 'THIS OVER', inter(11, 700), K.muted, x + 16, t + 13, 2000, 1.1);
     var bx = x + 16, all = d.thisOver || [];
     var labels = all.length > 7 ? all.slice(all.length - 7) : all;
-    for (var i = 0; i < labels.length; i++) bx += ball(c, labels[i], bx, t + 32, x + overW - 8) + 6;
+    for (var i = 0; i < labels.length; i++) {
+      // The ball just bowled pops in with a ring around it.
+      if (i === labels.length - 1 && an.ball < BALL_POP) {
+        var lb = String(labels[i]), bw0 = Math.max(28, measure(c, lb, inter(13, 700)) + 12), bcx = bx + bw0 / 2;
+        var ring = seg(an.ball, 120, BALL_POP);
+        if (ring > 0 && ring < 1) {
+          c.save(); c.globalAlpha = 1 - ring; c.strokeStyle = K.gold; c.lineWidth = 2;
+          c.beginPath(); c.arc(bcx, t + 46, 14 + ring * 14, 0, Math.PI * 2); c.stroke(); c.restore();
+        }
+        var bwDrawn = 0;
+        zoom(c, bcx, t + 46, back(seg(an.ball, 0, 340)), function () { bwDrawn = ball(c, lb, bx, t + 32, x + overW - 8); });
+        bx += (bwDrawn || bw0) + 6;
+      } else {
+        bx += ball(c, labels[i], bx, t + 32, x + overW - 8) + 6;
+      }
+    }
     var legal = all.filter(function (l) { l = String(l); return l.indexOf('wd') < 0 && l.indexOf('nb') < 0; }).length;
     for (var j = legal; j < (d.ballsPerOver || 6) && bx + 28 <= x + overW - 8; j++) {
       circle(c, bx + 14, t + 46, 13.5, K.ballLine, true);
@@ -250,7 +351,47 @@
   }
 
   // ---------------------------------------------------------------- pop-up
-  function popup(c, p, maxRight) {
+  // A lower-third banner: the coloured tag wipes in from the left edge, the
+  // white panel slides out from behind it, the badge pops and the words
+  // rise into place, then a shine runs across the tag. Going out, the panel
+  // slides back in and the tag wipes away to the left.
+  function banner(c, g, a) {
+    var x0 = 32, y = g.y, h = g.h, t = a.t, out = a.out;
+    var tagP = easeOut(seg(t, 0, 300)), bodyP = easeOut(seg(t, 200, 620)), textP = easeOut(seg(t, 430, 820));
+    if (out >= 0) {
+      bodyP *= 1 - easeIn(seg(out, 0, 260));
+      textP *= 1 - seg(out, 0, 150);
+      tagP *= 1 - easeIn(seg(out, 170, EXIT));
+    }
+    if (tagP <= 0.001) return;
+    var visTag = g.tagW * tagP, visBody = g.bodyW * bodyP;
+    shadowed(c, x0, y, visTag + visBody, h, 10);
+    clip(c, x0, y, visTag + visBody, h, 10);
+    if (visBody > 0.5) {
+      var bx = x0 + visTag + visBody - g.bodyW;
+      rect(c, bx, y, g.bodyW, h, K.white);
+      if (textP > 0) {
+        c.save(); c.globalAlpha = textP; c.translate((1 - textP) * 16, 0);
+        g.body(bx);
+        c.restore();
+      }
+    }
+    var tx = x0 - g.tagW + visTag;
+    rect(c, tx, y, g.tagW, h, g.color);
+    g.tag(tx, out >= 0 ? STILL : a);
+    var sp = seg(t, 700, 1250);
+    if (out < 0 && sp > 0 && sp < 1) {
+      var sx = tx - 60 + (g.tagW + 120) * easeOut(sp);
+      c.save(); c.beginPath(); c.rect(tx, y, g.tagW, h); c.clip();
+      c.globalAlpha = Math.sin(Math.PI * sp) * 0.35; c.fillStyle = K.white;
+      c.beginPath(); c.moveTo(sx - 22, y + h); c.lineTo(sx + 6, y); c.lineTo(sx + 30, y); c.lineTo(sx + 2, y + h); c.closePath(); c.fill();
+      c.restore();
+    }
+    c.restore();
+  }
+
+  function popup(c, p, maxRight, a) {
+    a = a || STILL;
     var y = STRIP_TOP - 12 - 68, h = 68;
     var color = p.kind === 'six' ? K.six : p.kind === 'wicket' ? K.red : K.four;
     var word = p.kind === 'six' ? 'SIX' : p.kind === 'wicket' ? 'WICKET' : 'FOUR';
@@ -261,20 +402,26 @@
     c.font = inter(20, 700); var title = fit(c, p.title, room), tw = c.measureText(title).width;
     c.font = inter(15, 500); var sub = fit(c, p.sub, room), sw = c.measureText(sub).width;
     var bodyW = Math.min(room + 40, Math.max(360, Math.max(tw, sw) + 40));
-    shadowed(c, 32, y, tagW + bodyW, h, 10);
-    clip(c, 32, y, tagW + bodyW, h, 10);
-    rect(c, 32, y, tagW, h, color);
-    var x = 32 + 24;
-    if (hasCircle) {
-      circle(c, x + 26, y + h / 2, 26, K.white);
-      textM(c, p.kind === 'six' ? '6' : '4', grot(34, 700), color, x + 26, y + h / 2);
-      x += 52 + 12;
-    }
-    textC(c, word, grot(40, 700), K.white, x, y + h / 2);
-    rect(c, 32 + tagW, y, bodyW, h, K.white);
-    text(c, title, inter(20, 700), K.ink, 32 + tagW + 20, y + 12);
-    text(c, sub, inter(15, 500), K.muted, 32 + tagW + 20, y + 41);
-    c.restore();
+    banner(c, {
+      y: y, h: h, color: color, tagW: tagW, bodyW: bodyW,
+      tag: function (tx, a) {
+        var x = tx + 24, wp = easeOut(seg(a.t, 260, 600));
+        if (hasCircle) {
+          zoom(c, x + 26, y + h / 2, back(seg(a.t, 200, 560)), function () {
+            circle(c, x + 26, y + h / 2, 26, K.white);
+            textM(c, p.kind === 'six' ? '6' : '4', grot(34, 700), color, x + 26, y + h / 2);
+          });
+          x += 52 + 12;
+        }
+        c.save(); c.globalAlpha = wp;
+        textC(c, word, grot(40, 700), K.white, x, y + h / 2 + (1 - wp) * 18);
+        c.restore();
+      },
+      body: function (bx) {
+        text(c, title, inter(20, 700), K.ink, bx + 20, y + 12);
+        text(c, sub, inter(15, 500), K.muted, bx + 20, y + 41);
+      }
+    }, a);
   }
 
   // ---------------------------------------------------------------- innings break / result
@@ -343,11 +490,12 @@
 
 
   // ---------------------------------------------------------------- milestone
-  var MOMENT = { bat: '#9A6B00', bowl: K.red, pair: K.g700 };
+  var MOMENT = { bat: '#9A6B00', bowl: K.red, pair: K.g700, intro: '#1F3C88', team: '#1F7A8C', alert: '#7A4FB5' };
 
   // Same place and shape as the pop-up: a coloured tag with a badge and a
   // word, then the player and the numbers.
-  function moment(c, m, maxRight) {
+  function moment(c, m, maxRight, a) {
+    a = a || STILL;
     var y = STRIP_TOP - 12 - 68, h = 68;
     var color = MOMENT[m.kind] || K.g700;
     var word = String(m.word || '');
@@ -357,34 +505,47 @@
     c.font = inter(20, 600); var title = fit(c, m.title, room), tw = c.measureText(title).width;
     c.font = inter(15, 500); var sub = fit(c, m.sub, room), sw = c.measureText(sub).width;
     var bodyW = Math.min(room + 44, Math.max(300, Math.max(tw, sw) + 44));
-    shadowed(c, 32, y, tagW + bodyW, h, 10);
-    clip(c, 32, y, tagW + bodyW, h, 10);
-    rect(c, 32, y, tagW, h, color);
-    var x = 32 + 22;
-    circle(c, x + 25, y + h / 2, 25, K.white);
     var badge = String(m.badge || ''), bs = 24;
     while (bs > 12 && measure(c, badge, grot(bs, 700)) > 40) bs -= 2;
-    textM(c, badge, grot(bs, 700), color, x + 25, y + h / 2);
-    textC(c, word, wordFont, K.white, x + 50 + 12, y + h / 2);
-    rect(c, 32 + tagW, y, bodyW, h, K.white);
-    text(c, title, inter(20, 600), K.ink, 32 + tagW + 22, y + 12);
-    text(c, sub, inter(15, 500), K.muted, 32 + tagW + 22, y + 41);
-    c.restore();
+    banner(c, {
+      y: y, h: h, color: color, tagW: tagW, bodyW: bodyW,
+      tag: function (tx, a) {
+        var x = tx + 22, wp = easeOut(seg(a.t, 260, 600));
+        zoom(c, x + 25, y + h / 2, back(seg(a.t, 200, 560)), function () {
+          circle(c, x + 25, y + h / 2, 25, K.white);
+          textM(c, badge, grot(bs, 700), color, x + 25, y + h / 2);
+        });
+        c.save(); c.globalAlpha = wp;
+        textC(c, word, wordFont, K.white, x + 50 + 12, y + h / 2 + (1 - wp) * 18);
+        c.restore();
+      },
+      body: function (bx) {
+        text(c, title, inter(20, 600), K.ink, bx + 22, y + 12);
+        text(c, sub, inter(15, 500), K.muted, bx + 22, y + 41);
+      }
+    }, a);
   }
 
   // ---------------------------------------------------------------- end of over
   var OVER_W = 400;
 
-  function overSummary(c, o) {
+  // Rises into place, then the balls of the over pop in one by one and the
+  // runs and the line follow. Going out, it sinks and fades.
+  function overSummary(c, o, a) {
+    a = a || STILL;
+    var t = a.t, p = easeOut(seg(t, 0, 420));
+    if (a.out >= 0) p *= 1 - easeIn(seg(a.out, 0, EXIT));
+    if (p <= 0.001) return;
     var w = OVER_W, x = 1248 - w, pad = 18, h = 14 + 16 + 10 + 34 + 10 + 18 + 14;
     var y = STRIP_TOP - 12 - h;
+    c.save();
+    c.globalAlpha = p; c.translate(0, (1 - p) * 34);
     c.save();
     c.shadowColor = 'rgba(0,0,0,0.3)'; c.shadowBlur = 24; c.shadowOffsetY = 8;
     rect(c, x, y, w, h, 'rgba(11,61,46,0.96)', 12);
     c.restore();
     text(c, 'END OF OVER ' + (o.over || ''), inter(12, 700), K.pale, x + pad, y + 16, 2000, 1.2);
     var rw = measure(c, o.runs || '', grot(20, 700));
-    text(c, o.runs || '', grot(20, 700), K.white, x + w - pad - rw, y + 12);
     // Balls, newest kept when they don't all fit.
     var all = (o.balls || []).map(String), sizes = [], total = 0, first = all.length;
     for (var i = all.length - 1; i >= 0; i--) {
@@ -394,14 +555,23 @@
     }
     var bx = x + pad, by = y + 14 + 16 + 10;
     for (var j = first; j < all.length; j++) {
-      var l = all[j], isW = l.indexOf('W') >= 0, four = l === '4', six = l === '6';
-      var extra = !isW && /(wd|nb|b|lb)/.test(l);
-      var bg = isW ? K.red : four ? K.four : six ? K.six : extra ? K.extraBg : K.white;
-      rect(c, bx, by, sizes[j], 34, bg, 17);
-      textM(c, l, inter(14, 700), (isW || four || six) ? K.white : K.ink, bx + sizes[j] / 2, by + 17);
+      (function (l, bw, bx, k) {
+        var isW = l.indexOf('W') >= 0, four = l === '4', six = l === '6';
+        var extra = !isW && /(wd|nb|b|lb)/.test(l);
+        var bg = isW ? K.red : four ? K.four : six ? K.six : extra ? K.extraBg : K.white;
+        zoom(c, bx + bw / 2, by + 17, back(seg(t, 320 + k * 85, 320 + k * 85 + 260)), function () {
+          rect(c, bx, by, bw, 34, bg, 17);
+          textM(c, l, inter(14, 700), (isW || four || six) ? K.white : K.ink, bx + bw / 2, by + 17);
+        });
+      })(all[j], sizes[j], bx, j - first);
       bx += sizes[j] + 8;
     }
+    var after = 320 + (all.length - first) * 85;
+    c.save(); c.globalAlpha = p * easeOut(seg(t, after, after + 320));
+    text(c, o.runs || '', grot(20, 700), K.white, x + w - pad - rw, y + 12);
     text(c, o.line || '', inter(14, 500), K.pale, x + pad, by + 34 + 10, w - 2 * pad);
+    c.restore();
+    c.restore();
   }
 
   // ---------------------------------------------------------------- starting soon
@@ -705,11 +875,28 @@
 
   // Everything from the fans that goes over the play: shout-out and poll on
   // the right, comments on the left, reactions floating up on the right.
+  // Slides a card in from the right (and out again), fading.
+  function slide(c, a, f) {
+    var p = easeOut(seg(a.t, 0, 480));
+    if (a.out >= 0) p *= 1 - easeIn(seg(a.out, 0, EXIT));
+    if (p <= 0.001) return;
+    c.save(); c.globalAlpha = p; c.translate((1 - p) * 70, 0); f(); c.restore();
+  }
+
   function fanLayer(c, d, opt) {
-    var fans = opt.fans || {}, set = d.fans || {}, now = opt.now || Date.now();
-    var y = 80;
-    if (d.shout && d.shout.text) y += shout(c, d.shout, 1248 - 440, y, 440) + 12;
-    if (d.poll && !d.poll.until && (d.poll.options || []).length) y += poll(c, d.poll, fans.poll, 1248 - 460, y, 460) + 12;
+    var fans = opt.fans || {}, set = d.fans || {}, now = opt.now || Date.now(), st = opt.stage;
+    var y = 80, h1 = 0;
+    if (d.shout && d.shout.text) {
+      if (st && st.slots.shout) st.slots.shout.y = y;
+      slide(c, st ? st.anim('shout', now) : STILL, function () { h1 = shout(c, d.shout, 1248 - 440, y, 440); });
+      y += (h1 || 120) + 12;
+    }
+    if (d.poll && !d.poll.until && (d.poll.options || []).length) {
+      if (st && st.slots.poll) st.slots.poll.y = y;
+      var h2 = 0;
+      slide(c, st ? st.anim('poll', now) : STILL, function () { h2 = poll(c, d.poll, fans.poll, 1248 - 460, y, 460); });
+      y += (h2 || 200) + 12;
+    }
     if (set.comments === 'all') {
       // The newest comments, gone again three minutes after they were written.
       var fresh = (fans.latest || []).filter(function (it) {
@@ -718,11 +905,13 @@
       });
       if (fresh.length) feed(c, fresh, 32, STRIP_TOP - 12 - 68 - 16, 420);
     }
-    if (set.reactions !== false && fans.reactions != null && y < PILL_Y - 40) reactions(c, fans, opt.bubbles, now, Math.max(y, 160));
+    if (set.reactions === true && fans.reactions > 0 && y < PILL_Y - 40) reactions(c, fans, opt.bubbles, now, Math.max(y, 160));
   }
 
   function draw(c, d, opt) {
     opt = opt || {};
+    var st = opt.stage, now = opt.now || Date.now();
+    if (st) st.update(d, opt, now);
     if (!d) return;
     // Like the app: with the strip switched off nothing is drawn at all.
     if (opt.strip === false) return;
@@ -733,23 +922,46 @@
     }
     top(c, d, opt.fans);
     if (d.card) {
-      var cardTop = card(c, d.card);
-      if (opt.fans) fansCard(c, d, opt.fans, 1248 - 420, cardTop - 16, 420);
+      // The innings break and result card rises into place.
+      var ca = st ? st.anim('card', now) : STILL, cp = easeOut(seg(ca.t, 0, 600)), cardTop = 0;
+      c.save(); c.globalAlpha = cp; c.translate(0, (1 - cp) * 48);
+      cardTop = card(c, d.card);
+      c.restore();
+      // Fan stats only when the scorer shows reactions or comments, or ran a poll.
+      var set = d.fans || {};
+      if (opt.fans && (set.reactions === true || set.comments === 'all' || (d.poll && d.poll.until))) {
+        fansCard(c, d, opt.fans, 1248 - 420, cardTop - 16, 420);
+      }
     } else {
       fanLayer(c, d, opt);
-      strip(c, d);
+      strip(c, d, st ? { ball: now - st.ballAt, score: now - st.scoreAt } : null);
+      // The over summary sits on the right; the pop-up or milestone on the
+      // left keeps clear of it.
+      var maxRight = d.overSummary && opt.popups !== false ? 1248 - OVER_W - 16 : 1248;
       if (opt.popups !== false) {
-        // The over summary sits on the right; the pop-up or milestone on the
-        // left keeps clear of it.
-        if (d.overSummary) overSummary(c, d.overSummary);
-        var maxRight = d.overSummary ? 1248 - OVER_W - 16 : 1248;
-        if (d.popup) popup(c, d.popup, maxRight);
-        else if (d.moment) moment(c, d.moment, maxRight);
+        if (d.overSummary) overSummary(c, d.overSummary, st ? st.anim('over', now) : STILL);
+        var ba = st ? st.anim('banner', now) : STILL;
+        if (d.popup) popup(c, d.popup, maxRight, ba);
+        else if (d.moment) moment(c, d.moment, maxRight, ba);
+      }
+      // What just left, on its way out.
+      if (st) {
+        for (var i = 0; i < st.leaving.length; i++) {
+          var l = st.leaving[i], la = { t: now - l.at, out: now - l.out };
+          if (l.kind === 'popup') popup(c, l.v, maxRight, la);
+          else if (l.kind === 'moment') moment(c, l.v, maxRight, la);
+          else if (l.kind === 'over') overSummary(c, l.v, la);
+          else if (l.kind === 'shout' && l.y != null) slide(c, la, function () { shout(c, l.v, 1248 - 440, l.y, 440); });
+          else if (l.kind === 'poll' && l.y != null) slide(c, la, function () { poll(c, l.v, (opt.fans || {}).poll, 1248 - 460, l.y, 460); });
+        }
       }
     }
   }
 
-  var Strip = { W: W, H: H, draw: draw, initials: initials, countdown: countdown, fmt: fmt };
+  var Strip = {
+    W: W, H: H, draw: draw, initials: initials, countdown: countdown, fmt: fmt,
+    stage: function () { return new Stage(); }
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = Strip;
   else root.Strip = Strip;
 })(this);

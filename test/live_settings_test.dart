@@ -8,14 +8,14 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final db = _FakeDb();
     final s = await LiveSettings.load(repo: db);
-    await s.saveDestination(LiveDestination(id: LiveDestination.newId(), name: 'Lions page', key: ' KEY-A '));
-    expect(db.rows.values.single['stream_key'], 'KEY-A');
+    await s.saveDestination(LiveDestination(id: LiveDestination.newId(), name: 'Lions page', fbPageId: '1047'));
+    expect(db.rows.values.single['fb_page_id'], '1047');
     expect(s.current!.pending, isFalse);
 
     // Another scorer's phone gets it from the database.
     SharedPreferences.setMockInitialValues({});
     final other = await LiveSettings.load(repo: db);
-    expect(other.streamKey, 'KEY-A');
+    expect(other.current!.fbPageId, '1047');
     expect(other.current!.name, 'Lions page');
 
     // Deleted there, gone here on the next load.
@@ -27,14 +27,14 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final db = _FakeDb()..offline = true;
     final s = await LiveSettings.load(repo: db);
-    await s.saveDestination(LiveDestination(id: LiveDestination.newId(), key: 'KEY-B'));
+    await s.saveDestination(LiveDestination(id: LiveDestination.newId(), fbPageId: '2002'));
     expect(db.rows, isEmpty);
     expect(s.current!.pending, isTrue);
-    expect((await LiveSettings.load(repo: db)).streamKey, 'KEY-B');
+    expect((await LiveSettings.load(repo: db)).current!.fbPageId, '2002');
 
     db.offline = false;
     final back = await LiveSettings.load(repo: db);
-    expect(db.rows.values.single['stream_key'], 'KEY-B');
+    expect(db.rows.values.single['fb_page_id'], '2002');
     expect(back.current!.pending, isFalse);
   });
 
@@ -45,8 +45,10 @@ void main() {
     });
     final db = _FakeDb();
     final s = await LiveSettings.load(repo: db);
-    expect(s.current!.hasDbId, isTrue);
-    expect(s.streamKey, 'OLD');
+    // Kept and uploaded, though a key isn't offered for streaming now.
+    expect(s.destinations.single.hasDbId, isTrue);
+    expect(s.destinations.single.key, 'OLD');
+    expect(s.current, isNull);
     expect(db.rows.values.single['kind'], 'group');
   });
 
@@ -54,12 +56,13 @@ void main() {
     SharedPreferences.setMockInitialValues({'live.key': 'OLD-KEY', 'live.dest': 'group'});
     final s = await LiveSettings.load();
     expect(s.destinations, hasLength(1));
-    expect(s.current!.kind, 'group');
-    expect(s.streamKey, 'OLD-KEY');
+    expect(s.destinations.single.kind, 'group');
+    expect(s.destinations.single.key, 'OLD-KEY');
+    expect(s.current, isNull);
     await s.save();
     final p = await SharedPreferences.getInstance();
     expect(p.getString('live.key'), isNull);
-    expect((await LiveSettings.load()).streamKey, 'OLD-KEY');
+    expect((await LiveSettings.load()).destinations.single.key, 'OLD-KEY');
   });
 
   test('picture size: old 1080p choice carries over, 480p saves', () async {
@@ -77,19 +80,21 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final s = await LiveSettings.load();
     expect(s.current, isNull);
-    s.put(LiveDestination(id: 'a', name: 'Club page', key: 'KEY-A'));
-    s.put(LiveDestination(id: 'b', kind: 'profile', key: ' KEY-B '));
+    s.put(LiveDestination(id: 'a', name: 'Club page', fbPageId: '1047'));
+    s.put(LiveDestination(id: 'b', kind: 'profile', fbPageId: '1000'));
+    s.put(LiveDestination(id: 'k', name: 'Old key', key: 'KEY-K'));
     await s.save();
     var r = await LiveSettings.load();
-    expect(r.destinations.map((d) => d.id), ['a', 'b']);
-    expect(r.streamKey, 'KEY-B');
-    expect(r.url, '${facebookServer}KEY-B');
-    r.currentId = 'a';
+    expect(r.destinations.map((d) => d.id), ['a', 'b', 'k']);
+    // The key one was picked last but isn't offered: the first connected one is used.
+    expect(r.connected.map((d) => d.id), ['a', 'b']);
+    expect(r.current!.id, 'a');
+    r.currentId = 'b';
     await r.save();
     r = await LiveSettings.load();
-    expect(r.streamKey, 'KEY-A');
-    r.remove('a');
-    expect(r.current!.id, 'b');
+    expect(r.current!.kind, 'profile');
+    r.remove('b');
+    expect(r.current!.id, 'a');
     expect(LiveDestination(id: 'x', key: 'abcdef').masked, '•••• cdef');
   });
 }

@@ -4,7 +4,6 @@ import 'package:cricket_club/live/club_live.dart';
 import 'package:cricket_club/live/live_stream.dart';
 import 'package:cricket_club/live/overlay.dart';
 import 'package:cricket_club/screens/matches/facebook_start_card.dart';
-import 'package:cricket_club/screens/more/facebook_live_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_camera_db.dart';
@@ -208,14 +207,6 @@ void main() {
     expect(await ch.start(db, m, clubName: 'Lions CC'), isFalse);
   });
 
-  test('a Facebook key looks like one', () {
-    expect(looksLikeFbKey('FB-1234567890-0-AbCdEfGh'), isTrue);
-    expect(looksLikeFbKey('  FB-123456789012345-0-Ab_c-D  '), isTrue);
-    expect(looksLikeFbKey('rtmps://live-api-s.facebook.com:443/rtmp/FB-1'), isTrue);
-    expect(looksLikeFbKey('hello there'), isFalse);
-    expect(looksLikeFbKey('FB-'), isFalse);
-  });
-
   test('a connected page goes live through the server, with no key', () {
     final d = LiveDestination.fromRow({'id': 'a', 'name': 'Lions CC', 'kind': 'page', 'stream_key': '', 'fb_page_id': '1047'});
     expect(d.connected, isTrue);
@@ -239,11 +230,13 @@ void main() {
     expect(k.toRow().containsKey('fb_page_id'), isFalse);
     expect(LiveDestination(id: 'c').usable, isFalse);
 
-    // Phone streaming: the server's address for a connected page, the
-    // Facebook server plus key otherwise.
+    // Phone streaming goes to the server's address for a connected page.
+    // An old stream key saved on a phone is no longer offered or picked.
     final s = LiveSettings(destinations: [d, k], currentId: 'a')..liveUrl = 'rtmps://live-api-s.facebook.com:443/rtmp/LV1';
     expect(s.url, 'rtmps://live-api-s.facebook.com:443/rtmp/LV1');
+    expect(s.connected.map((e) => e.id), ['a']);
     s.currentId = 'b';
-    expect(s.url, endsWith('/rtmp/FB-1-AB'));
+    expect(s.current!.id, 'a');
+    expect(s.url, 'rtmps://live-api-s.facebook.com:443/rtmp/LV1');
   });
 }

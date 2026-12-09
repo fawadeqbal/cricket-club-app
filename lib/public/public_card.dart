@@ -78,9 +78,11 @@ Map<String, dynamic> buildMatchCard(
     final bowlSide = m.other(side);
     final bpo = i.rules.ballsPerOver;
     final captain = m.captain(side), keeper = m.keeper(bowlSide), batKeeper = m.keeper(side);
+    final so = MatchRecord.superOverOf(n); // 0 for the match itself
     final yetToBat = [
-      for (final p in m.eleven(side))
-        if (!i.batters.containsKey(p.id)) p.name
+      if (so == 0)
+        for (final p in m.eleven(side))
+          if (!i.batters.containsKey(p.id)) p.name
     ];
     final batting = [
       for (final id in i.battingOrder)
@@ -129,7 +131,8 @@ Map<String, dynamic> buildMatchCard(
       'wkts': i.wickets,
       'overs': i.oversText,
       'balls': i.legalBalls,
-      'max_overs': m.overs,
+      'max_overs': i.rules.overs,
+      if (so > 0) 'super_over': so,
       'rr': _f2(i.runRate),
       'complete': i.isComplete,
       'all_out': i.wickets >= i.wicketLimit,
@@ -221,6 +224,7 @@ Map<String, dynamic> buildMatchCard(
     live = {
       'batting': side,
       'innings': m.innings.length,
+      if (MatchRecord.isSuperOver(m.innings.length - 1)) 'super_over': MatchRecord.superOverOf(m.innings.length - 1),
       'striker': bat(i.striker),
       'non_striker': bat(i.nonStriker),
       if (bw != null)
@@ -280,7 +284,7 @@ Map<String, dynamic> buildMatchCard(
     }
     for (final e in m.awards.entries.where((e) => e.key != 'pom')) {
       final title = switch (e.key) {
-        'best_batter' => 'Best batter',
+        'best_batter' => 'Best batsman',
         'best_bowler' => 'Best bowler',
         'best_catch' => 'Best catch',
         _ => e.key,
@@ -483,7 +487,7 @@ Map<String, dynamic> buildTournamentCard(
           } else if (f.winner != null) {
             result = '${t.teamName(f.winner!)} won';
           }
-          if (m != null && m.result.isNotEmpty && f.stage != 'group' && f.aRuns == f.bRuns &&
+          if (m != null && m.result.isNotEmpty && m.superOvers == 0 && f.stage != 'group' && f.aRuns == f.bRuns &&
               f.winner != null && f.winner != 'tie' && f.winner != 'nr') {
             result = '${m.result}. ${t.teamName(f.winner!)} go through';
           }
