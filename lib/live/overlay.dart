@@ -356,7 +356,10 @@ class OverlayPre {
 // ---------------------------------------------------------------- big moments
 
 /// Colour of a moment: batting (gold), bowling (red) or a partnership (green).
-enum MomentKind { bat, bowl, pair }
+/// bat: a batter's milestone · bowl: a bowler's · pair: a partnership ·
+/// intro: a new batter or bowler · team: the side's 50, 100 ... up ·
+/// alert: free hit, last over.
+enum MomentKind { bat, bowl, pair, intro, team, alert }
 
 /// A milestone banner, shown where the 4/6/W pop-up goes, after it.
 class OverlayMoment {
@@ -368,11 +371,29 @@ class OverlayMoment {
 
   /// Milestones reached on the last delivery of [inn]: a batter's fifty or
   /// hundred, a bowler's 3 or 5 wickets or hat-trick, a 50 or 100 partnership.
-  static List<OverlayMoment> forLastBall(MatchRecord m, Innings inn) {
+  ///
+  /// Also the side's 50, 100, 150 ... up, and a free hit coming next.
+  /// [n] is the innings, for the side's name (the last one by default).
+  static List<OverlayMoment> forLastBall(MatchRecord m, Innings inn, [int? n]) {
     if (inn.log.isEmpty || inn.events.isEmpty || inn.events.last is! Ball) return const [];
     final last = inn.log.last;
     final before = Innings(inn.rules, inn.events.sublist(0, inn.events.length - 1));
     final out = <OverlayMoment>[];
+    final side = m.team(m.battingSide(n ?? m.innings.length - 1));
+
+    // A free hit next: first, as the next ball may come soon.
+    if (inn.freeHitNext && !before.freeHitNext && !inn.isComplete) {
+      out.add(OverlayMoment(MomentKind.alert, 'FREE HIT', 'FH', 'Next ball is a free hit',
+          'No ball from ${m.playerName(last.bowler)} · the batter can only be run out'));
+    }
+
+    // The side: 50 up, 100 up ...
+    for (var t = 50; t <= 500; t += 50) {
+      if (before.score < t && inn.score >= t) {
+        out.add(OverlayMoment(MomentKind.team, '$t UP', _initials(side), side,
+            'in ${inn.oversText} overs · run rate ${inn.runRate.toStringAsFixed(2)}'));
+      }
+    }
 
     // Batter: runs go to the striker who faced it.
     final bat = inn.batters[last.striker];
@@ -435,6 +456,45 @@ class OverlayMoment {
     final run = mine.reversed.takeWhile(takes).length;
     if (run != 3) return null; // four in four is not shown again
     return [for (final l in mine.sublist(mine.length - 3)) l.ball.outPlayer ?? l.striker];
+  }
+
+  /// When the scorer picks who comes in: a new batter (the openers together,
+  /// once both are in), a bowler bowling for the first time in the innings,
+  /// and the last over. [n] is the innings.
+  static List<OverlayMoment> forLastEvent(MatchRecord m, Innings inn, int n) {
+    if (inn.events.isEmpty || inn.isComplete) return const [];
+    final e = inn.events.last;
+    final side = m.team(m.battingSide(n));
+    final out = <OverlayMoment>[];
+    if (e is NewBatter) {
+      final at = inn.battingOrder.indexOf(e.player) + 1;
+      if (inn.log.isEmpty) {
+        // The openers: one banner once both are in.
+        if (inn.battingOrder.length == 2 && at == 2) {
+          out.add(OverlayMoment(MomentKind.intro, 'OPENERS', _initials(side),
+              '${m.playerName(inn.battingOrder[0])} and ${m.playerName(inn.battingOrder[1])}',
+              'open the batting for $side'));
+        }
+      } else if (at > 0) {
+        out.add(OverlayMoment(MomentKind.intro, 'NEW BATTER', '$at', m.playerName(e.player),
+            'In at No. $at · $side ${inn.score}/${inn.wickets}'));
+      }
+    } else if (e is NewBowler) {
+      final bpo = inn.rules.ballsPerOver;
+      final over = inn.legalBalls ~/ bpo + 1;
+      final card = inn.bowlers[e.player];
+      final fresh = card == null || (card.legalBalls == 0 && card.runs == 0 && card.wickets == 0);
+      final lastOver = inn.rules.overs > 0 && over == inn.rules.overs && inn.legalBalls % bpo == 0;
+      if (lastOver) {
+        final need = inn.runsNeeded;
+        out.add(OverlayMoment(MomentKind.alert, 'LAST OVER', '$over', m.playerName(e.player),
+            need != null ? '$side need $need off ${inn.ballsLeft ?? bpo}' : '$side ${inn.score}/${inn.wickets} · ${inn.ballsLeft ?? bpo} balls left'));
+      } else if (fresh) {
+        out.add(OverlayMoment(MomentKind.intro, 'NEW BOWLER', '$over', m.playerName(e.player),
+            inn.legalBalls == 0 ? 'Opens the bowling' : 'Into the attack for over $over'));
+      }
+    }
+    return out;
   }
 }
 

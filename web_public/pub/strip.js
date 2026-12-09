@@ -490,7 +490,7 @@
 
 
   // ---------------------------------------------------------------- milestone
-  var MOMENT = { bat: '#9A6B00', bowl: K.red, pair: K.g700 };
+  var MOMENT = { bat: '#9A6B00', bowl: K.red, pair: K.g700, intro: '#1F3C88', team: '#1F7A8C', alert: '#7A4FB5' };
 
   // Same place and shape as the pop-up: a coloured tag with a badge and a
   // word, then the player and the numbers.

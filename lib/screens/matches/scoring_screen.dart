@@ -164,10 +164,17 @@ class _ScoringScreenState extends State<ScoringScreen> {
       });
     }
     if (popup == null && moments.isEmpty) return;
+    if (popup == null) {
+      // A new batter or bowler: after whatever is showing now.
+      final idle = _banners.isEmpty;
+      _banners.addAll(moments);
+      if (idle) _nextBanner();
+      return;
+    }
     final waiting = _banners.whereType<OverlayMoment>().toList();
     _banners
       ..clear()
-      ..addAll([?popup, ...moments, ...waiting]);
+      ..addAll([popup, ...moments, ...waiting]);
     _nextBanner();
   }
 
@@ -293,8 +300,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
     }
     HapticFeedback.lightImpact();
     if (e is Ball && (_streamingThis || _camOn)) {
-      _showBanners(OverlayPopup.forBall(m, inn, e, facing), OverlayMoment.forLastBall(m, inn),
+      _showBanners(OverlayPopup.forBall(m, inn, e, facing), OverlayMoment.forLastBall(m, inn, n),
           OverlayOverSummary.forLastBall(m, inn, n));
+    } else if ((e is NewBatter || e is NewBowler) && (_streamingThis || _camOn)) {
+      _showBanners(null, OverlayMoment.forLastEvent(m, inn, n), null);
     }
     _commit();
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensure());
