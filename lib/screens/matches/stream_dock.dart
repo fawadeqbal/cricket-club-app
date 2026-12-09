@@ -29,8 +29,9 @@ class StreamDock extends StatefulWidget {
   /// The camera link's state; null when this phone streams.
   final CameraStatus? camera;
 
-  /// Short screens: one row of tiles.
-  final bool compact;
+  /// The height left for the panel under the score, so it never pushes
+  /// the score off the screen: it picks the size that fits. Null: no limit.
+  final double? room;
 
   const StreamDock({
     super.key,
@@ -38,7 +39,7 @@ class StreamDock extends StatefulWidget {
     required this.match,
     required this.innings,
     this.camera,
-    this.compact = false,
+    this.room,
   });
 
   @override
@@ -61,7 +62,51 @@ class _StreamDockState extends State<StreamDock> {
   Innings get inn => m.inningsAt(n);
 
   /// Very short screens start with the panel folded, so the score shows.
-  bool _open(BuildContext context) => d.panelOpen ?? MediaQuery.sizeOf(context).height >= 640;
+  bool _open(BuildContext context) => d.panelOpen ?? _level >= 0;
+
+  // How much of the panel fits: 2 everything, 1 without the tile row under
+  // a preview (one row of tiles when nothing is on), 0 folded to one line.
+  // Wide screens put eight tiles in a row.
+  int _level = 2;
+  bool _wide = false;
+  bool get _full => _level >= 2;
+
+  /// Picks [_level] from the room under the score.
+  void _fit(BuildContext context, double width) {
+    _wide = width >= 560;
+    final room = widget.room;
+    if (room == null) {
+      _level = 2;
+      return;
+    }
+    final ts = MediaQuery.textScalerOf(context).scale(1);
+    const frame = 14.0 + 22; // outer padding, panel padding and border
+    const head = 36.0;
+    final tileRow = 60 + 30 * ts + 12 * ts; // icon, two lines of name, the "when" line
+    final inner = width - 24 - 22;
+    final pw = math.min(inner * .45, 260.0);
+    final hint = 26 + 33 * ts;
+    double preview(double extra) => math.max(pw * 9 / 16, 19.5 * ts + 2 + 32.2 * ts + extra);
+    const buttons = 50.0;
+    final pick = 16 + 14.3 * ts;
+    final rows = _wide ? 1 : 2;
+    final double full, part;
+    if (d.showing != null) {
+      final p = preview(54) + (d.seriesAt > 0 ? 13 : 0);
+      part = frame + head + p + buttons;
+      full = part + 10 + tileRow;
+    } else if (d.suggested != null && !_paused) {
+      part = frame + head + preview(16) + buttons;
+      full = part + pick + tileRow;
+    } else {
+      final extra = _paused || _why != null ? hint : 0;
+      part = frame + head + tileRow + extra;
+      full = frame + head + tileRow * rows + 8 * (rows - 1) + extra;
+    }
+    _level = room >= full ? 2 : room >= part ? 1 : -1;
+    // Opened by hand: at least the short panel, even if the page scrolls.
+    if (d.panelOpen == true && _level < 1) _level = 1;
+  }
 
   bool get _paused {
     final c = widget.camera;
@@ -119,7 +164,7 @@ class _StreamDockState extends State<StreamDock> {
       for (final k in _tiles)
         if (k != first && !_can(k)) k,
     ];
-    return [if (includeFirst) first, ...rest].take(4).toList();
+    return [if (includeFirst) first, ...rest].take(_wide ? 8 : 4).toList();
   }
 
   void _tapLocked(GraphicKind k) {
@@ -144,8 +189,24 @@ class _StreamDockState extends State<StreamDock> {
           final p = _paused;
           WidgetsBinding.instance.addPostFrameCallback((_) => d.setPaused(p));
         }
+        _fit(context, MediaQuery.sizeOf(context).width);
         final Widget body;
-        if (!_open(context)) {
+        final room = widget.room;
+        if (!_open(context) && room != null && room >= 60 + 90 * MediaQuery.textScalerOf(context).scale(1)) {
+          // Folded with room above: the match at a glance fills it.
+          return SizedBox(
+            height: room,
+            child: Column(children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                  child: MatchGlance(match: m, innings: n),
+                ),
+              ),
+              Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 8), child: _folded(context)),
+            ]),
+          );
+        } else if (!_open(context)) {
           body = _folded(context);
         } else if (d.showing != null) {
           body = _onAir(context);
@@ -289,8 +350,8 @@ class _StreamDockState extends State<StreamDock> {
   Widget _idle(BuildContext context) {
     final paused = _paused;
     final tiles = _tiles;
-    final first = widget.compact ? tiles.take(3).toList() : tiles.take(4).toList();
-    final second = widget.compact ? const <GraphicKind>[] : tiles.skip(4).toList();
+    final first = _wide ? tiles : _full ? tiles.take(4).toList() : tiles.take(3).toList();
+    final second = _wide || !_full ? const <GraphicKind>[] : tiles.skip(4).toList();
     final waiting = d.suggested;
     final target = inn.rules.target;
     return _panel(
@@ -310,7 +371,7 @@ class _StreamDockState extends State<StreamDock> {
         ),
         _row([
           for (final k in first) _tile(context, k, off: paused || !_can(k)),
-          if (widget.compact) _moreTile(context, off: paused),
+          if (_wide || !_full) _moreTile(context, off: paused),
         ]),
         if (second.isNotEmpty) ...[
           const SizedBox(height: 8),
@@ -389,7 +450,7 @@ class _StreamDockState extends State<StreamDock> {
           const SizedBox(width: 8),
           _btn(context.tr('gfx_skip'), d.skip),
         ]),
-        if (!widget.compact) ...[
+        if (_full) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(0, 10, 0, 6),
             child: Text(context.tr(end ? 'gfx_then' : 'gfx_or_pick').toUpperCase(),
@@ -487,7 +548,7 @@ class _StreamDockState extends State<StreamDock> {
                 () => _show(next)),
           ],
         ]),
-        if (!widget.compact) ...[
+        if (_full) ...[
           const SizedBox(height: 10),
           _row([
             for (final t in _four(k)) _tile(context, t, off: !_can(t), state: t == k ? _TileState.on : _TileState.plain),
@@ -524,7 +585,10 @@ class _StreamDockState extends State<StreamDock> {
           if (i > 0) const SizedBox(width: 8),
           Expanded(child: t),
         ],
-        for (var i = tiles.length; i < 4; i++) ...[const SizedBox(width: 8), const Expanded(child: SizedBox())],
+        for (var i = tiles.length; i < (_wide ? 8 : 4); i++) ...[
+          const SizedBox(width: 8),
+          const Expanded(child: SizedBox()),
+        ],
       ]);
 
   Widget _tile(BuildContext context, GraphicKind k, {bool off = false, _TileState state = _TileState.plain}) {
@@ -1032,4 +1096,106 @@ class MoreCardsSheet extends StatelessWidget {
       ),
     );
   }
+}
+
+// ------------------------------------------------------------------ glance
+
+/// The match at a glance, for the room the folded panel leaves: one big
+/// line on where the game stands, then the quick facts, then the chart, as
+/// much as fits.
+class MatchGlance extends StatelessWidget {
+  final MatchRecord match;
+  final int innings;
+  const MatchGlance({super.key, required this.match, required this.innings});
+
+  @override
+  Widget build(BuildContext context) {
+    final m = match, n = innings;
+    final inn = m.inningsAt(n);
+    final ts = MediaQuery.textScalerOf(context).scale(1);
+    final target = inn.rules.target;
+    final limited = inn.rules.overs > 0 && !MatchRecord.isSuperOver(n);
+    final team = m.team(m.battingSide(n));
+    final String big, sub;
+    int? chance;
+    if (inn.isComplete) {
+      big = m.result.isNotEmpty ? m.result : context.tr('glance_done', {'team': team, 's': '${inn.score}/${inn.wickets}'});
+      sub = context.tr('glance_rate', {'r': inn.runRate.toStringAsFixed(2)});
+    } else if (target != null && inn.runsNeeded != null && inn.ballsLeft != null) {
+      big = context.tr('glance_need', {'r': inn.runsNeeded!, 'b': inn.ballsLeft!});
+      sub = '${context.tr('rrr')} ${inn.requiredRate?.toStringAsFixed(2) ?? '-'} · '
+          '${context.tr('crr')} ${inn.runRate.toStringAsFixed(2)}';
+      chance = OverlayGraphic.winChance(m, n);
+    } else if (limited && inn.legalBalls > 0) {
+      big = context.tr('glance_projected', {'n': OverlayGraphic.projectAt(inn, inn.runRate)});
+      sub = '${context.tr('crr')} ${inn.runRate.toStringAsFixed(2)} · '
+          '${context.tr('glance_plus2', {'n': OverlayGraphic.projectAt(inn, inn.runRate + 2)})}';
+    } else {
+      big = '$team ${inn.score}/${inn.wickets}';
+      sub = context.tr('glance_rate', {'r': inn.runRate.toStringAsFixed(2)});
+    }
+    final head = Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [C.g900, C.g700]),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        Text(context.tr('glance_title').toUpperCase(),
+            style: T.inter(10.5, 700, C.tabInactive).copyWith(letterSpacing: 1)),
+        const SizedBox(height: 2),
+        Text(big, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.grotesk(22, 700, Colors.white)),
+        Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(12.5, 500, C.tabInactive)),
+        if (chance != null) ...[
+          const SizedBox(height: 8),
+          _chance(context, m.team(m.battingSide(n)), m.team(m.battingSide(n - 1)), chance),
+        ],
+      ]),
+    );
+    return LayoutBuilder(builder: (context, c) {
+      final headH = (chance != null ? 104 : 78) * ts + 8;
+      final factsH = 154 * ts;
+      final left = c.maxHeight - headH - 10;
+      // Never scrolls: it only keeps a line the sums missed from overflowing.
+      return SingleChildScrollView(
+        physics: const NeverScrollableScrollPhysics(),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          head,
+          if (left >= factsH) ...[
+            const SizedBox(height: 10),
+            LiveInfoPanel(match: m, innings: n, showChart: false),
+          ] else if (left >= 60 * ts) ...[
+            // Room for one row: the last five overs and dot balls.
+            const SizedBox(height: 10),
+            LiveInfoPanel(match: m, innings: n, moreOnly: true),
+          ],
+          if (left - factsH - 10 >= 70 + 64 * ts) ...[
+            const SizedBox(height: 10),
+            LiveInfoPanel(
+                match: m, innings: n, chartOnly: true, chartHeight: math.min(left - factsH - 10 - 64 * ts, 260)),
+          ],
+        ]),
+      );
+    });
+  }
+
+  Widget _chance(BuildContext context, String bat, String bowl, int p) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: Row(children: [
+              Expanded(flex: math.max(p, 1), child: Container(height: 8, color: C.gold)),
+              Expanded(flex: math.max(100 - p, 1), child: Container(height: 8, color: Colors.white24)),
+            ]),
+          ),
+          const SizedBox(height: 4),
+          Row(children: [
+            Expanded(
+              child: Text('$bat $p%', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(12, 700, Colors.white)),
+            ),
+            Text('${100 - p}% $bowl', style: T.inter(12, 500, C.tabInactive)),
+          ]),
+        ],
+      );
 }

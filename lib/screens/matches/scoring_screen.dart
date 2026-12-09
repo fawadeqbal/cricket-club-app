@@ -1395,26 +1395,37 @@ class _ScoringScreenState extends State<ScoringScreen> {
               ]),
                 ),
               ),
-              if (!_camOn) fillRest() else const SliverToBoxAdapter(child: SizedBox(height: 10)),
+              if (!_camOn)
+                fillRest()
+              else
+                // The stream panel takes the room left under the score, at
+                // the bottom, in the size that fits: the score never scrolls
+                // away and there is no gap, on any phone.
+                SliverLayoutBuilder(builder: (context, c) {
+                  final left = math.max(0.0, c.viewportMainAxisExtent - c.precedingScrollExtent);
+                  return SliverToBoxAdapter(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: left),
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: ListenableBuilder(
+                          listenable: _cam!,
+                          builder: (context, _) => StreamDock(
+                            director: _gfx,
+                            match: m,
+                            innings: n,
+                            camera: _cam!.active?.status(),
+                            room: left,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
             ]),
           ),
         ),
-        // A camera streams the match: the big stream panel over the keypad.
-        if (_camOn)
-          ListenableBuilder(
-            listenable: _cam!,
-            builder: (context, _) => ColoredBox(
-              color: Colors.white,
-              child: StreamDock(
-                director: _gfx,
-                match: m,
-                innings: n,
-                camera: _cam!.active?.status(),
-                compact: MediaQuery.sizeOf(context).height < 760,
-              ),
-            ),
-          )
-        else if (rail != null)
+        if (rail != null && !_camOn)
           DecoratedBox(
             decoration: const BoxDecoration(border: Border(top: BorderSide(color: C.line))),
             child: rail,

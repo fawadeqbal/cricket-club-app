@@ -60,7 +60,7 @@ void main() {
   }
 
   Future<void> dock(WidgetTester t, String name, void Function(MatchRecord m) setup,
-      {bool down = false, Size size = const Size(1080, 2400), Future<void> Function(WidgetTester t, MatchRecord m)? then}) async {
+      {bool down = false, Size size = const Size(1080, 2400), double dpr = 2.625, double textScale = 1.15, Future<void> Function(WidgetTester t, MatchRecord m)? then}) async {
     SharedPreferences.setMockInitialValues({'demo': true, 'lang': 'en'});
     final s = AppState();
     await t.runAsync(() => s.init());
@@ -69,8 +69,8 @@ void main() {
     final m = s.data.matches.firstWhere((x) => x.id == 'match_live');
     setup(m);
     t.view.physicalSize = size;
-    t.view.devicePixelRatio = 2.625;
-    t.platformDispatcher.textScaleFactorTestValue = 1.15;
+    t.view.devicePixelRatio = dpr;
+    t.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
     await t.pumpWidget(ChangeNotifierProvider.value(value: s, child: const CricketApp()));
     await t.pumpAndSettle();
@@ -164,5 +164,19 @@ void main() {
         await t.tap(find.byIcon(Icons.keyboard_arrow_down));
         await frames(t);
       }));
+  testWidgets('hidden: match at a glance', (t) => dock(t, 'glance_first', (_) {}, then: (t, m) async {
+        await t.tap(find.byIcon(Icons.keyboard_arrow_down));
+        await frames(t);
+      }));
+  testWidgets('hidden in a chase: match at a glance', (t) => dock(t, 'glance_chase', (m) => chase(m, 62), then: (t, m) async {
+        await t.tap(find.byIcon(Icons.keyboard_arrow_down));
+        await frames(t);
+      }));
+  testWidgets('iPhone SE', (t) => dock(t, 'iphone_se', (_) {}, size: const Size(750, 1334), dpr: 2));
+  testWidgets('iPhone SE, card on', (t) => dock(t, 'iphone_se_on', (_) {}, size: const Size(750, 1334), dpr: 2,
+      then: (t, m) async => dir(t).show(GraphicKind.batting)));
+  testWidgets('big phone, big font', (t) => dock(t, 'big_font', (_) {}, size: const Size(1440, 3200), dpr: 3.5, textScale: 1.3,
+      then: (t, m) async => dir(t).show(GraphicKind.batting)));
+  testWidgets('tablet', (t) => dock(t, 'tablet', (_) {}, size: const Size(1600, 2560), dpr: 2));
   testWidgets('small phone', (t) => dock(t, 'small_phone', (_) {}, size: const Size(720, 1440), then: (t, m) async => dir(t).show(GraphicKind.batting)));
 }
