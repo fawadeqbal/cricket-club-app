@@ -28,6 +28,7 @@ import 'camera_link_panel.dart';
 import 'fans_screen.dart';
 import 'innings_summary_screen.dart';
 import 'score_feedback.dart';
+import 'stream_dock.dart';
 import 'stream_graphics.dart';
 import 'shot_picker.dart';
 import '../../stats/stats.dart';
@@ -1385,16 +1386,35 @@ class _ScoringScreenState extends State<ScoringScreen> {
                 const SizedBox(height: 10),
                 infoRow,
                 if (prompt != null) ...[const SizedBox(height: 12), prompt],
-                const SizedBox(height: 10),
-                LiveInfoPanel(match: m, innings: n, showChart: false),
+                // With a camera on, the stream panel takes this space: no
+                // extra stats, so the scorer sees only what they need.
+                if (!_camOn) ...[
+                  const SizedBox(height: 10),
+                  LiveInfoPanel(match: m, innings: n, showChart: false),
+                ],
               ]),
                 ),
               ),
-              fillRest(),
+              if (!_camOn) fillRest() else const SliverToBoxAdapter(child: SizedBox(height: 10)),
             ]),
           ),
         ),
-        if (rail != null)
+        // A camera streams the match: the big stream panel over the keypad.
+        if (_camOn)
+          ListenableBuilder(
+            listenable: _cam!,
+            builder: (context, _) => ColoredBox(
+              color: Colors.white,
+              child: StreamDock(
+                director: _gfx,
+                match: m,
+                innings: n,
+                camera: _cam!.active?.status(),
+                compact: MediaQuery.sizeOf(context).height < 760,
+              ),
+            ),
+          )
+        else if (rail != null)
           DecoratedBox(
             decoration: const BoxDecoration(border: Border(top: BorderSide(color: C.line))),
             child: rail,
