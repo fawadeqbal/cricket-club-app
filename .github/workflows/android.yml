@@ -1,4 +1,4 @@
-name: Android APK
+name: Android APK and app bundle
 
 on:
   push:
@@ -88,6 +88,29 @@ jobs:
             --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || 'sb_publishable_3KkDPIyl2xNjgRjXmziLzg_2jvMMtvT' }}
           cp build/app/outputs/flutter-apk/app-release.apk cricket-club-manager.apk
 
+      # The same build as an Android App Bundle, the file Google Play takes.
+      # Signed with the same release key, which is the upload key in Play Console.
+      - name: Build release app bundle (Google Play)
+        run: |
+          flutter build appbundle --release \
+            --build-number=${{ github.run_number }} \
+            --build-name=1.0.${{ github.run_number }} \
+            --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL || vars.SUPABASE_URL || 'https://anyrtgkbfhvmkgavyamw.supabase.co' }} \
+            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || 'sb_publishable_3KkDPIyl2xNjgRjXmziLzg_2jvMMtvT' }}
+          cp build/app/outputs/bundle/release/app-release.aab cricket-club-manager.aab
+
+      # Google Play rejects new apps and updates below this target (Android 16
+      # from 31 August 2026), so fail here rather than in Play Console.
+      - name: Check the target SDK for Google Play
+        run: |
+          AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2"
+          TARGET=$("$AAPT2" dump badging cricket-club-manager.apk | sed -n "s/^targetSdkVersion:'\([0-9]*\)'.*/\1/p")
+          echo "targetSdkVersion: $TARGET"
+          if [ -n "$TARGET" ] && [ "$TARGET" -lt 36 ]; then
+            echo "::error::Google Play needs targetSdkVersion 36 or higher; this build targets $TARGET."
+            exit 1
+          fi
+
       - name: Show the signing certificate
         run: |
           APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
@@ -100,6 +123,11 @@ jobs:
           name: cricket-club-manager-apk
           path: cricket-club-manager.apk
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cricket-club-manager-aab
+          path: cricket-club-manager.aab
+
       # Every push to main publishes a release with the APK attached, so the
       # latest build always has a direct download link.
       - name: Publish GitHub release
@@ -109,6 +137,8 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
           name: Cricket Club Manager ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
           target_commitish: ${{ github.sha }}
-          files: cricket-club-manager.apk
+          files: |
+            cricket-club-manager.apk
+            cricket-club-manager.aab
           generate_release_notes: true
           make_latest: true

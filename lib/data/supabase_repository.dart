@@ -645,6 +645,10 @@ class SupabaseAuth {
 
   static Future<void> signOut() => _db.auth.signOut();
 
+  /// Deletes the signed-in account on the server, and every club where this
+  /// person is the only owner (see the delete_account migration).
+  static Future<void> deleteAccount() => _db.rpc('delete_my_account');
+
   /// Clubs the signed-in person belongs to: (clubId, clubName, role).
   static Future<List<(String, String, String)>> myClubs() async {
     final rows = await _db
