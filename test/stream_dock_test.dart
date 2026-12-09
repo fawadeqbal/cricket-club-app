@@ -60,8 +60,8 @@ void main() {
   }
 
   Future<void> dock(WidgetTester t, String name, void Function(MatchRecord m) setup,
-      {bool down = false, Size size = const Size(1080, 2400), double dpr = 2.625, double textScale = 1.15, Future<void> Function(WidgetTester t, MatchRecord m)? then}) async {
-    SharedPreferences.setMockInitialValues({'demo': true, 'lang': 'en'});
+      {bool down = false, String lang = 'en', Size size = const Size(1080, 2400), double dpr = 2.625, double textScale = 1.15, Future<void> Function(WidgetTester t, MatchRecord m)? then}) async {
+    SharedPreferences.setMockInitialValues({'demo': true, 'lang': lang});
     final s = AppState();
     await t.runAsync(() => s.init());
     final db = FakeCameraDb()..rows['cam1'] = cam(down: down);
@@ -178,5 +178,27 @@ void main() {
   testWidgets('big phone, big font', (t) => dock(t, 'big_font', (_) {}, size: const Size(1440, 3200), dpr: 3.5, textScale: 1.3,
       then: (t, m) async => dir(t).show(GraphicKind.batting)));
   testWidgets('tablet', (t) => dock(t, 'tablet', (_) {}, size: const Size(1600, 2560), dpr: 2));
+  // Long team and player names, in English and Urdu, with a big font.
+  void longNames(MatchRecord m) {
+    m.teamA = 'Lahore Qalandars Gulberg Cricket Club';
+    m.teamB = 'Karachi Kings Defence Housing Authority XI';
+    for (final p in [...m.squadA, ...m.squadB]) {
+      p.name = '${p.name} Abdul Rehman Khan';
+    }
+  }
+
+  testWidgets('long names', (t) => dock(t, 'long_names', longNames, textScale: 1.3,
+      then: (t, m) async => dir(t).show(GraphicKind.batter)));
+  testWidgets('long names, chase up next', (t) => dock(t, 'long_names_chase', (m) {
+        longNames(m);
+        chase(m, 84);
+      }, textScale: 1.3, then: (t, m) async => dir(t).afterChange(m, 1)));
+  testWidgets('long names, hidden', (t) => dock(t, 'long_names_glance', (m) {
+        longNames(m);
+        chase(m, 62);
+      }, size: const Size(1080, 2340), dpr: 2.75, then: (t, m) async {
+        await t.tap(find.byIcon(Icons.keyboard_arrow_down));
+      }));
+  testWidgets('urdu', (t) => dock(t, 'urdu', (_) {}, lang: 'ur', then: (t, m) async => dir(t).show(GraphicKind.batting)));
   testWidgets('small phone', (t) => dock(t, 'small_phone', (_) {}, size: const Size(720, 1440), then: (t, m) async => dir(t).show(GraphicKind.batting)));
 }

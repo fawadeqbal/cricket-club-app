@@ -1190,11 +1190,19 @@ class MatchGlance extends StatelessWidget {
             ]),
           ),
           const SizedBox(height: 4),
+          // Long team names shorten, the percentages always show.
           Row(children: [
-            Expanded(
-              child: Text('$bat $p%', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(12, 700, Colors.white)),
+            Text('$p% ', style: T.inter(12, 700, Colors.white)),
+            Flexible(
+              child: Text(bat, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(12, 700, Colors.white)),
             ),
-            Text('${100 - p}% $bowl', style: T.inter(12, 500, C.tabInactive)),
+            const SizedBox(width: 12),
+            const Spacer(),
+            Flexible(
+              child: Text(bowl,
+                  maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.end, style: T.inter(12, 500, C.tabInactive)),
+            ),
+            Text(' ${100 - p}%', style: T.inter(12, 500, C.tabInactive)),
           ]),
         ],
       );

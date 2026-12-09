@@ -1180,7 +1180,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
           onCreate: _cameraLink,
           onManage: _manageCamera,
           onResend: _cameraLink,
-          compact: land,
+          compact: true, // one thin line, so the score has the room
         ),
       if (app.offline) InfoBanner(context.tr('saved_offline')),
       if (inn.freeHitNext) InfoBanner(context.tr('free_hit_on'), kind: BannerKind.error),
