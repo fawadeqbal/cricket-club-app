@@ -45,6 +45,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
   ClubLive? cl;
   bool failed = false;
   bool _connecting = false; // Facebook Login is open in the browser
+  bool _connectingProfile = false; // ...for the person's own profile
   Timer? _poll;
 
   Repository? get repo => context.read<AppState>().repo;
@@ -73,7 +74,9 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
       final before = s?.destinations.where((d) => d.connected).length ?? 0;
       _load().then((_) {
         final after = s?.destinations.where((d) => d.connected).length ?? 0;
-        if (mounted && after > before) toast(context, context.tr('fbl_connected_toast'));
+        if (mounted && after > before) {
+          toast(context, context.tr(_connectingProfile ? 'fbl_profile_toast' : 'fbl_connected_toast'));
+        }
       });
     }
   }
@@ -118,16 +121,19 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
     return list.where((d) => d.id == cl?.destinationId).firstOrNull ?? list.firstOrNull;
   }
 
-  /// Facebook Login in the browser: the server keeps the page's token and
-  /// starts each match's live video on it, public straight away.
-  Future<void> _connect() async {
+  /// Facebook Login in the browser: the server keeps the page's token (or,
+  /// with [profile], the person's own login) and starts each match's live
+  /// video on it, public straight away.
+  Future<void> _connect({bool profile = false}) async {
     final r = repo;
     if (r == null || !await requirePro(context)) return;
     try {
-      final state = await r.fbConnectStart();
+      final state = await r.fbConnectStart(profile: profile);
       if (state == null || state.isEmpty) throw StateError('no code');
       _connecting = true;
-      final ok = await launchUrl(Uri.parse(r.fbConnectUrl(state)), mode: LaunchMode.externalApplication);
+      _connectingProfile = profile;
+      final ok = await launchUrl(Uri.parse(r.fbConnectUrl(state, profile: profile)),
+          mode: LaunchMode.externalApplication);
       if (!ok) throw StateError('no browser');
     } catch (e) {
       _connecting = false;
@@ -159,7 +165,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
     if (!mounted || act == null) return;
     switch (act) {
       case 'reconnect':
-        await _connect();
+        await _connect(profile: d.kind == 'profile');
       case 'key':
         final ok = await Navigator.push<bool>(
             context, MaterialPageRoute(builder: (_) => FbKeyPasteScreen(settings: s!, dest: d)));
@@ -277,6 +283,10 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
       _lockLine(context.tr('fbl_connect_safe')),
       const SizedBox(height: 20),
       _connectButton(),
+      const SizedBox(height: 8),
+      _profileButton(),
+      const SizedBox(height: 4),
+      Text(context.tr('fbl_connect_profile_sub'), style: T.help, textAlign: TextAlign.center),
       const SizedBox(height: 4),
       TextButton(onPressed: _addPage, child: Text(context.tr('fbl_use_key'))),
       Text(context.tr('fbl_use_key_sub'), style: T.help, textAlign: TextAlign.center),
@@ -288,6 +298,15 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
         onPressed: _connect,
         icon: const Icon(Icons.facebook, size: 22),
         label: Text(context.tr('fbl_connect')),
+      );
+
+  /// Connects the person's own Facebook profile instead of a page.
+  Widget _profileButton() => OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+            foregroundColor: fbBlue, side: const BorderSide(color: fbBlue), minimumSize: const Size.fromHeight(48)),
+        onPressed: () => _connect(profile: true),
+        icon: const Icon(Icons.person_outline, size: 22),
+        label: Text(context.tr('fbl_connect_profile')),
       );
 
   /// A page with a stream key: Facebook holds the video until someone
@@ -331,7 +350,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
       ListGroup(children: [
         for (final x in s!.destinations)
           ListRow(
-            leading: const Icon(Icons.facebook, color: fbBlue, size: 24),
+            leading: Icon(x.kind == 'profile' ? Icons.account_circle : Icons.facebook, color: fbBlue, size: 24),
             title: destinationTitle(context, x),
             subtitle: _pageLine(context, x),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -344,7 +363,15 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
       ]),
       Align(
         alignment: AlignmentDirectional.centerStart,
-        child: TextButton.icon(onPressed: _connect, icon: const Icon(Icons.add), label: Text(context.tr('fbl_add_page'))),
+        child: Wrap(spacing: 4, children: [
+          TextButton.icon(onPressed: _connect, icon: const Icon(Icons.add), label: Text(context.tr('fbl_add_page'))),
+          if (!s!.destinations.any((x) => x.connected && x.kind == 'profile'))
+            TextButton.icon(
+              onPressed: () => _connect(profile: true),
+              icon: const Icon(Icons.person_outline),
+              label: Text(context.tr('fbl_connect_profile')),
+            ),
+        ]),
       ),
       if (c != null && c.cameraToken.isNotEmpty) ...[
         const SizedBox(height: 6),
@@ -439,7 +466,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
 
 /// "Connected · goes live by itself", or the kind and the key's last four.
 String _pageLine(BuildContext context, LiveDestination d) => d.connected
-    ? context.tr('fbl_connected_sub')
+    ? context.tr(d.kind == 'profile' ? 'fbl_connected_profile_sub' : 'fbl_connected_sub')
     : context.tr('fbl_key_ends', {'kind': context.tr('dest_${d.kind}'), 'k': _last4(d.key)});
 
 Widget _lockLine(String text) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -821,7 +848,8 @@ class FbPageSheet extends StatelessWidget {
           ]),
           const SizedBox(height: 8),
           if (dest.connected)
-            act('reconnect', Icons.link, context.tr('fbl_reconnect'), sub: context.tr('fbl_reconnect_sub'))
+            act('reconnect', Icons.link, context.tr('fbl_reconnect'),
+                sub: context.tr(dest.kind == 'profile' ? 'fbl_reconnect_profile_sub' : 'fbl_reconnect_sub'))
           else
             act('key', Icons.key_outlined, context.tr('fbl_change_key'), sub: context.tr('fbl_change_key_sub')),
           act('rename', Icons.edit_outlined, context.tr('fbl_rename')),

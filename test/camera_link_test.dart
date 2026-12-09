@@ -223,6 +223,12 @@ void main() {
     expect(d.toRow(), {'id': 'a', 'name': 'Lions CC', 'kind': 'page', 'stream_key': '', 'fb_page_id': '1047'});
     expect(LiveDestination.fromJson(d.toJson()).fbPageId, '1047');
 
+    // A connected profile is the same, with kind 'profile'.
+    final pr = LiveDestination.fromRow({'id': 'p', 'name': 'Me', 'kind': 'profile', 'stream_key': '', 'fb_page_id': '1000'});
+    expect(pr.connected, isTrue);
+    expect(pr.usable, isTrue);
+    expect(LiveDestination.fromJson(pr.toJson()).kind, 'profile');
+
     final k = LiveDestination.fromRow({'id': 'b', 'name': 'Group', 'kind': 'group', 'stream_key': 'FB-1-AB'});
     expect(k.connected, isFalse);
     expect(k.toRow().containsKey('fb_page_id'), isFalse);

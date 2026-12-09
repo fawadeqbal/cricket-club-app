@@ -293,6 +293,16 @@ void main() {
       then: (t) => t.enterText(find.byType(TextField).first, 'FB-1234567890123456-0-AbCdEfGhIjKl')));
   testWidgets('fb_live_page_sheet', (t) => fb(t, 'fb_live_page_sheet', const FacebookLiveScreen(),
       club: clubRow(), prefs: clubPages, then: (t) => t.tap(find.text('Lions CC page'))));
+  // A connected personal profile, next to the page.
+  const clubProfile = {
+    'live.dests': '[{"id":"5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d","name":"Bilal Ahmed","kind":"profile","key":"","fbPageId":"100012345678901"},'
+        '{"id":"0b6c1f2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e","name":"Lions CC page","kind":"page","key":"","fbPageId":"104729388812345"}]',
+  };
+  testWidgets('fb_live_profile', (t) => fb(t, 'fb_live_profile', const FacebookLiveScreen(),
+      club: clubRow(dest: '5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'), prefs: clubProfile));
+  testWidgets('fb_live_profile_sheet', (t) => fb(t, 'fb_live_profile_sheet', const FacebookLiveScreen(),
+      club: clubRow(dest: '5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'), prefs: clubProfile,
+      then: (t) => t.tap(find.text('Bilal Ahmed'))));
   testWidgets('fb_start_ready', (t) => fb(t, 'fb_start_ready', startStep(FbStartChoice()),
       club: clubRow(), prefs: clubPages, pro: true));
   testWidgets('fb_start_camera_closed', (t) => fb(t, 'fb_start_camera_closed', startStep(FbStartChoice()),

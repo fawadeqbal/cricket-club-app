@@ -1,13 +1,19 @@
-// Connects a club's Facebook page, once, so matches go live on it by
-// themselves (no Go live button in Facebook).
+// Connects a club's Facebook page, or a person's own profile, once, so
+// matches go live on it by themselves (no Go live button in Facebook).
 //
 // 1. The app gets a one-time code from fb_connect_start() and opens
 //    .../functions/v1/fb-oauth?state=<code> in the browser.
+//    With &for=profile it connects the person's profile instead.
 // 2. This sends the browser to Facebook Login, asking to post on the
-//    person's pages.
+//    person's pages (or to post live videos on their profile).
 // 3. Facebook sends the browser back here with ?code=...&state=...: the code
 //    becomes a long-lived token, and each page's own token (which doesn't
-//    expire) is saved through fb_connect_save(). Tokens never reach a phone.
+//    expire) is saved through fb_connect_save(). For a profile, the
+//    person's long-lived token (about 60 days) is saved instead. Tokens never
+//    reach a phone.
+//
+// A profile only works for people with a role on the Meta app until the app
+// passes App Review for publish_video (docs/facebook-profile-live.md).
 //
 // Settings (Edge Function secrets): FB_APP_SECRET, and FB_APP_ID to use a
 // different Meta app (the App ID is public: it is in every login link).
@@ -18,6 +24,7 @@
 const GRAPH = 'https://graph.facebook.com/v26.0';
 const DIALOG = 'https://www.facebook.com/v26.0/dialog/oauth';
 const SCOPES = 'pages_show_list,pages_read_engagement,pages_manage_posts';
+const PROFILE_SCOPES = 'publish_video';
 
 const SB = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/+$/, '');
 const SELF = `${SB}/functions/v1/fb-oauth`;
@@ -78,14 +85,47 @@ async function save(state: string, user: string, pages: unknown[]) {
   return await r.json();
 }
 
-const again = 'Open <b>More › Facebook live</b> in the app and tap <b>Connect Facebook page</b> again.';
+const againPage = 'Open <b>More › Facebook live</b> in the app and tap <b>Connect Facebook page</b> again.';
+const againProfile = 'Open <b>More › Facebook live</b> in the app and tap <b>Connect my profile</b> again.';
+
+// Facebook sends the state back as given: "<code>" for pages, "<code>.u" for
+// a profile.
+function readState(raw: string): { state: string; profile: boolean } | null {
+  const m = /^([0-9a-f]{48})(\.u)?$/.exec(raw);
+  return m ? { state: m[1], profile: !!m[2] } : null;
+}
+
+async function connectProfile(state: string, token: string, expiresIn: number | undefined) {
+  const perms = await graph('me/permissions', { access_token: token });
+  const granted = (perms.data ?? []).some(
+    (p: { permission: string; status: string }) => p.permission === 'publish_video' && p.status === 'granted');
+  if (!granted) {
+    return page('Live videos weren\'t allowed',
+      `Facebook needs your OK to post live videos on your profile. ${againProfile} Then allow everything Facebook asks.`, false);
+  }
+  const me = await graph('me', { fields: 'id,name', access_token: token });
+  const expires = expiresIn ? new Date(Date.now() + expiresIn * 1000).toISOString() : '';
+  const saved = await save(state, me.name ?? '', [
+    { id: me.id, name: me.name ?? 'My profile', token, kind: 'profile', expires_at: expires },
+  ]);
+  if (saved?.state === 'expired') return page('This link has expired', againProfile, false, 400);
+  if (saved?.state !== 'ok') return page('Couldn\'t connect the profile', againProfile, false);
+  return page('Facebook profile connected',
+    `<b>${esc(me.name ?? '')}</b>. Go back to the app. Every match you start now goes live on your profile by itself. ` +
+    'Facebook asks you to log in again about every 60 days.', true);
+}
 
 Deno.serve(async (req) => {
   const u = new URL(req.url);
-  const state = u.searchParams.get('state') ?? '';
-  if (!/^[0-9a-f]{48}$/.test(state)) {
+  const parsed = readState(u.searchParams.get('state') ?? '');
+  // The first visit, from the app, says what to connect; Facebook's answer
+  // carries it in the state.
+  const profile = parsed?.profile || u.searchParams.get('for') === 'profile';
+  const again = profile ? againProfile : againPage;
+  if (!parsed) {
     return page('This link has expired', again, false, 400);
   }
+  const state = parsed.state;
   if (!APP_ID || !APP_SECRET || !SERVICE.key) {
     return page('Facebook isn\'t set up yet', 'The Facebook app ID or secret is missing on the server.', false, 500);
   }
@@ -101,8 +141,8 @@ Deno.serve(async (req) => {
     to.search = new URLSearchParams({
       client_id: APP_ID,
       redirect_uri: SELF,
-      state,
-      scope: SCOPES,
+      state: profile ? `${state}.u` : state,
+      scope: profile ? PROFILE_SCOPES : SCOPES,
       response_type: 'code',
       auth_type: 'rerequest',
     }).toString();
@@ -118,6 +158,7 @@ Deno.serve(async (req) => {
       fb_exchange_token: short.access_token,
     });
     const token = long.access_token as string;
+    if (profile) return await connectProfile(state, token, long.expires_in as number | undefined);
     const perms = await graph('me/permissions', { access_token: token });
     const granted = new Set((perms.data ?? []).filter((p: { status: string }) => p.status === 'granted')
       .map((p: { permission: string }) => p.permission));
@@ -143,6 +184,6 @@ Deno.serve(async (req) => {
   } catch (e) {
     const msg = e instanceof FbError ? `Facebook said: ${esc(e.message)}` : 'Something went wrong on our side.';
     console.error('fb-oauth failed:', e instanceof Error ? e.message : e);
-    return page('Couldn\'t connect the page', `${msg} ${again}`, false, 502);
+    return page(profile ? 'Couldn\'t connect the profile' : 'Couldn\'t connect the page', `${msg} ${again}`, false, 502);
   }
 });
