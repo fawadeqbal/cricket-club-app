@@ -106,6 +106,10 @@ class Ball extends ScoreEvent {
   final String? outPlayer; // defaults to striker
   final String? fielder;
   final bool crossed; // batters crossed before a run out
+  /// Where the shot went, for the wagon wheel: degrees clockwise from
+  /// straight back past the bowler, seen from behind the batter (90 is
+  /// square on the right of the picture). Null when not recorded.
+  final int? dir;
 
   const Ball({
     this.runs = 0,
@@ -116,6 +120,7 @@ class Ball extends ScoreEvent {
     this.outPlayer,
     this.fielder,
     this.crossed = false,
+    this.dir,
   });
 
   @override
@@ -129,6 +134,7 @@ class Ball extends ScoreEvent {
         if (outPlayer != null) 'op': outPlayer,
         if (fielder != null) 'f': fielder,
         if (crossed) 'c': true,
+        if (dir != null) 'd': dir,
       };
 
   factory Ball.fromJson(Map<String, dynamic> j) => Ball(
@@ -140,6 +146,7 @@ class Ball extends ScoreEvent {
         outPlayer: j['op'] as String?,
         fielder: j['f'] as String?,
         crossed: j['c'] as bool? ?? false,
+        dir: (j['d'] as num?)?.toInt(),
       );
 
   bool get legal => extra != Extra.wide && extra != Extra.noBall;

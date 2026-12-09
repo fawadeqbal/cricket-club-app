@@ -26,6 +26,8 @@ import '../../live/overlay.dart';
 import 'camera_link_panel.dart';
 import 'fans_screen.dart';
 import 'stream_graphics.dart';
+import 'shot_picker.dart';
+import '../../stats/stats.dart';
 import '../../widgets/pro_gate.dart';
 
 /// Score on top, 15-key keypad below. Every tap is saved to the phone first.
@@ -60,6 +62,25 @@ class _ScoringScreenState extends State<ScoringScreen> {
   bool get _camOn => _cam?.active != null;
   ClubLive? _club; // the club's Facebook live settings, when set up
 
+  // Ask where each scoring shot went, for wagon wheels (the scorer's choice).
+  bool _shotDirs = false;
+
+  /// Scores [r] off the bat, asking first where it went when that is on.
+  Future<void> _runs(int r) async {
+    final boundary = r == 4 || r == 6;
+    int? dir;
+    if (_shotDirs && r > 0 && inn.striker != null) {
+      final id = inn.striker!;
+      final earlier = [
+        for (final l in inn.log)
+          if (l.striker == id && l.ball.dir != null && l.ball.extra == Extra.none) (l.ball.dir!, l.ball.runs)
+      ];
+      dir = await pickShotDirection(context, r, earlier: earlier);
+      if (!mounted) return;
+    }
+    _add(Ball(runs: r, boundary: boundary, dir: dir));
+  }
+
   // Full graphics (scorecards, charts) the scorer puts on a camera link stream.
   late final GraphicsDirector _gfx = GraphicsDirector(onAir: _pushOverlay)..load();
 
@@ -71,6 +92,9 @@ class _ScoringScreenState extends State<ScoringScreen> {
     n = m.innings.length - 1;
     inn = m.inningsAt(n);
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensure());
+    ShotDirections.load().then((v) {
+      if (mounted) setState(() => _shotDirs = v);
+    });
     live.addListener(_onLive);
     final repo = context.read<AppState>().repo;
     if (repo != null && repo.supportsCameraLinks) {
@@ -136,7 +160,23 @@ class _ScoringScreenState extends State<ScoringScreen> {
         popup: _popup,
         moment: _moment,
         overSummary: _overSummary,
-        graphic: _gfx.showing == null ? null : OverlayGraphic.build(_gfx.showing!, m, n));
+        graphic: _gfx.showing == null
+            ? null
+            : OverlayGraphic.build(_gfx.showing!, m, n, playerId: _gfx.player, career: (id) {
+                // The club's figures from finished matches, for the batter card.
+                final p = s.stats()[s.resolve(id)];
+                if (p == null || p.innings == 0) return null;
+                return OverlayGraphic.careerFigures(
+                  matches: p.matches,
+                  innings: p.innings,
+                  runs: p.runs,
+                  average: fmt1(p.average),
+                  strikeRate: p.strikeRate.toStringAsFixed(1),
+                  best: p.best,
+                  fifties: p.fifties,
+                  hundreds: p.hundreds,
+                );
+              }));
   }
 
   /// The strip for a camera link: the score, and what the scorer shows of
@@ -312,7 +352,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
       _showBanners(null, OverlayMoment.forLastEvent(m, inn, n), null);
     }
     _commit();
-    if (_camOn) _gfx.afterChange(m, n);
+    if (_camOn || _streamingThis) _gfx.afterChange(m, n);
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensure());
     return true;
   }
@@ -894,6 +934,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
               _add(const EndInnings());
             } else if (v == 'camera') {
               _cameraLink();
+            } else if (v == 'shots') {
+              setState(() => _shotDirs = !_shotDirs);
+              ShotDirections.save(_shotDirs);
+              toast(context, context.tr(_shotDirs ? 'shot_on' : 'shot_off'));
             } else if (v == 'fans') {
               _openFans();
             }
@@ -902,6 +946,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
             PopupMenuItem(value: 'commentary', child: Text(context.tr('commentary'))),
             if (!streaming && _cam != null) PopupMenuItem(value: 'camera', child: Text(context.tr('cam_menu'))),
             if (!streaming && _camOn) PopupMenuItem(value: 'fans', child: Text(context.tr('fans_title'))),
+            CheckedPopupMenuItem(value: 'shots', checked: _shotDirs, child: Text(context.tr('shot_record'))),
             PopupMenuItem(value: 'end', child: Text(context.tr('end_innings'))),
           ],
         ),
@@ -931,20 +976,20 @@ class _ScoringScreenState extends State<ScoringScreen> {
       ]),
     );
 
-    final thisOverRow = SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(children: [
-        Pill(context.tr('this_over')),
-        for (final b in inn.thisOver) ...[const SizedBox(width: 6), BallChip(b.label)],
-        if (inn.thisOver.isEmpty && inn.overs.isNotEmpty) ...[
-          const SizedBox(width: 6),
-          for (final b in inn.overs.last) ...[
-            Opacity(opacity: .45, child: BallChip(b.label)),
-            const SizedBox(width: 4),
-          ]
-        ],
-      ]),
-    );
+    // Between overs the last over shows faded until the next ball.
+    final lastOver = inn.thisOver.isEmpty && inn.overs.isNotEmpty;
+    final thisOverRow = Row(children: [
+      Pill(context.tr('this_over')),
+      const SizedBox(width: 6),
+      Expanded(
+        child: lastOver
+            ? Opacity(opacity: .45, child: OverBalls([for (final b in inn.overs.last) b.label]))
+            : OverBalls(
+                [for (final b in inn.thisOver) b.label],
+                slots: inn.rules.ballsPerOver - inn.thisOver.where((b) => b.legal).length,
+              ),
+      ),
+    ]);
 
     final batterBowler = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Expanded(child: batterCell(striker, true)),
@@ -991,15 +1036,15 @@ class _ScoringScreenState extends State<ScoringScreen> {
     final keypad = _Keypad(
       enabled: ready,
       fill: land,
-      onRuns: (r) => _add(Ball(runs: r, boundary: r == 4 || r == 6)),
+      onRuns: _runs,
       onWicket: _wicketSheet,
       onMore: _moreSheet,
       onUndo: _undo,
       onExtra: _extraSheet,
     );
 
-    // Stream graphics for a camera link stream, in one row over the keypad.
-    final rail = _camOn && !streaming ? StreamRail(director: _gfx, match: m, innings: n) : null;
+    // Stream graphics, in one row over the keypad, while a stream is on.
+    final rail = _camOn || streaming ? StreamRail(director: _gfx, match: m, innings: n) : null;
 
     final banners = [
       if (_cam != null && !streaming && _camOn)
@@ -1068,6 +1113,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
                         const SizedBox(height: 6),
                         thisOverRow,
                         const SizedBox(height: 6),
+                        if (rail != null) ...[
+                          ClipRRect(borderRadius: BorderRadius.circular(12), child: rail),
+                          const SizedBox(height: 6),
+                        ],
                         Expanded(child: keypad),
                       ]),
                     ),
@@ -1112,6 +1161,11 @@ class _ScoringScreenState extends State<ScoringScreen> {
               ]),
             ),
           ),
+          if (rail != null)
+            DecoratedBox(
+              decoration: const BoxDecoration(border: Border(top: BorderSide(color: C.line))),
+              child: rail,
+            ),
           keypad,
         ]),
       );
@@ -1223,13 +1277,18 @@ class _ScoringScreenState extends State<ScoringScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           decoration: BoxDecoration(color: C.g50, borderRadius: BorderRadius.circular(8)),
-          child: Text.rich(
-            TextSpan(children: [
-              TextSpan(text: k, style: T.inter(13, 400, C.ink)),
-              TextSpan(text: v, style: T.inter(13, 700, C.ink)),
-            ]),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          // The value never cuts off ("P'ship 102 (64)" on a small phone):
+          // the text shrinks to fit instead.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: k, style: T.inter(13, 400, C.ink)),
+                TextSpan(text: v, style: T.inter(13, 700, C.ink)),
+              ]),
+              maxLines: 1,
+            ),
           ),
         ),
       );

@@ -46,12 +46,14 @@ Innings play(MatchRecord m, int n, int balls, {int seed = 1}) {
       continue;
     }
     final r = rnd.nextDouble();
+    // Shots go more to the leg side and straight, like most club batting.
+    int dir() => (rnd.nextDouble() < .55 ? 200 + rnd.nextInt(140) : 20 + rnd.nextInt(150)) % 360;
     i.add(switch (r) {
       < 0.30 => const Ball(),
-      < 0.62 => const Ball(runs: 1),
-      < 0.72 => const Ball(runs: 2),
-      < 0.84 => const Ball(runs: 4, boundary: true),
-      < 0.90 => const Ball(runs: 6, boundary: true),
+      < 0.62 => Ball(runs: 1, dir: dir()),
+      < 0.72 => Ball(runs: 2, dir: dir()),
+      < 0.84 => Ball(runs: 4, boundary: true, dir: dir()),
+      < 0.90 => Ball(runs: 6, boundary: true, dir: dir()),
       < 0.93 => const Ball(extra: Extra.wide),
       < 0.95 => const Ball(extra: Extra.legBye, runs: 1),
       _ => Ball(wicket: rnd.nextBool() ? Dismissal.bowled : Dismissal.caught, fielder: rnd.nextBool() ? bowl[1].id : null),
@@ -129,6 +131,37 @@ void main() {
     expect(at(10, 10, 60), 0);
   });
 
+  test('player cards: partnership shares, batter innings with shots, wicket', () {
+    final m = match();
+    play(m, 0, 60);
+    final inn = m.inningsAt(0);
+    final p = OverlayGraphic.build(GraphicKind.partnership, m, 0)!.toJson();
+    final cur = p['current'] as Map;
+    expect((cur['a'] as Map)['runs'] + (cur['b'] as Map)['runs'], lessThanOrEqualTo(cur['runs'] as int));
+    expect((p['list'] as List).length, inn.partnerships.length);
+
+    final b = OverlayGraphic.build(GraphicKind.batter, m, 0, playerId: inn.striker)!.toJson();
+    expect(b['name'], m.playerName(inn.striker!));
+    final c = inn.batters[inn.striker]!;
+    expect(b['runs'], c.runs);
+    expect((b['byBall'] as List).length, c.balls);
+    final shots = b['shots'] as List;
+    expect(shots.fold<int>(0, (a, s) => a + (s[1] as int)), c.runs);
+    expect(b['career'], isNull);
+
+    if (inn.fow.isNotEmpty) {
+      final w = OverlayGraphic.build(GraphicKind.wicket, m, 0)!.toJson();
+      expect(w['name'], m.playerName(inn.fow.last.player));
+      expect(w['fow'], startsWith('${inn.fow.last.wicket}-'));
+    }
+  });
+
+  test('shot direction is saved with the ball', () {
+    final b = Ball.fromJson(const Ball(runs: 4, boundary: true, dir: 135).toJson());
+    expect(b.dir, 135);
+    expect(Ball.fromJson(const Ball(runs: 1).toJson()).dir, isNull);
+  });
+
   test('summary has both innings and the player of the match', () {
     final m = match();
     play(m, 0, 120);
@@ -162,6 +195,14 @@ void main() {
     save('bowling', m, 0, GraphicKind.bowling);
     play(m, 1, 84, seed: 7);
     save('chase', m, 1, GraphicKind.chase);
+    save('partnership', m, 1, GraphicKind.partnership);
+    save('wicket', m, 1, GraphicKind.wicket);
+    final d = OverlayData.fromMatch(m, 1,
+        club: 'Lions Cricket Club',
+        graphic: OverlayGraphic.build(GraphicKind.batter, m, 1,
+            career: (_) => OverlayGraphic.careerFigures(
+                matches: 14, innings: 13, runs: 412, average: '34.3', strikeRate: '138.2', best: '78', fifties: 3, hundreds: 0)));
+    File('$out/batter.json').writeAsStringSync(jsonEncode(d.toJson()));
     save('predictor', m, 1, GraphicKind.predictor);
     save('over2', m, 1, GraphicKind.over);
     play(m, 1, 120, seed: 7);

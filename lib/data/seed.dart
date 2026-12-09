@@ -173,7 +173,7 @@ Snapshot demoSnapshot() {
       inn.add(const Ball(extra: Extra.wide));
     } else {
       final r = pattern[k % pattern.length];
-      inn.add(Ball(runs: r, boundary: r == 4 || r == 6));
+      inn.add(Ball(runs: r, boundary: r == 4 || r == 6, dir: r == 0 ? null : (k * 67 + 200) % 360));
     }
     k++;
   }
@@ -313,6 +313,9 @@ Snapshot demoSnapshot() {
 /// sets the result and suggests the player of the match.
 void simulateMatch(MatchRecord m, int seed) {
   final rnd = Random(seed);
+  // Shot directions for the wagon wheel, from their own dice so the scores stay the same.
+  final aim = Random(seed + 7);
+  int dir() => (aim.nextDouble() < .55 ? 200 + aim.nextInt(140) : 20 + aim.nextInt(150)) % 360;
   m.innings = [];
   for (var n = 0; n < 2; n++) {
     m.innings.add([]);
@@ -353,13 +356,13 @@ void simulateMatch(MatchRecord m, int seed) {
       } else if (x < 0.43) {
         ball = const Ball();
       } else if (x < 0.75) {
-        ball = const Ball(runs: 1);
+        ball = Ball(runs: 1, dir: dir());
       } else if (x < 0.84) {
-        ball = const Ball(runs: 2);
+        ball = Ball(runs: 2, dir: dir());
       } else if (x < 0.95) {
-        ball = const Ball(runs: 4, boundary: true);
+        ball = Ball(runs: 4, boundary: true, dir: dir());
       } else {
-        ball = const Ball(runs: 6, boundary: true);
+        ball = Ball(runs: 6, boundary: true, dir: dir());
       }
       try {
         inn.add(ball);

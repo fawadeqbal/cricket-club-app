@@ -10,6 +10,7 @@ import 'package:cricket_club/data/app_state.dart';
 import 'package:cricket_club/live/graphics.dart';
 import 'package:cricket_club/main.dart';
 import 'package:cricket_club/screens/matches/scoring_screen.dart';
+import 'package:cricket_club/screens/matches/shot_picker.dart';
 import 'package:cricket_club/screens/matches/stream_graphics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -84,5 +85,22 @@ void main() {
     for (final d in [idle, on, next]) {
       d.dispose();
     }
+  });
+
+  testWidgets('shot picker', (t) async {
+    await open(t, height: 1920);
+    t.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(
+        builder: (c) => Scaffold(
+              body: Center(
+                child: FilledButton(
+                  onPressed: () => pickShotDirection(c, 4, earlier: const [(30, 1), (250, 4), (300, 6), (95, 2)]),
+                  child: const Text('go'),
+                ),
+              ),
+            )));
+    await t.pumpAndSettle();
+    await t.tap(find.text('go'));
+    await t.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/shot_picker.png'));
   });
 }
