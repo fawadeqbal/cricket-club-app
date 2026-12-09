@@ -11,7 +11,15 @@
  *     ballsPerOver, equation, rates, ticker,
  *     popup: {kind: 'four'|'six'|'wicket', title, sub} | null,
  *     card: {isResult, head, headScore, headSub, leftLabel, rightLabel,
- *            left: [[name, figure, sub]], right: [...], foot, footSub} | null }
+ *            left: [[name, figure, sub]], right: [...], foot, footSub} | null,
+ *     pre: {head, sub, toss, startsAt (ms), link, qr: ['0110…'],
+ *           teams: [{name, short, players: ['Bilal Ahmed (c)']}, …]} | null,
+ *     moment: {kind: 'bat'|'bowl'|'pair', word, badge, title, sub} | null,
+ *     overSummary: {over, runs, balls: ['1','4','W'], line} | null }
+ *
+ * `pre` (starting soon), `moment` and `overSummary` are drawn here only, not
+ * yet by the app's OverlayPainter. opt.now (ms) sets the clock for the
+ * countdown; the camera page redraws every second while `pre` shows.
  */
 (function (root) {
   'use strict';
@@ -224,16 +232,17 @@
   }
 
   // ---------------------------------------------------------------- pop-up
-  function popup(c, p) {
+  function popup(c, p, maxRight) {
     var y = STRIP_TOP - 12 - 68, h = 68;
     var color = p.kind === 'six' ? K.six : p.kind === 'wicket' ? K.red : K.four;
     var word = p.kind === 'six' ? 'SIX' : p.kind === 'wicket' ? 'WICKET' : 'FOUR';
     var tagText = measure(c, word, grot(40, 700));
     var hasCircle = p.kind !== 'wicket';
     var tagW = 24 + (hasCircle ? 52 + 12 : 0) + tagText + 24;
-    c.font = inter(20, 700); var title = fit(c, p.title, 640), tw = c.measureText(title).width;
-    c.font = inter(15, 500); var sub = fit(c, p.sub, 640), sw = c.measureText(sub).width;
-    var bodyW = Math.max(360, Math.max(tw, sw) + 40);
+    var room = Math.min(640, (maxRight || 1248) - 32 - tagW - 40);
+    c.font = inter(20, 700); var title = fit(c, p.title, room), tw = c.measureText(title).width;
+    c.font = inter(15, 500); var sub = fit(c, p.sub, room), sw = c.measureText(sub).width;
+    var bodyW = Math.min(room + 40, Math.max(360, Math.max(tw, sw) + 40));
     shadowed(c, 32, y, tagW + bodyW, h, 10);
     clip(c, 32, y, tagW + bodyW, h, 10);
     rect(c, 32, y, tagW, h, color);
@@ -313,20 +322,202 @@
     c.restore();
   }
 
+
+  // ---------------------------------------------------------------- milestone
+  var MOMENT = { bat: '#9A6B00', bowl: K.red, pair: K.g700 };
+
+  // Same place and shape as the pop-up: a coloured tag with a badge and a
+  // word, then the player and the numbers.
+  function moment(c, m, maxRight) {
+    var y = STRIP_TOP - 12 - 68, h = 68;
+    var color = MOMENT[m.kind] || K.g700;
+    var word = String(m.word || '');
+    var wordFont = grot(word.length > 12 ? 28 : 34, 700);
+    var tagW = 22 + 50 + 12 + measure(c, word, wordFont) + 22;
+    var room = Math.min(600, (maxRight || 1248) - 32 - tagW - 44);
+    c.font = inter(20, 600); var title = fit(c, m.title, room), tw = c.measureText(title).width;
+    c.font = inter(15, 500); var sub = fit(c, m.sub, room), sw = c.measureText(sub).width;
+    var bodyW = Math.min(room + 44, Math.max(300, Math.max(tw, sw) + 44));
+    shadowed(c, 32, y, tagW + bodyW, h, 10);
+    clip(c, 32, y, tagW + bodyW, h, 10);
+    rect(c, 32, y, tagW, h, color);
+    var x = 32 + 22;
+    circle(c, x + 25, y + h / 2, 25, K.white);
+    var badge = String(m.badge || ''), bs = 24;
+    while (bs > 12 && measure(c, badge, grot(bs, 700)) > 40) bs -= 2;
+    textM(c, badge, grot(bs, 700), color, x + 25, y + h / 2);
+    textC(c, word, wordFont, K.white, x + 50 + 12, y + h / 2);
+    rect(c, 32 + tagW, y, bodyW, h, K.white);
+    text(c, title, inter(20, 600), K.ink, 32 + tagW + 22, y + 12);
+    text(c, sub, inter(15, 500), K.muted, 32 + tagW + 22, y + 41);
+    c.restore();
+  }
+
+  // ---------------------------------------------------------------- end of over
+  var OVER_W = 400;
+
+  function overSummary(c, o) {
+    var w = OVER_W, x = 1248 - w, pad = 18, h = 14 + 16 + 10 + 34 + 10 + 18 + 14;
+    var y = STRIP_TOP - 12 - h;
+    c.save();
+    c.shadowColor = 'rgba(0,0,0,0.3)'; c.shadowBlur = 24; c.shadowOffsetY = 8;
+    rect(c, x, y, w, h, 'rgba(11,61,46,0.96)', 12);
+    c.restore();
+    text(c, 'END OF OVER ' + (o.over || ''), inter(12, 700), K.pale, x + pad, y + 16, 2000, 1.2);
+    var rw = measure(c, o.runs || '', grot(20, 700));
+    text(c, o.runs || '', grot(20, 700), K.white, x + w - pad - rw, y + 12);
+    // Balls, newest kept when they don't all fit.
+    var all = (o.balls || []).map(String), sizes = [], total = 0, first = all.length;
+    for (var i = all.length - 1; i >= 0; i--) {
+      var bw = Math.max(34, measure(c, all[i], inter(14, 700)) + 14);
+      if (total + bw + (total ? 8 : 0) > w - 2 * pad) break;
+      total += bw + (total ? 8 : 0); sizes[i] = bw; first = i;
+    }
+    var bx = x + pad, by = y + 14 + 16 + 10;
+    for (var j = first; j < all.length; j++) {
+      var l = all[j], isW = l.indexOf('W') >= 0, four = l === '4', six = l === '6';
+      var extra = !isW && /(wd|nb|b|lb)/.test(l);
+      var bg = isW ? K.red : four ? K.four : six ? K.six : extra ? K.extraBg : K.white;
+      rect(c, bx, by, sizes[j], 34, bg, 17);
+      textM(c, l, inter(14, 700), (isW || four || six) ? K.white : K.ink, bx + sizes[j] / 2, by + 17);
+      bx += sizes[j] + 8;
+    }
+    text(c, o.line || '', inter(14, 500), K.pale, x + pad, by + 34 + 10, w - 2 * pad);
+  }
+
+  // ---------------------------------------------------------------- starting soon
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+
+  // "04:32", "1:04:32", or the day and time when it's more than 12 hours off.
+  function countdown(startsAt, now) {
+    var ms = (startsAt || 0) - now;
+    if (!startsAt || ms <= 0) return { label: 'First ball', big: 'Any minute' };
+    if (ms > 12 * 3600 * 1000) {
+      var d = new Date(startsAt);
+      var days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      var hh = d.getHours() % 12 || 12;
+      return { label: 'First ball', big: days[d.getDay()] + ' ' + hh + ':' + two(d.getMinutes()) + (d.getHours() < 12 ? ' AM' : ' PM') };
+    }
+    var s = Math.ceil(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    return { label: 'First ball in', big: (h ? h + ':' + two(m) : two(m)) + ':' + two(s % 60) };
+  }
+
+  function qrCode(c, rows, x, y, size) {
+    rect(c, x, y, size, size, K.white, 8);
+    rr(c, x + 0.5, y + 0.5, size - 1, size - 1, 7.5); c.strokeStyle = K.line; c.lineWidth = 1; c.stroke();
+    var n = rows.length; if (!n) return;
+    // Whole pixels for each module edge, so the code stays sharp.
+    var cell = (size - 12) / n, off = 6;
+    function at(i) { return Math.round(off + i * cell); }
+    c.fillStyle = K.ink;
+    for (var r = 0; r < n; r++) {
+      var row = rows[r];
+      for (var k = 0; k < row.length; k++) {
+        if (row.charAt(k) === '1') c.fillRect(x + at(k), y + at(r), at(k + 1) - at(k), at(r + 1) - at(r));
+      }
+    }
+  }
+
+  function pre(c, p, now) {
+    c.fillStyle = 'rgba(8,24,18,0.55)'; c.fillRect(0, 0, W, H);
+    var left = 140, w = 1000, pad = 32, t = 84;
+    var teams = p.teams || [];
+    var rows = 0;
+    for (var i = 0; i < teams.length; i++) rows = Math.max(rows, Math.ceil(Math.min(12, (teams[i].players || []).length) / 2));
+    rows = Math.max(rows, 1);
+    var headH = 112, tossH = p.toss ? 44 : 0, xiH = 18 + 34 + 10 + rows * 24 + 16, qr = (p.qr || []).length > 0;
+    var footH = qr ? 144 : 56, total = headH + tossH + xiH + footH;
+    c.save();
+    c.shadowColor = 'rgba(0,0,0,0.35)'; c.shadowBlur = 60; c.shadowOffsetY = 20;
+    rect(c, left, t, w, total, K.white, 16);
+    c.restore();
+    clip(c, left, t, w, total, 16);
+
+    // head: teams, format and ground, countdown
+    rect(c, left, t, w, headH, K.g900);
+    var cd = countdown(p.startsAt, now);
+    var bigW = measure(c, cd.big, grot(44, 700)), lblW = measure(c, cd.label, inter(13, 500));
+    var rightW = Math.max(bigW, lblW);
+    text(c, 'STARTING SOON', inter(13, 700), K.gold, left + pad, t + 22, 2000, 1.5);
+    text(c, p.head || '', grot(30, 700), K.white, left + pad, t + 42, w - 2 * pad - rightW - 24);
+    text(c, p.sub || '', inter(15, 500), K.pale, left + pad, t + 80, w - 2 * pad - rightW - 24);
+    text(c, cd.label, inter(13, 500), K.pale, left + w - pad - lblW, t + 24);
+    text(c, cd.big, grot(44, 700), K.white, left + w - pad - bigW, t + 44);
+    var y = t + headH;
+
+    if (p.toss) {
+      rect(c, left, y, w, tossH, '#EEF5F1');
+      var cx = left + pad + 9, cy = y + tossH / 2;
+      c.beginPath(); c.arc(cx, cy, 8, 0, Math.PI * 2); c.strokeStyle = K.g700; c.lineWidth = 2; c.stroke();
+      c.beginPath(); c.moveTo(cx, cy - 4); c.lineTo(cx, cy + 4); c.moveTo(cx - 4, cy); c.lineTo(cx + 4, cy); c.stroke();
+      textC(c, p.toss, inter(16, 600), K.g900, left + pad + 28, cy, w - 2 * pad - 28);
+      y += tossH;
+    }
+
+    // both XIs
+    var colGap = 32, colW = (w - 2 * pad - colGap) / 2;
+    var colors = [K.g700, K.four];
+    for (var s = 0; s < 2 && s < teams.length; s++) {
+      var tm = teams[s], x0 = left + pad + s * (colW + colGap), yy = y + 18;
+      circle(c, x0 + 17, yy + 17, 17, colors[s]);
+      textM(c, tm.short || initials(tm.name), inter(12, 700), K.white, x0 + 17, yy + 17);
+      textC(c, (tm.name || '') + ' XI', grot(20, 700), K.ink, x0 + 44, yy + 17, colW - 44);
+      yy += 34 + 10;
+      var ps = tm.players || [];
+      if (ps.length > 12) ps = ps.slice(0, 11).concat(['and ' + (ps.length - 11) + ' more']);
+      if (!ps.length) ps = ['Players to be named'];
+      var cellW = (colW - 16) / 2;
+      for (var k = 0; k < ps.length; k++) {
+        var px = x0 + (k % 2) * (cellW + 16), py = yy + Math.floor(k / 2) * 24;
+        text(c, ps[k], inter(15, 400), (tm.players || []).length ? '#2A3A34' : K.muted, px, py + 3, cellW);
+      }
+    }
+    y += xiH;
+
+    // QR for the scorecard, or just the brand
+    rect(c, left, y, w, 1, K.line);
+    var brand = 'Scored live with Club Manager', bw = measure(c, brand, inter(13, 500));
+    if (qr) {
+      qrCode(c, p.qr, left + pad, y + 16, 112);
+      var tx = left + pad + 112 + 24, room = w - pad - tx;
+      var link = String(p.link || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+      text(c, 'Full scorecard on your phone', inter(17, 700), K.ink, tx, y + 26, room - bw - 24);
+      textC(c, brand, inter(13, 500), K.muted, left + w - pad - bw, y + 36);
+      text(c, 'Scan the code, or open the link:', inter(15, 500), K.muted, tx, y + 56, room);
+      text(c, link, inter(16, 600), K.g700, tx, y + 82, room);
+    } else {
+      textC(c, 'Comment who you think will win', inter(16, 600), K.ink, left + pad, y + footH / 2, w - 2 * pad - bw - 24);
+      textC(c, brand, inter(13, 500), K.muted, left + w - pad - bw, y + footH / 2);
+    }
+    c.restore();
+  }
+
   function draw(c, d, opt) {
     opt = opt || {};
     if (!d) return;
     // Like the app: with the strip switched off nothing is drawn at all.
     if (opt.strip === false) return;
+    if (d.pre) {
+      pre(c, d.pre, opt.now || Date.now());
+      top(c, d);
+      return;
+    }
     top(c, d);
     if (d.card) card(c, d.card);
     else {
       strip(c, d);
-      if (opt.popups !== false && d.popup) popup(c, d.popup);
+      if (opt.popups !== false) {
+        // The over summary sits on the right; the pop-up or milestone on the
+        // left keeps clear of it.
+        if (d.overSummary) overSummary(c, d.overSummary);
+        var maxRight = d.overSummary ? 1248 - OVER_W - 16 : 1248;
+        if (d.popup) popup(c, d.popup, maxRight);
+        else if (d.moment) moment(c, d.moment, maxRight);
+      }
     }
   }
 
-  var Strip = { W: W, H: H, draw: draw, initials: initials };
+  var Strip = { W: W, H: H, draw: draw, initials: initials, countdown: countdown };
   if (typeof module !== 'undefined' && module.exports) module.exports = Strip;
   else root.Strip = Strip;
 })(this);

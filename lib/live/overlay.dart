@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
+import 'package:qr/qr.dart';
 
 import '../models/models.dart';
 import '../scoring/engine.dart';
@@ -25,6 +26,10 @@ class OverlayData {
   final String ticker; // the thin line under the strip
   final OverlayPopup? popup;
   final OverlayCard? card;
+  // Drawn by the camera page only (strip.js), not yet by [OverlayPainter].
+  final OverlayPre? pre; // "starting soon" card before the first ball
+  final OverlayMoment? moment; // fifty, hundred, 3 wickets ... after the pop-up
+  final OverlayOverSummary? overSummary; // end of an over, right of the pop-up
 
   const OverlayData({
     required this.title,
@@ -46,6 +51,9 @@ class OverlayData {
     this.ticker = '',
     this.popup,
     this.card,
+    this.pre,
+    this.moment,
+    this.overSummary,
   });
 
   /// For the camera web page, which draws the same strip (web_public/pub/strip.js).
@@ -69,9 +77,16 @@ class OverlayData {
         'ticker': ticker,
         'popup': popup?.toJson(),
         'card': card?.toJson(),
+        'pre': pre?.toJson(),
+        'moment': moment?.toJson(),
+        'overSummary': overSummary?.toJson(),
       };
 
-  OverlayData withPopup(OverlayPopup? p) => OverlayData(
+  OverlayData withPopup(OverlayPopup? p) => withBanners(popup: p, moment: moment, overSummary: overSummary);
+
+  /// The same strip with other banners: the pop-up, a milestone, the over summary.
+  OverlayData withBanners({OverlayPopup? popup, OverlayMoment? moment, OverlayOverSummary? overSummary}) =>
+      OverlayData(
         title: title,
         club: club,
         team: team,
@@ -89,13 +104,24 @@ class OverlayData {
         equation: equation,
         rates: rates,
         ticker: ticker,
-        popup: p,
+        popup: popup,
         card: card,
+        pre: pre,
+        moment: moment,
+        overSummary: overSummary,
       );
 
-  /// Builds the strip for innings [n] of [m].
+  /// Builds the strip for innings [n] of [m]. Before the first ball it also
+  /// carries the "starting soon" card, with a QR code for [link] (the public
+  /// scorecard) when there is one. [event] is the tournament's name for it.
   static OverlayData fromMatch(MatchRecord m, int n,
-      {String club = '', String? tournament, OverlayPopup? popup}) {
+      {String club = '',
+      String? tournament,
+      String? event,
+      String? link,
+      OverlayPopup? popup,
+      OverlayMoment? moment,
+      OverlayOverSummary? overSummary}) {
     final inn = m.inningsAt(n);
     final bat = m.battingSide(n);
     final bpo = inn.rules.ballsPerOver;
@@ -160,6 +186,11 @@ class OverlayData {
       ticker: tick.join(' · '),
       popup: popup,
       card: summary,
+      pre: n == 0 && inn.log.isEmpty && m.status != MatchStatus.completed
+          ? OverlayPre.fromMatch(m, event: event ?? tournament, link: link)
+          : null,
+      moment: moment,
+      overSummary: overSummary,
     );
   }
 }
@@ -241,6 +272,207 @@ String dismissalText(BatterCard c, MatchRecord m) {
     Dismissal.runOut => f.isEmpty ? 'run out' : 'run out ($f)',
     _ => '',
   };
+}
+
+// ---------------------------------------------------------------- starting soon
+
+/// One side's XI on the "starting soon" card.
+class OverlayXi {
+  final String team, short;
+  final List<String> players; // "Bilal Ahmed (c)", "Ali Khan (wk)"
+  const OverlayXi(this.team, this.short, this.players);
+
+  Map<String, dynamic> toJson() => {'name': team, 'short': short, 'players': players};
+
+  static OverlayXi of(MatchRecord m, String side) {
+    final cap = m.captain(side), wk = m.keeper(side);
+    String tag(String id) {
+      final t = [if (id == cap) 'c', if (id == wk) 'wk'];
+      return t.isEmpty ? '' : ' (${t.join(', ')})';
+    }
+
+    final team = m.team(side);
+    return OverlayXi(team, _initials(team), [for (final p in m.eleven(side)) '${p.name}${tag(p.id)}']);
+  }
+}
+
+/// The card on the stream before the first ball: who is playing, when, the
+/// toss and a QR code for the public scorecard.
+class OverlayPre {
+  final String head, sub, toss;
+  final DateTime startsAt;
+  final OverlayXi a, b;
+  final String link; // public scorecard, empty when the match isn't public
+  const OverlayPre({
+    required this.head,
+    required this.sub,
+    required this.toss,
+    required this.startsAt,
+    required this.a,
+    required this.b,
+    this.link = '',
+  });
+
+  /// The QR code for [link], one string of 0s and 1s per row.
+  List<String> get qr {
+    if (link.isEmpty) return const [];
+    final q = QrImage(QrCode.fromData(data: link, errorCorrectLevel: QrErrorCorrectLevel.M));
+    return [
+      for (var y = 0; y < q.moduleCount; y++)
+        [for (var x = 0; x < q.moduleCount; x++) q.isDark(y, x) ? '1' : '0'].join(),
+    ];
+  }
+
+  Map<String, dynamic> toJson() => {
+        'head': head,
+        'sub': sub,
+        'toss': toss,
+        'startsAt': startsAt.millisecondsSinceEpoch,
+        'teams': [a.toJson(), b.toJson()],
+        'link': link,
+        'qr': qr,
+      };
+
+  static OverlayPre fromMatch(MatchRecord m, {String? event, String? link}) {
+    String toss = '';
+    if (m.tossWinner != null) {
+      final d = m.tossDecision;
+      toss = 'Toss: ${m.team(m.tossWinner!)} won${d == null ? '' : ' and chose to ${d == 'bowl' ? 'bowl' : 'bat'}'}';
+    } else if (m.battingFirst != null) {
+      toss = '${m.team(m.battingFirst!)} bat first';
+    }
+    return OverlayPre(
+      head: '${m.teamA} vs ${m.teamB}',
+      sub: [m.format, if (m.ground.isNotEmpty) m.ground, if (event != null && event.isNotEmpty) event].join(' · '),
+      toss: toss,
+      startsAt: m.startsAt,
+      a: OverlayXi.of(m, 'A'),
+      b: OverlayXi.of(m, 'B'),
+      link: link ?? '',
+    );
+  }
+}
+
+// ---------------------------------------------------------------- big moments
+
+/// Colour of a moment: batting (gold), bowling (red) or a partnership (green).
+enum MomentKind { bat, bowl, pair }
+
+/// A milestone banner, shown where the 4/6/W pop-up goes, after it.
+class OverlayMoment {
+  final MomentKind kind;
+  final String word, badge, title, sub; // "FIFTY", "50", "Bilal Ahmed", "52 off 31 balls ..."
+  const OverlayMoment(this.kind, this.word, this.badge, this.title, this.sub);
+
+  Map<String, dynamic> toJson() => {'kind': kind.name, 'word': word, 'badge': badge, 'title': title, 'sub': sub};
+
+  /// Milestones reached on the last delivery of [inn]: a batter's fifty or
+  /// hundred, a bowler's 3 or 5 wickets or hat-trick, a 50 or 100 partnership.
+  static List<OverlayMoment> forLastBall(MatchRecord m, Innings inn) {
+    if (inn.log.isEmpty || inn.events.isEmpty || inn.events.last is! Ball) return const [];
+    final last = inn.log.last;
+    final before = Innings(inn.rules, inn.events.sublist(0, inn.events.length - 1));
+    final out = <OverlayMoment>[];
+
+    // Batter: runs go to the striker who faced it.
+    final bat = inn.batters[last.striker];
+    if (bat != null) {
+      final was = before.batters[last.striker]?.runs ?? 0;
+      for (final t in const [50, 100, 150, 200]) {
+        if (was < t && bat.runs >= t) {
+          out.add(OverlayMoment(
+            MomentKind.bat,
+            switch (t) { 50 => 'FIFTY', 100 => 'HUNDRED', 200 => 'DOUBLE HUNDRED', _ => '$t RUNS' },
+            '$t',
+            m.playerName(bat.id),
+            '${bat.runs} off ${bat.balls} balls · ${_count(bat.fours, 'four', 'fours')}, ${_count(bat.sixes, 'six', 'sixes')}',
+          ));
+        }
+      }
+    }
+
+    // Bowler.
+    final bw = inn.bowlers[last.bowler];
+    final hatTrick = _hatTrick(inn, last.bowler);
+    if (hatTrick != null) {
+      out.add(OverlayMoment(MomentKind.bowl, 'HAT-TRICK', '3', m.playerName(last.bowler),
+          'Three wickets in three balls: ${_and([for (final id in hatTrick) m.playerName(id)])}'));
+    }
+    if (bw != null) {
+      final was = before.bowlers[last.bowler]?.wickets ?? 0;
+      for (final t in const [3, 5]) {
+        if (was < t && bw.wickets >= t && !(t == 3 && hatTrick != null && bw.wickets == 3)) {
+          out.add(OverlayMoment(MomentKind.bowl, '$t WICKETS', '${t}W', m.playerName(bw.id),
+              '${bw.wickets} for ${bw.runs} in ${bw.overs(inn.rules.ballsPerOver)} overs'));
+        }
+      }
+    }
+
+    // Partnership: only while it lasts, so not on a wicket ball.
+    final p = inn.currentPartnership, q = before.currentPartnership;
+    final wicketBall = last.ball.wicket?.countsAsWicket ?? false;
+    if (!wicketBall && p != null && q != null && inn.partnerships.length == before.partnerships.length && p.a == q.a && p.b == q.b) {
+      for (final t in const [50, 100, 150]) {
+        if (q.runs < t && p.runs >= t) {
+          out.add(OverlayMoment(MomentKind.pair, '$t PARTNERSHIP', '$t',
+              '${m.playerName(p.a)} and ${m.playerName(p.b)}',
+              '${p.runs} runs off ${p.balls} balls for the ${_nth(inn.wickets + 1)} wicket'));
+        }
+      }
+    }
+    return out;
+  }
+
+  /// The batters out in a hat-trick finished by the last ball, oldest first.
+  static List<String>? _hatTrick(Innings inn, String bowler) {
+    // The bowler's deliveries, without wides and no balls that took no wicket.
+    final mine = [
+      for (final l in inn.log)
+        if (l.bowler == bowler && (l.ball.legal || (l.ball.wicket?.bowlerCredit ?? false))) l,
+    ];
+    if (mine.length < 3 || !identical(mine.last, inn.log.last)) return null;
+    bool takes(BallLog l) => l.ball.wicket?.bowlerCredit ?? false;
+    final run = mine.reversed.takeWhile(takes).length;
+    if (run != 3) return null; // four in four is not shown again
+    return [for (final l in mine.sublist(mine.length - 3)) l.ball.outPlayer ?? l.striker];
+  }
+}
+
+String _count(int n, String one, String many) => '$n ${n == 1 ? one : many}';
+
+String _and(List<String> xs) =>
+    xs.length <= 1 ? xs.join() : '${xs.sublist(0, xs.length - 1).join(', ')} and ${xs.last}';
+
+/// The over that just ended, shown for a few seconds above the strip.
+class OverlayOverSummary {
+  final int over;
+  final String runs; // "14 runs", "Maiden"
+  final List<String> balls;
+  final String line; // "Lions 134/2 after 13 · Hamza Butt 3-0-41-0"
+  const OverlayOverSummary(this.over, this.runs, this.balls, this.line);
+
+  Map<String, dynamic> toJson() => {'over': over, 'runs': runs, 'balls': balls, 'line': line};
+
+  /// The summary when the last delivery of innings [n] ([inn]) ended an over,
+  /// unless it also ended the innings (the innings break card shows then).
+  static OverlayOverSummary? forLastBall(MatchRecord m, Innings inn, int n) {
+    if (inn.log.isEmpty || !inn.log.last.endOfOver || inn.overs.isEmpty || inn.isComplete) return null;
+    if (inn.events.isEmpty || inn.events.last is! Ball) return null;
+    final bpo = inn.rules.ballsPerOver;
+    final balls = inn.overs.last;
+    final runs = balls.fold<int>(0, (a, b) => a + b.total);
+    final bowlerId = inn.log.last.bowler;
+    final bw = inn.bowlers[bowlerId];
+    final team = m.team(m.battingSide(n));
+    final over = inn.legalBalls ~/ bpo;
+    return OverlayOverSummary(
+      over,
+      runs == 0 ? 'Maiden' : _count(runs, 'run', 'runs'),
+      [for (final b in balls) b.label],
+      '$team ${inn.score}/${inn.wickets} after $over'
+          '${bw == null ? '' : ' · ${m.playerName(bowlerId)} ${bw.overs(bpo)}-${bw.maidens}-${bw.runs}-${bw.wickets}'}',
+    );
+  }
 }
 
 /// Big lower-third card at the innings break or the end of the match.
