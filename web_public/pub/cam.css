@@ -99,3 +99,26 @@ svg.i.fb{color:var(--fb)}
 .note.last{background:var(--g50);color:var(--g700)}
 @keyframes pulse{50%{box-shadow:0 0 0 9px rgba(76,195,138,.08)}}
 @media (prefers-reduced-motion:reduce){.ready .pulse{animation:none}}
+
+/* full screen: the picture fills the screen, controls float over it and fade */
+.fsb{position:absolute;top:10px;right:10px;z-index:3;height:40px;padding:0 12px;border:0;border-radius:20px;background:rgba(11,26,20,.72);color:#fff;display:inline-flex;align-items:center;gap:6px;font:600 13px Inter,sans-serif;cursor:pointer;transition:opacity .25s}
+.fsb:focus-visible{outline:3px solid rgba(255,255,255,.7);outline-offset:2px}
+.hud{display:none}
+.cam.full{position:fixed;inset:0;z-index:10;flex-direction:row;height:100vh;height:100dvh;min-height:0;background:#000}
+.cam.full .side{display:none}
+.cam.full .stage{flex:1;height:100%;display:flex;align-items:center;justify-content:center}
+.cam.full .frame{width:100%;height:100%;aspect-ratio:auto}
+body.is-full{overflow:hidden}
+.cam.full .hud{display:block;position:absolute;inset:0;pointer-events:none;color:#fff;transition:opacity .25s}
+.hud-top{position:absolute;top:calc(14px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));right:190px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.hud .pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:14px;background:rgba(11,26,20,.72);font-size:13px}
+.hud .badge{align-self:center}
+.hud-btns{position:absolute;right:calc(16px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:auto}
+.hud .rb{width:48px;height:48px;border-radius:24px;background:rgba(11,26,20,.78)}
+.hud .btn.end{height:44px;border-radius:22px;font-size:14px}
+.cam.full .fsb{top:calc(10px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right))}
+.cam.full.idle .fsb,.cam.full.idle .hud-btns,.cam.full.idle .hud-top>:not(.keep):not(.onair){opacity:0;pointer-events:none}
+.cam.full.idle{cursor:none}
+@media (prefers-reduced-motion:reduce){.fsb,.cam.full .hud{transition:none}}
+@media (orientation:landscape) and (max-height:520px){.fsb span{display:none}.fsb{width:40px;padding:0;justify-content:center}.cam.full .fsb span{display:inline}.cam.full .fsb{width:auto;padding:0 12px}}
+.cam.full .stage-msg{bottom:auto;top:calc(62px + env(safe-area-inset-top));z-index:2}

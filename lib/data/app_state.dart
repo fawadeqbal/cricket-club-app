@@ -48,7 +48,11 @@ class AppState extends ChangeNotifier {
         await Supabase.initialize(url: Env.supabaseUrl, publishableKey: Env.supabaseAnonKey);
         supabaseReady = true;
         if (SupabaseAuth.user == null) {
-          stage = Stage.signIn;
+          if (p.getBool('demo') == true) {
+            await _open(LocalRepository());
+          } else {
+            stage = Stage.welcome;
+          }
         } else {
           await _pickClub(p.getString('club_id'));
         }
@@ -99,6 +103,17 @@ class AppState extends ChangeNotifier {
     } catch (e) {
       debugPrint('public card backfill: $e');
     }
+  }
+
+  /// Welcome → email sign-in, and back.
+  void goSignIn() {
+    stage = Stage.signIn;
+    notifyListeners();
+  }
+
+  void goWelcome() {
+    stage = Stage.welcome;
+    notifyListeners();
   }
 
   Future<void> startDemo() async {
@@ -170,12 +185,8 @@ class AppState extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     await p.remove('club_id');
     await p.remove('demo');
-    if (supabaseReady) {
-      await SupabaseAuth.signOut();
-      stage = Stage.signIn;
-    } else {
-      stage = Stage.welcome;
-    }
+    if (supabaseReady && SupabaseAuth.user != null) await SupabaseAuth.signOut();
+    stage = Stage.welcome;
     repo = null;
     _snap = null;
     notifyListeners();
