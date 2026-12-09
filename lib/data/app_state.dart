@@ -1,8 +1,13 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide Snapshot;
 
 import '../config/env.dart';
+import '../l10n/strings.dart' show translate;
 import '../models/models.dart';
 import '../public/public_card.dart';
 import '../stats/stats.dart';
@@ -29,7 +34,14 @@ class AppState extends ChangeNotifier {
   Repository? repo;
   Snapshot? _snap;
   bool supabaseReady = false;
-  bool offline = false;
+
+  /// Changes are waiting on this phone because the server can't be reached.
+  /// They are sent by themselves when it can.
+  bool get offline => repo?.behind ?? false;
+
+  AppLifecycleListener? _life;
+  DateTime? _lastRefresh;
+  bool _refreshing = false;
 
   Snapshot get data => _snap!;
   Club get club => data.club;
@@ -40,6 +52,22 @@ class AppState extends ChangeNotifier {
   // ------------------------------------------------------------ bootstrap
 
   Future<void> init() async {
+    stage = Stage.loading;
+    _life ??= AppLifecycleListener(
+      onResume: () {
+        // Back in the app: send anything waiting and pick up others' changes.
+        repo?.sync();
+        final last = _lastRefresh;
+        if (last == null || DateTime.now().difference(last) > const Duration(seconds: 30)) {
+          _refreshInBackground();
+        }
+      },
+      onPause: () {
+        final r = repo;
+        if (r is LocalRepository) r.flush();
+        if (r is SupabaseRepository) r.cache.flush();
+      },
+    );
     final p = await SharedPreferences.getInstance();
     lang = p.getString('lang') ?? 'en';
     await Env.load();
@@ -62,23 +90,57 @@ class AppState extends ChangeNotifier {
         stage = Stage.welcome;
       }
     } catch (e) {
-      error = '$e';
+      error = _isNetwork(e) ? translate(lang, 'no_internet') : '$e';
       stage = Stage.error;
     }
     notifyListeners();
   }
 
+  static bool _isNetwork(Object e) {
+    final t = '$e'.toLowerCase();
+    return e is TimeoutException ||
+        t.contains('socketexception') ||
+        t.contains('clientexception') ||
+        t.contains('failed host lookup') ||
+        t.contains('connection');
+  }
+
   Future<void> _open(Repository r) async {
+    repo?.close();
     repo = r;
+    if (r is SupabaseRepository) r.onChange = notifyListeners;
     _snap = await r.load();
     await _ensureOwnTeam();
+    _cardStatus.clear();
     for (final m in data.matches) {
       _cardStatus[m.id] = m.status;
     }
-    offline = r.pending > 0;
     stage = Stage.ready;
     notifyListeners();
-    if (r.isRemote) _backfillCards();
+    if (r is SupabaseRepository) {
+      _backfillCards();
+      _refreshInBackground();
+    }
+  }
+
+  /// Fetches the server's copy without making anyone wait. This phone's
+  /// unsent changes stay on top.
+  Future<void> _refreshInBackground() async {
+    final r = repo;
+    if (r is! SupabaseRepository || _refreshing) return;
+    _refreshing = true;
+    try {
+      final fresh = await r.refresh();
+      if (fresh == null || repo != r) return;
+      _lastRefresh = DateTime.now();
+      _snap = fresh;
+      for (final m in data.matches) {
+        _cardStatus.putIfAbsent(m.id, () => m.status);
+      }
+      notifyListeners();
+    } finally {
+      _refreshing = false;
+    }
   }
 
   /// Matches and tournaments saved before public pages existed get their
@@ -130,17 +192,34 @@ class AppState extends ChangeNotifier {
 
   List<(String, String, String)> myClubs = [];
 
-  Future<void> _pickClub(String? preferred) async {
+  static const _kMyClubs = 'my_clubs';
+
+  /// The person's clubs: from the server, or the list saved on this phone
+  /// when there is no internet.
+  Future<List<(String, String, String)>> _loadMyClubs() async {
+    final p = await SharedPreferences.getInstance();
     try {
-      myClubs = await SupabaseAuth.myClubs();
-    } catch (_) {
-      // Offline at start: open the cached club if we know it.
-      if (preferred != null) {
-        await _open(SupabaseRepository(preferred));
-        return;
-      }
-      rethrow;
+      final list = await SupabaseAuth.myClubs().timeout(const Duration(seconds: 15));
+      await p.setString(_kMyClubs, jsonEncode([for (final c in list) [c.$1, c.$2, c.$3]]));
+      return list;
+    } catch (e) {
+      final raw = p.getString(_kMyClubs);
+      if (raw == null) rethrow;
+      return [
+        for (final c in jsonDecode(raw) as List) ((c as List)[0] as String, c[1] as String, c[2] as String)
+      ];
     }
+  }
+
+  Future<void> _pickClub(String? preferred) async {
+    // Signed in before, and this phone has the club: open it straight away,
+    // internet or not. The club list is checked in the background.
+    if (preferred != null && await SupabaseRepository.hasCopy(preferred)) {
+      await _open(SupabaseRepository(preferred));
+      _checkStillMember(preferred);
+      return;
+    }
+    myClubs = await _loadMyClubs();
     final ids = myClubs.map((c) => c.$1).toList();
     if (preferred != null && ids.contains(preferred)) {
       await openClub(preferred);
@@ -149,6 +228,26 @@ class AppState extends ChangeNotifier {
     } else {
       stage = Stage.chooseClub;
       notifyListeners();
+    }
+  }
+
+  /// Removed from the club since last time: go to the club list.
+  Future<void> _checkStillMember(String id) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final list = await SupabaseAuth.myClubs().timeout(const Duration(seconds: 20));
+      await p.setString(_kMyClubs, jsonEncode([for (final c in list) [c.$1, c.$2, c.$3]]));
+      myClubs = list;
+      if (!list.any((c) => c.$1 == id) && repo is SupabaseRepository && stage == Stage.ready) {
+        repo?.close();
+        repo = null;
+        _snap = null;
+        await p.remove('club_id');
+        stage = Stage.chooseClub;
+        notifyListeners();
+      }
+    } catch (_) {
+      // Offline: keep going with the phone's copy.
     }
   }
 
@@ -176,7 +275,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> switchClub() async {
     if (!connected) return;
-    myClubs = await SupabaseAuth.myClubs();
+    myClubs = await _loadMyClubs();
     stage = Stage.chooseClub;
     notifyListeners();
   }
@@ -185,8 +284,10 @@ class AppState extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     await p.remove('club_id');
     await p.remove('demo');
+    await p.remove(_kMyClubs);
     if (supabaseReady && SupabaseAuth.user != null) await SupabaseAuth.signOut();
     stage = Stage.welcome;
+    repo?.close();
     repo = null;
     _snap = null;
     notifyListeners();
@@ -210,15 +311,15 @@ class AppState extends ChangeNotifier {
 
   Future<void> syncNow() async {
     if (repo == null) return;
-    final ok = await repo!.sync();
-    offline = !ok;
-    if (ok && connected) _snap = await repo!.load();
+    await repo!.sync();
+    await _refreshInBackground();
     notifyListeners();
   }
 
+  /// Saves return as soon as the phone has the change; the server gets it
+  /// in the background.
   Future<void> _after(Future<void> f) async {
     await f;
-    offline = (repo?.pending ?? 0) > 0;
     notifyListeners();
   }
 
@@ -307,7 +408,7 @@ class AppState extends ChangeNotifier {
       t.publicCard = buildTournamentCard(t,
           clubName: club.name,
           matches: data.matches,
-          stats: stats(StatsScope.tournament(t.id)),
+          stats: playerStats(data.matches, scope: StatsScope.tournament(t.id), resolve: resolve),
           playerName: playerName,
           teamOf: teamNameOf);
     } catch (e) {
@@ -492,9 +593,19 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Stats for every player, merges applied.
-  Map<String, PlayerStats> stats([StatsScope scope = const StatsScope.all()]) =>
-      playerStats(data.matches, scope: scope, resolve: resolve);
+  /// Stats for every player, merges applied. Worked out once per change,
+  /// not on every rebuild of every screen that shows them.
+  Map<String, PlayerStats> stats([StatsScope scope = const StatsScope.all()]) => _statsMemo.putIfAbsent(
+      '${scope.kind}/${scope.tournamentId}/${scope.year}',
+      () => playerStats(data.matches, scope: scope, resolve: resolve));
+
+  final Map<String, Map<String, PlayerStats>> _statsMemo = {};
+
+  @override
+  void notifyListeners() {
+    _statsMemo.clear();
+    super.notifyListeners();
+  }
 
   /// Last time a team played, if ever.
   DateTime? lastPlayed(String teamId) {

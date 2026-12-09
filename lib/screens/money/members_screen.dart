@@ -170,6 +170,10 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
   late final name = TextEditingController(text: widget.member?.name);
   late final phone = TextEditingController(text: widget.member?.phone);
   late final fee = TextEditingController(text: '${widget.member?.monthlyFee ?? 1000}');
+
+  /// One new member per screen, however many times Save is tapped.
+  late final String _newId = newId();
+  bool _saved = false;
   late Role role = widget.member?.role ?? Role.member;
   late bool active = widget.member?.active ?? true;
   bool tried = false;
@@ -223,9 +227,11 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
         const SizedBox(height: 16),
         FilledButton(
           onPressed: () {
+            if (_saved) return; // second tap while the screen closes
             setState(() => tried = true);
             if (name.text.trim().isEmpty) return;
-            final m = widget.member ?? Member(id: newId(), name: '', joinedOn: DateTime.now());
+            _saved = true;
+            final m = widget.member ?? Member(id: _newId, name: '', joinedOn: DateTime.now());
             m
               ..name = name.text.trim()
               ..phone = phone.text.trim()

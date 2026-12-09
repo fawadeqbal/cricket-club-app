@@ -7,6 +7,7 @@ import '../../l10n/strings.dart';
 import '../../live/live_stream.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/tap_guard.dart';
 import 'go_live_screen.dart' show StreamKeyHelpScreen;
 
 const _kinds = ['page', 'profile', 'group'];
@@ -176,12 +177,16 @@ class _DestinationEditScreenState extends State<DestinationEditScreen> {
   bool showKey = false;
   String? err;
 
-  Future<void> _save() async {
+  late final String _newId = LiveDestination.newId();
+
+  Future<void> _save() => once(this, _doSave);
+
+  Future<void> _doSave() async {
     if (key.text.trim().isEmpty) {
       setState(() => err = context.trr('stream_key_needed'));
       return;
     }
-    final d = widget.dest ?? LiveDestination(id: LiveDestination.newId());
+    final d = widget.dest ?? LiveDestination(id: _newId);
     d
       ..name = name.text.trim()
       ..kind = kind

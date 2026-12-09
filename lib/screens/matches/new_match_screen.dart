@@ -9,6 +9,7 @@ import '../../models/models.dart';
 import '../../scoring/engine.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/tap_guard.dart';
 import '../../widgets/player_picker.dart';
 import '../teams/teams_screens.dart';
 import 'facebook_start_card.dart';
@@ -133,7 +134,9 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
     return (ms.first.captain(side), ms.first.keeper(side));
   }
 
-  Future<void> _createTeam(String side, String name) async {
+  Future<void> _createTeam(String side, String name) => once(this, () => _doCreateTeam(side, name));
+
+  Future<void> _doCreateTeam(String side, String name) async {
     final s = context.read<AppState>();
     final t = Team(id: newId(), name: name.trim(), color: teamColors[(s.teams.length) % teamColors.length]);
     await s.saveTeam(t);
@@ -167,7 +170,21 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
 
   // ------------------------------------------------------------------ start
 
+  /// Made once per screen: tapping Start twice can't make two matches.
+  late final String _matchId = widget.existing?.id ?? newId();
+  bool _starting = false;
+
   Future<void> _start() async {
+    if (_starting) return;
+    setState(() => _starting = true);
+    try {
+      await _doStart();
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
+  }
+
+  Future<void> _doStart() async {
     final s = context.read<AppState>();
     final ex = widget.existing;
     Player toPlayer(String id) {
@@ -176,7 +193,7 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
     }
 
     final m = MatchRecord(
-      id: ex?.id ?? newId(),
+      id: _matchId,
       teamAId: teamA!.id,
       teamBId: teamB!.id,
       teamA: teamA!.name,
@@ -265,9 +282,14 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
     );
   }
 
-  Widget _bottom(String label, VoidCallback? onTap) => Padding(
+  Widget _bottom(String label, VoidCallback? onTap, {bool busy = false}) => Padding(
         padding: const EdgeInsets.only(top: 24, bottom: 16),
-        child: FilledButton(onPressed: onTap, child: Text(label)),
+        child: FilledButton(
+          onPressed: onTap,
+          child: busy
+              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5))
+              : Text(label),
+        ),
       );
 
   // ---------------------------------------------------------------- step 1
@@ -421,7 +443,9 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
 
   // ---------------------------------------------------------------- step 2
 
-  Future<void> _addToXI(String side, String name) async {
+  Future<void> _addToXI(String side, String name) => once(this, () => _doAddToXI(side, name));
+
+  Future<void> _doAddToXI(String side, String name) async {
     final s = context.read<AppState>();
     final t = _team(side)!;
     final same = s.squadOf(t.id).where((p) => p.name.toLowerCase() == name.toLowerCase()).firstOrNull;
@@ -771,7 +795,7 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
       const SizedBox(height: 8),
       Text(context.tr('openers_optional'), style: T.help),
       FacebookStartCard(choice: fb),
-      _bottom(context.tr('start_scoring'), _start),
+      _bottom(context.tr('start_scoring'), _starting ? null : _start, busy: _starting),
     ]);
   }
 }

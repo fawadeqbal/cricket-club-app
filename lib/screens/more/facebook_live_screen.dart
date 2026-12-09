@@ -670,7 +670,11 @@ class _FbKeyPasteScreenState extends State<FbKeyPasteScreen> {
     } catch (_) {}
   }
 
+  /// A new destination keeps its id if Save is tapped again (after an error).
+  late final String _newId = LiveDestination.newId();
+
   Future<void> _save() async {
+    if (busy) return;
     final k = key.text.trim();
     if (k.isEmpty) {
       setState(() => err = context.trr('stream_key_needed'));
@@ -678,7 +682,7 @@ class _FbKeyPasteScreenState extends State<FbKeyPasteScreen> {
     }
     setState(() => busy = true);
     final repo = context.read<AppState>().repo;
-    final d = widget.dest ?? LiveDestination(id: LiveDestination.newId());
+    final d = widget.dest ?? LiveDestination(id: _newId);
     d
       ..name = name.text.trim()
       ..kind = kind

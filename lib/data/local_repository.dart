@@ -8,10 +8,33 @@ import 'seed.dart';
 
 /// Keeps the whole club on the phone. Used in demo mode and as the cache
 /// for the Supabase repository.
+///
+/// Saves change the copy in memory and return at once. Writing to the
+/// phone's storage happens right after, and a burst of saves (a ball, the
+/// match card, the squad ...) is written once.
 class LocalRepository extends Repository {
   final String key;
   Snapshot? _snap;
   LocalRepository({this.key = 'db.v1'});
+
+  /// The club as it is in memory now (null before [load]).
+  Snapshot? get current => _snap;
+
+  /// The saved copy, or null when this phone has none yet (no demo data).
+  Future<Snapshot?> loadIfExists() async {
+    if (_snap != null) return _snap;
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(key);
+    if (raw == null) return null;
+    try {
+      return _snap = Snapshot.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> exists(String key) async =>
+      (await SharedPreferences.getInstance()).containsKey(key);
 
   @override
   String get label => 'On this phone';
@@ -41,15 +64,38 @@ class LocalRepository extends Repository {
   }
 
   Future<void> reset() async {
+    _snap = null;
+    await flush();
     final p = await SharedPreferences.getInstance();
     await p.remove(key);
-    _snap = null;
   }
 
-  Future<void> _persist() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString(key, jsonEncode(_snap!.toJson()));
+  bool _dirty = false;
+  Future<void>? _writing;
+
+  /// Marks the copy as changed and writes it soon. Saves made while a write
+  /// is running are written together by the next one.
+  Future<void> _persist() {
+    _dirty = true;
+    return _writing ??= _drain();
   }
+
+  Future<void> _drain() async {
+    try {
+      // Let the rest of this burst of saves land first.
+      await Future<void>.microtask(() {});
+      while (_dirty && _snap != null) {
+        _dirty = false;
+        final p = await SharedPreferences.getInstance();
+        await p.setString(key, jsonEncode(_snap!.toJson()));
+      }
+    } finally {
+      _writing = null;
+    }
+  }
+
+  /// Waits until every save so far is on the phone's storage.
+  Future<void> flush() => _writing ?? Future<void>.value();
 
   void _upsert<T>(List<T> list, T item, String Function(T) id) {
     final i = list.indexWhere((x) => id(x) == id(item));
@@ -63,49 +109,49 @@ class LocalRepository extends Repository {
   @override
   Future<void> saveClub(Club c) async {
     _snap!.club = c;
-    await _persist();
+    _persist();
   }
 
   @override
   Future<void> saveMember(Member m) async {
     _upsert(_snap!.members, m, (x) => x.id);
-    await _persist();
+    _persist();
   }
 
   @override
   Future<void> saveEntry(MoneyEntry e) async {
     _upsert(_snap!.entries, e, (x) => x.id);
-    await _persist();
+    _persist();
   }
 
   @override
   Future<void> saveGoal(FundGoal g) async {
     _upsert(_snap!.goals, g, (x) => x.id);
-    await _persist();
+    _persist();
   }
 
   @override
   Future<void> saveMatch(MatchRecord m) async {
     _upsert(_snap!.matches, m, (x) => x.id);
-    await _persist();
+    _persist();
   }
 
   @override
   Future<void> deleteMatch(String id) async {
     _snap!.matches.removeWhere((m) => m.id == id);
-    await _persist();
+    _persist();
   }
 
   @override
   Future<void> saveTournament(Tournament t) async {
     _upsert(_snap!.tournaments, t, (x) => x.id);
-    await _persist();
+    _persist();
   }
 
   @override
   Future<void> saveTeam(Team t) async {
     _upsert(_snap!.teams, t, (x) => x.id);
-    await _persist();
+    _persist();
   }
 
   @override
@@ -113,6 +159,6 @@ class LocalRepository extends Repository {
     for (final pl in players) {
       _upsert(_snap!.players, pl, (x) => x.id);
     }
-    await _persist();
+    _persist();
   }
 }

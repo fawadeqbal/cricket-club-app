@@ -8,6 +8,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/tap_guard.dart';
 
 class AddEntryScreen extends StatefulWidget {
   final Direction? direction;
@@ -62,14 +63,19 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
         }
       });
 
-  Future<void> _save() async {
+  /// Made once per screen, so saving twice can only update the same entry.
+  late final String _id = newId();
+
+  Future<void> _save() => once(this, _doSave);
+
+  Future<void> _doSave() async {
     setState(() => tried = true);
     final s = context.read<AppState>();
     final m = s.member(memberId);
     final partyName = party == PartyType.member ? (m?.name ?? '') : name.text.trim();
     if (_amount <= 0 || partyName.isEmpty) return;
     final e = MoneyEntry(
-      id: newId(),
+      id: _id,
       direction: dir,
       amount: _amount,
       partyType: party,
