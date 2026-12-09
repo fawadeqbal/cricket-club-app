@@ -15,7 +15,12 @@
  *     pre: {head, sub, toss, startsAt (ms), link, qr: ['0110…'],
  *           teams: [{name, short, players: ['Bilal Ahmed (c)']}, …]} | null,
  *     moment: {kind: 'bat'|'bowl'|'pair', word, badge, title, sub} | null,
- *     overSummary: {over, runs, balls: ['1','4','W'], line} | null }
+ *     overSummary: {over, runs, balls: ['1','4','W'], line} | null,
+ *     graphic: {kind: 'batting'|'bowling'|'over'|'projected'|'chase'|
+ *               'predictor'|'summary', tag, title, score, ...} | null }
+ *
+ * `graphic` is a full card the scorer put on (lib/live/graphics.dart). It
+ * sits above the strip, which stays on, and pop-ups wait while it shows.
  *
  * `pre` (starting soon), `moment` and `overSummary` are drawn here only, not
  * yet by the app's OverlayPainter. opt.now (ms) sets the clock for the
@@ -189,16 +194,21 @@
   // Notes what is on screen now. A banner that goes away wipes out; one that
   // replaces another waits for the old one to leave first.
   Stage.prototype.update = function (d, opt, now) {
-    var live = !!d && !d.pre && !d.card && opt.strip !== false, pops = live && opt.popups !== false;
+    var gfx = !!d && !d.pre && !!d.graphic && opt.strip !== false;
+    var live = !!d && !d.pre && !d.card && opt.strip !== false, pops = live && opt.popups !== false && !gfx;
     var want = {
       banner: pops && d.popup ? ['popup', d.popup] : pops && d.moment ? ['moment', d.moment] : null,
       over: pops && d.overSummary ? ['over', d.overSummary] : null,
       shout: live && d.shout && d.shout.text ? ['shout', d.shout] : null,
       poll: live && d.poll && !d.poll.until && (d.poll.options || []).length ? ['poll', d.poll] : null,
-      card: d && d.card && opt.strip !== false ? ['card', d.card] : null
+      card: d && d.card && opt.strip !== false ? ['card', d.card] : null,
+      graphic: gfx ? ['graphic', d.graphic] : null
     };
     for (var slot in want) {
-      var w = want[slot], cur = this.slots[slot] || null, key = w ? w[0] + JSON.stringify(w[1]) : null;
+      var w = want[slot], cur = this.slots[slot] || null;
+      // A graphic that only changes its numbers stays put.
+      var key = !w ? null : slot === 'graphic' ? 'graphic' + w[1].kind : w[0] + JSON.stringify(w[1]);
+      if (cur && w && cur.key === key) { cur.v = w[1]; continue; }
       if (cur ? cur.key === key : !w) continue;
       var delay = 0;
       if (cur && slot !== 'card') {
@@ -908,6 +918,444 @@
     if (set.reactions === true && fans.reactions > 0 && y < PILL_Y - 40) reactions(c, fans, opt.bubbles, now, Math.max(y, 160));
   }
 
+  // ---------------------------------------------------------------- graphics
+  // Full-size cards the scorer puts on from the app (data.graphic, built by
+  // lib/live/graphics.dart): batting and bowling cards, end of over,
+  // projected score, chase tracker, win predictor and match summary. They
+  // sit above the score strip, which stays on, and pop-ups wait meanwhile.
+  var G = { faint: '#EEF2F0', axis: '#C7D1CC', tick: '#8A9691', hi: '#FFF8E4', blue: '#1F5FD1', soft: '#BFE0D2' };
+  var GX = 150, GW = 980, GBOTTOM = STRIP_TOP - 14;
+
+  function gTag(k) {
+    return ({ bowling: [K.red, K.white], predictor: [G.blue, K.white], chase: [G.blue, K.white] })[k] || [K.gold, K.g900];
+  }
+
+  // The dark header: tag, title and the score on the right. Returns its height.
+  function gHead(c, x, y, w, g) {
+    var h = 58, col = gTag(g.kind);
+    rect(c, x, y, w, h, K.g900);
+    var tw = measure(c, g.tag || '', inter(13, 700), 1);
+    rect(c, x + 24, y + h / 2 - 15, tw + 22, 30, col[0], 6);
+    textC(c, g.tag || '', inter(13, 700), col[1], x + 35, y + h / 2, 2000, 1);
+    var right = x + w - 24, sub = g.scoreSub || '';
+    var sw = sub ? measure(c, sub, inter(16, 500)) : 0;
+    if (sub) textC(c, sub, inter(16, 500), G.soft, right - sw, y + h / 2 + 5);
+    var sc = g.score || '', scW = sc ? measure(c, sc, grot(34, 700)) : 0;
+    if (sc) textC(c, sc, grot(34, 700), K.white, right - sw - (sub ? 10 : 0) - scW, y + h / 2);
+    var tx = x + 24 + tw + 22 + 16;
+    textC(c, g.title || '', grot(19, 600), '#DCEFE6', tx, y + h / 2, right - sw - scW - 40 - tx);
+    return h;
+  }
+
+  function gFoot(c, x, y, w, t, sub, gold) {
+    var h = 38;
+    rect(c, x, y, w, h, K.night);
+    var sw = sub ? measure(c, sub, inter(14, 500)) : 0;
+    if (sub) textC(c, sub, inter(14, 500), G.soft, x + w - 24 - sw, y + h / 2);
+    textC(c, t || '', gold ? grot(17, 700) : inter(14, 500), gold ? K.gold : K.white, x + 24, y + h / 2, w - 72 - sw);
+    return h;
+  }
+
+  function gLab(c, t, x, y) { text(c, String(t || '').toUpperCase(), inter(11, 700), K.muted, x, y, 2000, 1.2); }
+
+  // Right-aligned columns: [[header, width]], filled by row callbacks.
+  function gCols(c, cols, right, y, vals, font, color) {
+    var x = right;
+    for (var i = cols.length - 1; i >= 0; i--) {
+      var v = vals[i] == null ? '' : String(vals[i]), f = Array.isArray(font) ? font[i] : font;
+      var vw = measure(c, v, f);
+      text(c, v, f, Array.isArray(color) ? color[i] : color, x - vw, y);
+      x -= cols[i];
+    }
+  }
+
+  function wicketDot(c, x, y) { circle(c, x, y, 5.5, K.white); circle(c, x, y, 4, K.red); }
+
+  // Runs per over as bars; the last over in gold, wickets as red dots.
+  function manhattan(c, x, y, w, h, per, wk, overs) {
+    per = per || []; var n = Math.max(per.length, overs || 0, 1);
+    var max = 6; for (var i = 0; i < per.length; i++) max = Math.max(max, per[i]);
+    max = Math.ceil(max / 6) * 6;
+    var pl = x + 26, pb = y + h - 16, ph = h - 30, slot = (x + w - pl) / n, bw = Math.max(4, Math.min(28, slot - 4));
+    for (var v = 0; v <= max; v += max / 2) {
+      var gy = pb - ph * v / max;
+      rect(c, pl, gy, x + w - pl, 1, v ? G.faint : G.axis);
+      var lw = measure(c, String(v), inter(10, 500));
+      text(c, String(v), inter(10, 500), G.tick, pl - 6 - lw, gy - 6);
+    }
+    for (var j = 0; j < per.length; j++) {
+      var bx = pl + j * slot + (slot - bw) / 2, bh = Math.max(per[j] ? 2 : 0, ph * per[j] / max);
+      if (bh > 0) rect(c, bx, pb - bh, bw, bh, j === per.length - 1 ? K.gold : (j % 2 ? '#157A5C' : '#3E9B7A'), Math.min(3, bw / 2));
+      if ((wk || []).indexOf(j) >= 0) wicketDot(c, bx + bw / 2, pb - bh - 9);
+      if (n <= 12 || j % 2 === 0 || j === per.length - 1) textM(c, String(j + 1), inter(10, 500), G.tick, bx + bw / 2, pb + 9);
+    }
+  }
+
+  function dashed(c, x1, y1, x2, y2, color, width, dash) {
+    c.save(); c.setLineDash(dash || [6, 5]); c.strokeStyle = color; c.lineWidth = width || 2;
+    c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.restore();
+  }
+  function poly(c, pts, color, width) {
+    if (pts.length < 2) return;
+    c.save(); c.strokeStyle = color; c.lineWidth = width || 3; c.lineJoin = 'round'; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
+    for (var i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]);
+    c.stroke(); c.restore();
+  }
+  function area(c, pts, baseY, color) {
+    if (pts.length < 2) return;
+    c.save(); c.globalAlpha = 0.09; c.fillStyle = color; c.beginPath(); c.moveTo(pts[0][0], baseY);
+    for (var i = 0; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]);
+    c.lineTo(pts[pts.length - 1][0], baseY); c.closePath(); c.fill(); c.restore();
+  }
+  function niceStep(max) {
+    var steps = [10, 20, 25, 40, 50, 100, 200];
+    for (var i = 0; i < steps.length; i++) if (max / steps[i] <= 6) return steps[i];
+    return 500;
+  }
+
+  // Runs (y) by overs (x), for the projected score and the chase tracker.
+  // o: {overs, max, lines: [{cum, color, width, fill, wk, end, endRight}],
+  //     proj: [{runs, color, label, main}], from: [over, runs], target, powerplay}
+  function overChart(c, x, y, w, h, o) {
+    var step = niceStep(o.max), max = Math.ceil(o.max / step) * step;
+    var pl = x + 40, pt = y + 8, pb = y + h - 34, pr = x + w - (o.rightRoom || 0);
+    var X = function (ov) { return pl + (pr - pl) * ov / o.overs; };
+    var Y = function (r) { return pb - (pb - pt) * r / max; };
+    if (o.powerplay) {
+      c.save(); c.globalAlpha = 0.1; rect(c, X(0), pt, X(o.powerplay) - X(0), pb - pt, K.gold); c.restore();
+      textM(c, 'Powerplay', inter(11, 500), '#8A6B10', (X(0) + X(o.powerplay)) / 2, pt + 12);
+    }
+    for (var v = 0; v <= max; v += step) {
+      rect(c, pl, Y(v), pr - pl, 1, v ? G.faint : G.axis);
+      var lw = measure(c, String(v), inter(11, 500));
+      text(c, String(v), inter(11, 500), G.tick, pl - 8 - lw, Y(v) - 7);
+    }
+    var ostep = o.overs > 30 ? 10 : o.overs > 12 ? 2 : 1;
+    for (var ov = 0; ov <= o.overs; ov += ostep) textM(c, String(ov), inter(11, 500), G.tick, X(ov), pb + 12);
+    textM(c, 'Overs', inter(11, 500), G.tick, (pl + pr) / 2, pb + 28);
+    if (o.target) {
+      dashed(c, pl, Y(o.target), pr, Y(o.target), K.red, 1.5);
+      text(c, 'Target ' + o.target, inter(12, 700), K.red, pl + 6, Y(o.target) - 18);
+    }
+    var labels = [];
+    (o.proj || []).forEach(function (p) {
+      var a = o.from, ex = X(o.overs), ey = Y(p.runs);
+      c.save(); c.globalAlpha = p.faint ? 0.55 : 1;
+      dashed(c, X(a[0]), Y(a[1]), ex, ey, p.color, p.main ? 3 : 2);
+      circle(c, ex, ey, 4.5, p.color);
+      c.restore();
+      if (p.label) labels.push({ y: ey, t: p.label, main: p.main });
+    });
+    // Labels right of the chart, nudged apart.
+    labels.sort(function (a, b) { return a.y - b.y; });
+    var last = -1e9;
+    labels.forEach(function (l) {
+      var ly = Math.max(l.y, last + 18); last = ly;
+      textC(c, l.t, inter(13, l.main ? 700 : 500), K.ink, X(o.overs) + 12, ly, x + w - X(o.overs) - 14);
+    });
+    (o.lines || []).forEach(function (l) {
+      var pts = (l.cum || []).map(function (r, i) { return [X(i), Y(r)]; });
+      if (l.fill) area(c, pts, pb, l.color);
+      c.save(); c.globalAlpha = l.alpha || 1; poly(c, pts, l.color, l.width || 3); c.restore();
+      (l.wk || []).forEach(function (i) { if (pts[i + 1]) wicketDot(c, pts[i + 1][0], pts[i + 1][1]); });
+      if (l.end && pts.length) {
+        var e = pts[pts.length - 1];
+        circle(c, e[0], e[1], 7, K.white); circle(c, e[0], e[1], 5.5, l.color);
+        var ew = measure(c, l.end, inter(13, 700));
+        text(c, l.end, inter(13, 700), K.ink, l.endRight ? e[0] + 10 : e[0] - 10 - ew, e[1] - 22);
+      }
+    });
+  }
+
+  function gBatting(c, x, w, g) {
+    var rows = (g.rows || []).slice(0, 11), rowH = 25;
+    var extraH = 26, fowH = g.fow ? 30 : 0;
+    var h = 58 + 26 + rows.length * rowH + extraH + (g.dnb ? 24 : 0) + fowH + 38;
+    var y = GBOTTOM - h;
+    gPanel(c, x, y, w, h);
+    var yy = y + gHead(c, x, y, w, g);
+    var cols = [56, 50, 44, 44, 64], right = x + w - 24;
+    rect(c, x, yy, w, 26, K.g50);
+    text(c, 'BATTER', inter(11, 700), K.muted, x + 24, yy + 8, 2000, 1);
+    gCols(c, cols, right, yy + 8, ['R', 'B', '4s', '6s', 'SR'], inter(11, 700), K.muted);
+    yy += 26;
+    rows.forEach(function (r, i) {
+      if (r.top) rect(c, x, yy, w, rowH, G.hi);
+      if (i) rect(c, x + 24, yy, w - 48, 1, G.faint);
+      var name = r.name + (r.out ? '' : r.on ? ' *' : '');
+      var nw = text(c, name, inter(15, r.top || r.on ? 700 : 500), K.ink, x + 24, yy + 5, 240);
+      text(c, r.how || '', inter(13, 400), K.muted, x + 24 + Math.max(nw, 200) + 16, yy + 7, right - 262 - (x + 24 + Math.max(nw, 200) + 16));
+      gCols(c, cols, right, yy + 4, [r.r, r.b, r['4s'], r['6s'], r.sr],
+        [grot(17, 700), inter(14, 500), inter(14, 500), inter(14, 500), inter(14, 500)], K.ink);
+      yy += rowH;
+    });
+    rect(c, x + 24, yy, w - 48, 1, G.faint);
+    text(c, 'Extras', inter(14, 500), K.muted, x + 24, yy + 6);
+    text(c, g.extrasText || '', inter(13, 400), K.muted, x + 240, yy + 7, 400);
+    gCols(c, cols, right, yy + 4, [g.extras, '', '', '', ''], grot(17, 700), K.ink);
+    yy += extraH;
+    if (g.dnb) {
+      text(c, 'Did not bat', inter(14, 500), '#8A9691', x + 24, yy + 3);
+      text(c, g.dnb, inter(13, 400), '#8A9691', x + 140, yy + 4, w - 164);
+      yy += 24;
+    }
+    if (fowH) {
+      rect(c, x, yy, w, 1, G.faint);
+      gLab(c, 'Fall of wickets', x + 24, yy + 10);
+      text(c, g.fow, inter(13, 400), K.muted, x + 150, yy + 8, w - 174);
+      yy += fowH;
+    }
+    gFoot(c, x, yy, w, g.foot, g.footSub, true);
+  }
+
+  function gBowling(c, x, w, g) {
+    var rows = (g.rows || []).slice(0, 8), rowH = 27, chartH = 120;
+    var h = 58 + 26 + rows.length * rowH + 14 + chartH + 14 + 38;
+    var y = GBOTTOM - h;
+    gPanel(c, x, y, w, h);
+    var yy = y + gHead(c, x, y, w, g);
+    var cols = [44, 40, 46, 40, 70, 60], right = x + w - 24;
+    rect(c, x, yy, w, 26, K.g50);
+    text(c, 'BOWLER', inter(11, 700), K.muted, x + 24, yy + 8, 2000, 1);
+    gCols(c, cols, right, yy + 8, ['O', 'M', 'R', 'W', 'ECON', 'DOTS'], inter(11, 700), K.muted);
+    yy += 26;
+    rows.forEach(function (r, i) {
+      if (r.top) rect(c, x, yy, w, rowH, G.hi);
+      if (i) rect(c, x + 24, yy, w - 48, 1, G.faint);
+      text(c, r.name + (r.on ? ' •' : ''), inter(15, r.top ? 700 : 500), K.ink, x + 24, yy + 6, 400);
+      gCols(c, cols, right, yy + 5, [r.o, r.m, r.r, r.w, r.econ, r.dots],
+        [inter(14, 500), inter(14, 500), inter(14, 500), grot(17, 700), inter(14, 500), inter(14, 500)], K.ink);
+      yy += rowH;
+    });
+    rect(c, x, yy, w, 1, G.faint);
+    yy += 14;
+    var cw = 600;
+    gLab(c, 'Runs per over', x + 24, yy);
+    manhattan(c, x + 16, yy + 16, cw, chartH - 16, g.perOver, g.wkOvers, 0);
+    var fx = x + 24 + cw + 24;
+    gLab(c, 'Best moments', fx, yy);
+    (g.facts || []).forEach(function (f, i) {
+      var lw = text(c, f[0] + ' ', inter(14, 400), K.muted, fx, yy + 24 + i * 28);
+      text(c, f[1], inter(15, 700), K.ink, fx + lw, yy + 23 + i * 28, x + w - 24 - fx - lw);
+    });
+    yy += chartH + 14;
+    gFoot(c, x, yy, w, g.foot, '● ' + (g.footSub || ''), false);
+    // The red dot in the foot.
+    var sw = measure(c, '● ' + (g.footSub || ''), inter(14, 500));
+    textC(c, '●', inter(14, 500), '#E04848', x + w - 24 - sw, yy + 19);
+  }
+
+  function gStats(c, x, y, w, stats, h) {
+    var n = Math.max(1, (stats || []).length), cw = w / n;
+    rect(c, x, y, w, 1, G.faint);
+    (stats || []).forEach(function (s, i) {
+      if (i) rect(c, x + i * cw, y + 10, 1, h - 20, G.faint);
+      gLab(c, s[0], x + i * cw + 24, y + 12);
+      text(c, s[1], grot(20, 700), K.ink, x + i * cw + 24, y + 30, cw - 36);
+    });
+    return h;
+  }
+
+  function gOver(c, x, w, g) {
+    // A narrower card on the left, like the TV end-of-over panel.
+    w = 640; x = 32;
+    var chartH = 110, h = 58 + 58 + chartH + 12 + 64;
+    var y = GBOTTOM - h;
+    gPanel(c, x, y, w, h);
+    var yy = y + gHead(c, x, y, w, { kind: 'over', tag: g.tag, title: g.title, score: g.score });
+    gLab(c, 'This over', x + 24, yy + 23);
+    var bx = x + 120;
+    (g.balls || []).forEach(function (l) { var bw = ball(c, l, bx, yy + 15, x + w - 200); if (bw) bx += bw + 8; });
+    if (g.partnership) {
+      var pw = measure(c, g.partnership, inter(15, 700));
+      text(c, g.partnership, inter(15, 700), K.ink, x + w - 24 - pw, yy + 21);
+      var lw = measure(c, 'Partnership ', inter(13, 400));
+      text(c, 'Partnership ', inter(13, 400), K.muted, x + w - 24 - pw - lw, yy + 23);
+    }
+    yy += 58;
+    gLab(c, 'Runs per over', x + 24, yy);
+    manhattan(c, x + 16, yy + 14, w - 40, chartH - 14, g.perOver, g.wkOvers, 0);
+    yy += chartH + 12;
+    gStats(c, x, yy, w, g.stats, 64);
+  }
+
+  function gProjected(c, x, w, g) {
+    var chartH = 330, h = 58 + 10 + chartH + 38;
+    var y = GBOTTOM - h;
+    gPanel(c, x, y, w, h);
+    var yy = y + gHead(c, x, y, w, g);
+    var cum = g.cum || [0], now = cum[cum.length - 1];
+    var proj = g.proj || g.projections || [], max = now;
+    proj.forEach(function (p) { max = Math.max(max, p.runs); });
+    var colors = ['#0F5C46', K.six, G.blue, '#8A9691'];
+    // The live score may be part way through an over.
+    var sc = parseInt(String(g.score || '0'), 10) || now, ov = cum.length - 1;
+    var part = sc !== now ? ov + 0.5 : ov;
+    var line = cum.slice(); if (sc !== now) line = line.concat([sc]);
+    overChart(c, x + 16, yy + 10, w - 32, chartH, {
+      overs: g.overs || 20, max: max * 1.08, powerplay: g.powerplay, rightRoom: 170, from: [part, sc],
+      lines: [{ cum: line, color: '#0F5C46', fill: true, wk: g.wkOvers, end: g.score }],
+      proj: proj.map(function (p, i) {
+        return { runs: p.runs, color: p.main ? '#0F5C46' : colors[i] || '#8A9691', label: p.runs + ' ' + p.label, main: p.main };
+      })
+    });
+    gFoot(c, x, y + h - 38, w, g.foot, '● wicket', false);
+    var sw = measure(c, '● wicket', inter(14, 500));
+    textC(c, '●', inter(14, 500), '#E04848', x + w - 24 - sw, y + h - 19);
+  }
+
+  function gChase(c, x, w, g) {
+    var chartH = 330, h = 58 + 10 + chartH + 38;
+    var y = GBOTTOM - h;
+    gPanel(c, x, y, w, h);
+    var yy = y + gHead(c, x, y, w, g);
+    var ch = g.chase || {}, fi = g.first || {}, cum = ch.cum || [0];
+    var sc = parseInt(String(g.score || '0'), 10), ov = cum.length - 1, now = cum[cum.length - 1];
+    var line = cum.slice(); if (sc !== now) line = line.concat([sc]);
+    var part = sc !== now ? ov + 0.5 : ov, max = Math.max(g.target || 0, g.projection || 0, fi.score || 0);
+    var sideW = 250, cw = w - sideW;
+    overChart(c, x + 16, yy + 10, cw - 16, chartH, {
+      overs: g.overs || 20, max: max * 1.08, rightRoom: 110, from: [part, sc], target: g.target,
+      lines: [
+        { cum: fi.cum, color: '#8A9691', width: 2.5, alpha: 0.9, end: String(fi.team || '').split(' ')[0] + ' ' + (fi.score || '') },
+        { cum: line, color: G.blue, fill: true, wk: ch.wkOvers, end: g.score }
+      ],
+      proj: [
+        { runs: g.target, color: K.red, faint: true },
+        { runs: g.projection, color: G.blue, label: g.projection + ' at this rate', main: true }
+      ]
+    });
+    var sx = x + cw;
+    rect(c, sx, yy, 1, chartH + 10, G.faint);
+    var sy = yy + 16;
+    (g.side || []).forEach(function (s) {
+      if (s[0]) { gLab(c, s[0], sx + 20, sy); sy += 18; }
+      var big = /^[0-9.\-]+$/.test(s[1]);
+      var col = s[0] === 'At this rate' ? (g.reaches ? K.green : K.red) : !s[0] ? (g.ahead >= 0 ? K.green : K.red) : K.ink;
+      text(c, s[1], big ? grot(26, 700) : grot(16, 700), col, sx + 20, sy, sideW - 36);
+      sy += big ? 32 : 22;
+      if (s[2]) { text(c, s[2], inter(13, 400), K.muted, sx + 20, sy, sideW - 36); sy += 20; }
+      sy += 10;
+    });
+    gFoot(c, x, y + h - 38, w, g.foot, '', false);
+  }
+
+  function gPredictor(c, x, w, g) {
+    var wormH = 190, h = 58 + 70 + 24 + wormH + 64 + 34;
+    var y = GBOTTOM - h;
+    gPanel(c, x, y, w, h);
+    var yy = y + gHead(c, x, y, w, g);
+    var pc = Math.max(1, Math.min(99, g.pct || 50)), bl = 100 - pc;
+    text(c, g.setter || '', inter(15, 600), K.ink, x + 24, yy + 14);
+    var cwid = measure(c, g.chasing || '', inter(15, 600));
+    text(c, g.chasing || '', inter(15, 600), K.ink, x + w - 24 - cwid, yy + 14);
+    var bx = x + 24, bw = w - 48, by = yy + 38, split = bx + bw * bl / 100;
+    clip(c, bx, by, bw, 32, 8);
+    rect(c, bx, by, split - bx, 32, '#0F5C46'); rect(c, split, by, bx + bw - split, 32, G.blue);
+    c.restore();
+    textC(c, bl + '%', grot(17, 700), K.white, bx + 12, by + 16);
+    var pw = measure(c, pc + '%', grot(17, 700));
+    textC(c, pc + '%', grot(17, 700), K.white, bx + bw - 12 - pw, by + 16);
+    yy += 70 + 8;
+    gLab(c, 'Win chance through the chase', x + 24, yy);
+    yy += 16;
+    // The worm: the chasing side's chance after each over.
+    var pl = x + 64, pr = x + w - 190, pt = yy + 6, pb = yy + wormH - 26, worm = g.worm || [];
+    var n = Math.max(g.overs || worm.length - 1, 1);
+    var X = function (i) { return pl + (pr - pl) * i / n; };
+    var Y = function (v) { return pb - (pb - pt) * v / 100; };
+    [0, 25, 50, 75, 100].forEach(function (v) {
+      if (v === 50) dashed(c, pl, Y(v), pr, Y(v), G.axis, 1, [4, 4]); else rect(c, pl, Y(v), pr - pl, 1, G.faint);
+      var lw = measure(c, v + '%', inter(10, 500));
+      text(c, v + '%', inter(10, 500), G.tick, pl - 8 - lw, Y(v) - 6);
+    });
+    text(c, (g.chasing || '') + ' more likely ↑', inter(11, 500), K.muted, pl + 6, pt + 2);
+    text(c, (g.setter || '') + ' more likely ↓', inter(11, 500), K.muted, pl + 6, pb - 16);
+    var ostep = n > 30 ? 10 : n > 12 ? 5 : 2;
+    for (var o = 0; o <= n; o += ostep) textM(c, o ? 'Over ' + o : 'Start', inter(10, 500), G.tick, X(o), pb + 12);
+    var pts = worm.map(function (v, i) { return [X(i), Y(v)]; });
+    area(c, pts, Y(50), G.blue);
+    poly(c, pts, G.blue, 2.5);
+    (g.wkPoints || []).forEach(function (i) { if (pts[i]) wicketDot(c, pts[i][0], pts[i][1]); });
+    if (pts.length) {
+      var e = pts[pts.length - 1];
+      circle(c, e[0], e[1], 7, K.white); circle(c, e[0], e[1], 5.5, G.blue);
+      text(c, (g.chasing || '') + ' ' + pc + '% now', inter(12, 700), K.ink, e[0] + 12, e[1] - 8, x + w - e[0] - 30);
+    }
+    yy += wormH;
+    yy += gStats(c, x, yy, w, g.stats, 64);
+    rect(c, x, yy, w, 34, K.night);
+    textC(c, g.foot || '', inter(13, 500), G.soft, x + 24, yy + 17, w - 48);
+  }
+
+  function gSummary(c, x, w, g) {
+    var inns = g.innings || [], rowH = 88;
+    x = 170; w = 940;
+    var h = 66 + inns.length * rowH + (g.pom ? 60 : 0) + 38;
+    var y = GBOTTOM - h;
+    gPanel(c, x, y, w, h);
+    var grad = c.createLinearGradient(x, 0, x + w, 0); grad.addColorStop(0, K.g700); grad.addColorStop(1, K.g900);
+    rect(c, x, y, w, 66, grad);
+    var col = gTag('summary'), tw = measure(c, g.tag || '', inter(13, 700), 1);
+    rect(c, x + 24, y + 18, tw + 22, 30, col[0], 6);
+    textC(c, g.tag || '', inter(13, 700), col[1], x + 35, y + 33, 2000, 1);
+    var sw = measure(c, g.sub || '', inter(14, 500));
+    textC(c, g.sub || '', inter(14, 500), G.soft, x + w - 24 - sw, y + 33);
+    textC(c, g.title || '', grot(26, 700), K.white, x + 24 + tw + 22 + 16, y + 33, w - tw - sw - 120);
+    var yy = y + 66;
+    inns.forEach(function (r, i) {
+      if (i) rect(c, x, yy, w, 1, G.faint);
+      text(c, r.team, inter(16, 600), K.ink, x + 24, yy + 14, 210);
+      var scw = text(c, r.score, grot(32, 700), K.ink, x + 24, yy + 36);
+      text(c, r.overs, inter(14, 500), K.muted, x + 24 + scw + 8, yy + 50);
+      var c1 = x + 270, c2 = x + 600, cw = 300;
+      (r.bat || []).forEach(function (b, j) {
+        text(c, b[0], inter(15, 500), K.ink, c1, yy + 18 + j * 28, cw - 100);
+        var bw = measure(c, b[1], inter(15, 700)); text(c, b[1], inter(15, 700), K.ink, c1 + cw - 20 - bw, yy + 18 + j * 28);
+      });
+      rect(c, c2 - 20, yy + 14, 1, rowH - 28, G.faint);
+      (r.bowl || []).forEach(function (b, j) {
+        text(c, b[0], inter(15, 500), K.ink, c2, yy + 18 + j * 28, cw - 100);
+        var bw = measure(c, b[1], inter(15, 700)); text(c, b[1], inter(15, 700), K.ink, x + w - 24 - bw, yy + 18 + j * 28);
+      });
+      yy += rowH;
+    });
+    if (g.pom) {
+      rect(c, x, yy, w, 60, G.hi);
+      rect(c, x, yy, w, 1, '#F1E2B5');
+      circle(c, x + 46, yy + 30, 20, K.gold);
+      textM(c, initials(g.pom), inter(14, 700), K.g900, x + 46, yy + 30);
+      gLab(c, 'Player of the match', x + 80, yy + 12);
+      text(c, g.pom, grot(19, 700), K.ink, x + 80, yy + 28, w - 110);
+      yy += 60;
+    }
+    gFoot(c, x, yy, w, g.foot, '', true);
+  }
+
+  function gPanel(c, x, y, w, h) {
+    c.save();
+    c.shadowColor = 'rgba(0,0,0,0.35)'; c.shadowBlur = 36; c.shadowOffsetY = 12;
+    rect(c, x, y, w, h, K.white, 14);
+    c.restore();
+    clip(c, x, y, w, h, 14);
+    rect(c, x, y, w, h, K.white);
+  }
+
+  // Draws a graphic; it rises in and fades, and sinks out when replaced.
+  function graphic(c, g, a) {
+    a = a || STILL;
+    var p = easeOut(seg(a.t, 0, 520));
+    if (a.out >= 0) p *= 1 - easeIn(seg(a.out, 0, EXIT));
+    if (p <= 0.001) return;
+    c.save();
+    c.globalAlpha = p; c.translate(0, (1 - p) * 40);
+    var f = { batting: gBatting, bowling: gBowling, over: gOver, projected: gProjected,
+      chase: gChase, predictor: gPredictor, summary: gSummary }[g.kind];
+    if (f) { f(c, GX, GW, g); c.restore(); }
+    c.restore();
+  }
+
   function draw(c, d, opt) {
     opt = opt || {};
     var st = opt.stage, now = opt.now || Date.now();
@@ -932,6 +1380,11 @@
       if (opt.fans && (set.reactions === true || set.comments === 'all' || (d.poll && d.poll.until))) {
         fansCard(c, d, opt.fans, 1248 - 420, cardTop - 16, 420);
       }
+    } else if (d.graphic) {
+      // A graphic over the strip: no pop-ups or fan cards meanwhile.
+      strip(c, d, st ? { ball: now - st.ballAt, score: now - st.scoreAt } : null);
+      if (st) leaving(c, st, now, 1248, opt, true);
+      graphic(c, d.graphic, st ? st.anim('graphic', now) : STILL);
     } else {
       fanLayer(c, d, opt);
       strip(c, d, st ? { ball: now - st.ballAt, score: now - st.scoreAt } : null);
@@ -944,17 +1397,21 @@
         if (d.popup) popup(c, d.popup, maxRight, ba);
         else if (d.moment) moment(c, d.moment, maxRight, ba);
       }
-      // What just left, on its way out.
-      if (st) {
-        for (var i = 0; i < st.leaving.length; i++) {
-          var l = st.leaving[i], la = { t: now - l.at, out: now - l.out };
-          if (l.kind === 'popup') popup(c, l.v, maxRight, la);
-          else if (l.kind === 'moment') moment(c, l.v, maxRight, la);
-          else if (l.kind === 'over') overSummary(c, l.v, la);
-          else if (l.kind === 'shout' && l.y != null) slide(c, la, function () { shout(c, l.v, 1248 - 440, l.y, 440); });
-          else if (l.kind === 'poll' && l.y != null) slide(c, la, function () { poll(c, l.v, (opt.fans || {}).poll, 1248 - 460, l.y, 460); });
-        }
-      }
+      if (st) leaving(c, st, now, maxRight, opt, false);
+    }
+  }
+
+  // What just left, on its way out.
+  function leaving(c, st, now, maxRight, opt, onlyGraphic) {
+    for (var i = 0; i < st.leaving.length; i++) {
+      var l = st.leaving[i], la = { t: now - l.at, out: now - l.out };
+      if (l.kind === 'graphic') graphic(c, l.v, la);
+      else if (onlyGraphic) continue;
+      else if (l.kind === 'popup') popup(c, l.v, maxRight, la);
+      else if (l.kind === 'moment') moment(c, l.v, maxRight, la);
+      else if (l.kind === 'over') overSummary(c, l.v, la);
+      else if (l.kind === 'shout' && l.y != null) slide(c, la, function () { shout(c, l.v, 1248 - 440, l.y, 440); });
+      else if (l.kind === 'poll' && l.y != null) slide(c, la, function () { poll(c, l.v, (opt.fans || {}).poll, 1248 - 460, l.y, 460); });
     }
   }
 

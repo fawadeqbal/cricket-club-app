@@ -7,6 +7,9 @@ import 'package:qr/qr.dart';
 
 import '../models/models.dart';
 import '../scoring/engine.dart';
+import 'graphics.dart';
+
+export 'graphics.dart';
 
 /// Everything the score strip on the live stream shows. Built from the match
 /// after every ball, then drawn by [OverlayPainter] onto a transparent image
@@ -30,6 +33,7 @@ class OverlayData {
   final OverlayPre? pre; // "starting soon" card before the first ball
   final OverlayMoment? moment; // fifty, hundred, 3 wickets ... after the pop-up
   final OverlayOverSummary? overSummary; // end of an over, right of the pop-up
+  final OverlayGraphic? graphic; // a scorecard or chart the scorer put on, above the strip
 
   const OverlayData({
     required this.title,
@@ -54,6 +58,7 @@ class OverlayData {
     this.pre,
     this.moment,
     this.overSummary,
+    this.graphic,
   });
 
   /// For the camera web page, which draws the same strip (web_public/pub/strip.js).
@@ -80,6 +85,7 @@ class OverlayData {
         'pre': pre?.toJson(),
         'moment': moment?.toJson(),
         'overSummary': overSummary?.toJson(),
+        'graphic': graphic?.toJson(),
       };
 
   OverlayData withPopup(OverlayPopup? p) => withBanners(popup: p, moment: moment, overSummary: overSummary);
@@ -109,6 +115,7 @@ class OverlayData {
         pre: pre,
         moment: moment,
         overSummary: overSummary,
+        graphic: graphic,
       );
 
   /// Builds the strip for innings [n] of [m]. Before the first ball it also
@@ -121,7 +128,8 @@ class OverlayData {
       String? link,
       OverlayPopup? popup,
       OverlayMoment? moment,
-      OverlayOverSummary? overSummary}) {
+      OverlayOverSummary? overSummary,
+      OverlayGraphic? graphic}) {
     final inn = m.inningsAt(n);
     final bat = m.battingSide(n);
     final bpo = inn.rules.ballsPerOver;
@@ -199,12 +207,14 @@ class OverlayData {
       rates: rates,
       ticker: tick.join(' · '),
       popup: popup,
-      card: summary,
+      // A graphic the scorer put on shows in place of the break or result card.
+      card: graphic == null ? summary : null,
       pre: n == 0 && inn.log.isEmpty && m.status != MatchStatus.completed
           ? OverlayPre.fromMatch(m, event: event ?? tournament, link: link)
           : null,
       moment: moment,
       overSummary: overSummary,
+      graphic: graphic,
     );
   }
 }
