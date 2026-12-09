@@ -143,6 +143,7 @@ void main() {
   // through the web page. [row] is the link as the database has it.
   Future<void> camera(WidgetTester t, String name,
       {Map<String, dynamic>? row, bool landscape = false, Map<String, Object> prefs = const {},
+      Size? size, double dpr = 2.75, double textScale = 1,
       Future<void> Function(WidgetTester t)? then}) async {
     SharedPreferences.setMockInitialValues({'demo': true, 'lang': 'en', ...prefs});
     final s = AppState();
@@ -161,8 +162,10 @@ void main() {
       };
     }
     s.repo = db;
-    t.view.physicalSize = landscape ? const Size(2340, 1080) : const Size(1080, 2340);
-    t.view.devicePixelRatio = 2.75;
+    t.view.physicalSize = size ?? (landscape ? const Size(2340, 1080) : const Size(1080, 2340));
+    t.view.devicePixelRatio = dpr;
+    t.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
     await t.pumpWidget(ChangeNotifierProvider.value(value: s, child: const CricketApp()));
     await t.pumpAndSettle();
     t.state<NavigatorState>(find.byType(Navigator).first)
@@ -202,6 +205,34 @@ void main() {
         'live_since': const Duration(minutes: 12),
         'camera': {'device': 'Android phone', 'attempt': 2},
       }));
+  // The scorer sizes to the screen (scorerScale) and caps a large system
+  // font: a 411 × 914 phone with its font at 115%, a small 360 × 640 phone
+  // and an 800 × 1280 tablet.
+  const reconnecting = {
+    'state': 'reconnecting',
+    'camera_seen_at': Duration(seconds: 3),
+    'live_since': Duration(minutes: 12),
+    'camera': {'device': 'Android phone', 'attempt': 1},
+  };
+  testWidgets('scoring_size_phone_big_font', (t) => camera(t, 'scoring_size_phone_big_font',
+      row: reconnecting, size: const Size(1080, 2400), dpr: 2.625, textScale: 1.15));
+  for (final (name, row) in [
+    ('waiting', <String, dynamic>{'state': 'waiting'}),
+    ('live', camLive),
+    ('lost', <String, dynamic>{
+      'state': 'reconnecting',
+      'camera_seen_at': const Duration(minutes: 2),
+      'live_since': const Duration(minutes: 12),
+      'camera': {'device': 'Android phone', 'attempt': 6},
+    }),
+  ]) {
+    testWidgets('scoring_size_camera_$name', (t) => camera(t, 'scoring_size_camera_$name',
+        row: row, size: const Size(1080, 2400), dpr: 2.625, textScale: 1.15));
+  }
+  testWidgets('scoring_size_small', (t) => camera(t, 'scoring_size_small',
+      row: reconnecting, size: const Size(720, 1280), dpr: 2));
+  testWidgets('scoring_size_tablet', (t) => camera(t, 'scoring_size_tablet',
+      row: camLive, size: const Size(1600, 2560), dpr: 2));
   testWidgets('camera_link_pick', (t) => camera(t, 'camera_link_pick', prefs: savedDests, then: (t) async {
         await t.tap(find.byType(PopupMenuButton<String>));
         await t.pumpAndSettle();

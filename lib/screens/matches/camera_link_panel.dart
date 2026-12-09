@@ -102,7 +102,7 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
   Widget _pill(String text, Color bg, Color fg) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14)),
-        child: Text(text, style: T.inter(12, 700, fg), maxLines: 1),
+        child: Text(text, style: T.inter(12, 700, fg), maxLines: 1, overflow: TextOverflow.ellipsis),
       );
 
   Widget _bar({
@@ -115,6 +115,7 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
     Widget? badge,
     required Widget action,
     VoidCallback? onTap,
+    bool leadSaysIt = true,
   }) {
     final compact = widget.compact;
     return Material(
@@ -123,22 +124,33 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
         onTap: onTap,
         child: Padding(
           padding: EdgeInsets.fromLTRB(compact ? 10 : 14, compact ? 4 : 8, 8, compact ? 4 : 8),
-          child: Row(children: [
-            if (lead != null) ...[lead, const SizedBox(width: 10)],
-            Expanded(
-              child: compact
-                  ? Text(sub == null ? title : '$title · $sub',
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(13, 600, fg))
-                  : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(14, 600, fg)),
-                      if (sub != null)
-                        Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.inter(12, 400, subFg ?? fg)),
-                    ]),
-            ),
-            if (badge != null) ...[const SizedBox(width: 8), badge],
-            const SizedBox(width: 8),
-            action,
-          ]),
+          // On a narrow phone the status pill says enough: the title would be
+          // squeezed to a letter or two per line, so it is left out and the
+          // pill itself shortens if it must.
+          child: LayoutBuilder(builder: (context, box) {
+            final narrow = leadSaysIt && lead != null && box.maxWidth < 400;
+            return Row(children: [
+              if (narrow)
+                Expanded(child: Align(alignment: AlignmentDirectional.centerStart, child: lead))
+              else ...[
+                if (lead != null) ...[lead, const SizedBox(width: 10)],
+              ],
+              if (!narrow)
+                Expanded(
+                  child: compact
+                      ? Text(sub == null ? title : '$title · $sub',
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(13, 600, fg))
+                      : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(14, 600, fg)),
+                          if (sub != null)
+                            Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.inter(12, 400, subFg ?? fg)),
+                        ]),
+                ),
+              if (badge != null) ...[const SizedBox(width: 8), badge],
+              const SizedBox(width: 8),
+              action,
+            ]);
+          }),
         ),
       ),
     );
@@ -233,6 +245,7 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
           subFg: C.muted,
           badge: open ? _batteryBadge(l, C.ink, C.danger) : null,
           onTap: widget.onManage,
+          leadSaysIt: false, // the lead is only a dot
           action: TextButton(onPressed: widget.onResend, child: Text(context.tr('cam_send_again'))),
         );
       case CameraStatus.ended:
