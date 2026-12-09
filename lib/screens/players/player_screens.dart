@@ -12,6 +12,8 @@ import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../matches/scorecard_screen.dart';
 import '../teams/teams_screens.dart';
+import 'stats_views.dart';
+import '../../widgets/charts.dart';
 
 /// Scope chips used on stats screens: all cricket, friendlies, tournaments,
 /// then each tournament that has scored matches.
@@ -44,29 +46,6 @@ class ScopeChips extends StatelessWidget {
       ]),
     );
   }
-}
-
-class _StatGrid extends StatelessWidget {
-  final List<(String, String)> items;
-  const _StatGrid(this.items);
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
-        final w = (c.maxWidth - 24) / 4;
-        return Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final (label, value) in items)
-            SizedBox(
-              width: w,
-              child: AppCard(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-                child: Column(children: [
-                  FittedBox(child: NumText(value, size: 22)),
-                  const SizedBox(height: 2),
-                  Text(label, style: T.inter(11, 500, C.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
-                ]),
-              ),
-            ),
-        ]);
-      });
 }
 
 class PlayerProfileScreen extends StatefulWidget {
@@ -106,6 +85,12 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
       appBar: AppBar(
         title: Text(name),
         actions: [
+          IconButton(
+            tooltip: context.tr('compare_players'),
+            icon: const Icon(Icons.compare_arrows),
+            onPressed: () => Navigator.push(
+                context, MaterialPageRoute(builder: (_) => ComparePlayersScreen(a: id))),
+          ),
           if (cp != null)
             PopupMenuButton<String>(
               onSelected: (v) => _action(v, cp),
@@ -165,24 +150,40 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
           SliverPersistentHeader(
             pinned: true,
             delegate: _TabsHeader(GreenTabs([
+              context.tr('overview'),
               context.tr('batting'),
               context.tr('bowling'),
-              context.tr('fielding'),
               context.tr('matches'),
             ], controller: tabs)),
           ),
         ],
         body: TabBarView(controller: tabs, children: [
-          _batting(context, s, st),
-          _bowling(context, st),
-          _fielding(context, st),
+          PlayerOverviewTab(
+            st: st,
+            all: s.stats(scope),
+            awards: _awards(s, st),
+            awardName: (k) => awardTitle(context, k),
+          ),
+          PlayerBattingTab(st: st, byCompetition: _byCompetition(context, s, st)),
+          PlayerBowlingTab(st: st, spells: _spells(context, st)),
           _matches(context, st),
         ]),
       ),
     );
   }
 
-  Widget _batting(BuildContext context, AppState s, PlayerStats st) {
+  Map<String, int> _awards(AppState s, PlayerStats st) {
+    final awards = <String, int>{};
+    for (final m in s.data.matches) {
+      if (!scope.includes(m)) continue;
+      m.awards.forEach((k, v) {
+        if (s.resolve(v) == st.playerId) awards[k] = (awards[k] ?? 0) + 1;
+      });
+    }
+    return awards;
+  }
+
+  Widget? _byCompetition(BuildContext context, AppState s, PlayerStats st) {
     final byComp = <String, PlayerStats>{};
     for (final l in st.lines) {
       final t = l.match.tournamentId == null
@@ -190,89 +191,46 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
           : s.data.tournaments.where((x) => x.id == l.match.tournamentId).firstOrNull?.name ?? '';
       byComp.putIfAbsent(t, () => PlayerStats(st.playerId)).lines.add(l);
     }
-    final awards = <String, int>{};
-    for (final m in s.data.matches) {
-      m.awards.forEach((k, v) {
-        if (s.resolve(v) == st.playerId) awards[k] = (awards[k] ?? 0) + 1;
-      });
-    }
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      _StatGrid([
-        (context.tr('matches'), '${st.matches}'),
-        (context.tr('runs_label'), '${st.runs}'),
-        (context.tr('average'), fmt1(st.average)),
-        ('SR', st.balls == 0 ? '-' : st.strikeRate.toStringAsFixed(1)),
-        (context.tr('best'), st.best),
-        ('50s', '${st.fifties}'),
-        ('4s', '${st.fours}'),
-        ('6s', '${st.sixes}'),
-      ]),
-      if (byComp.isNotEmpty) ...[
-        const SizedBox(height: 16),
-        SectionLabel(context.tr('by_competition')),
-        DsTable(
-          header: [context.tr('competition'), 'M', 'R', 'Avg', 'SR'],
-          flex: const [4, 1, 1, 1, 1],
-          rows: [
-            for (final e in byComp.entries)
-              [
-                e.key,
-                '${e.value.matches}',
-                '${e.value.runs}',
-                fmt1(e.value.average),
-                e.value.balls == 0 ? '-' : e.value.strikeRate.toStringAsFixed(1),
-              ]
-          ],
-        ),
-      ],
-      if (awards.isNotEmpty) ...[
-        const SizedBox(height: 16),
-        SectionLabel(context.tr('awards')),
-        Text(awards.entries.map((e) => '${awardTitle(context, e.key)} ${e.value}').join(' · '), style: T.body),
-      ],
+    if (byComp.length < 2) return null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SectionLabel(context.tr('by_competition')),
+      DsTable(
+        header: [context.tr('competition'), 'M', 'R', 'Avg', 'SR'],
+        flex: const [4, 1, 1, 1, 1],
+        rows: [
+          for (final e in byComp.entries)
+            [
+              e.key,
+              '${e.value.matches}',
+              '${e.value.runs}',
+              fmt1(e.value.average),
+              e.value.balls == 0 ? '-' : e.value.strikeRate.toStringAsFixed(1),
+            ]
+        ],
+      ),
     ]);
   }
 
-  Widget _bowling(BuildContext context, PlayerStats st) => ListView(padding: const EdgeInsets.all(16), children: [
-        _StatGrid([
-          (context.tr('matches'), '${st.matches}'),
-          (context.tr('overs'), st.oversText),
-          (context.tr('wickets_label'), '${st.wickets}'),
-          (context.tr('econ'), fmt2(st.economy)),
-          (context.tr('average'), fmt1(st.bowlAverage)),
-          ('SR', fmt1(st.bowlStrikeRate)),
-          (context.tr('best'), st.bestBowling),
-          (context.tr('maidens'), '${st.maidens}'),
-        ]),
-        const SizedBox(height: 16),
-        SectionLabel(context.tr('recent_spells')),
-        if (st.bowlBalls == 0)
-          Text(context.tr('no_bowling_yet'), style: T.sub)
-        else
-          DsTable(
-            header: [context.tr('match'), 'O', 'R', 'W', context.tr('econ')],
-            flex: const [4, 1, 1, 1, 1],
-            rows: [
-              for (final l in recent(st, 8, bowling: true))
-                [
-                  'vs ${l.match.team(l.match.other(l.side))} · ${DateFormat('d MMM').format(l.match.startsAt)}',
-                  l.oversText,
-                  '${l.bowlRuns}',
-                  '${l.wickets}',
-                  l.economy.toStringAsFixed(2),
-                ]
-            ],
-          ),
-      ]);
-
-  Widget _fielding(BuildContext context, PlayerStats st) => ListView(padding: const EdgeInsets.all(16), children: [
-        _StatGrid([
-          (context.tr('matches'), '${st.matches}'),
-          (context.tr('catches'), '${st.catches}'),
-          (context.tr('stumpings'), '${st.stumpings}'),
-          (context.tr('run_outs'), '${st.runOuts}'),
-        ]),
-      ]);
+  Widget? _spells(BuildContext context, PlayerStats st) {
+    if (st.bowlBalls == 0) return null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SectionLabel(context.tr('recent_spells')),
+      DsTable(
+        header: [context.tr('match'), 'O', 'R', 'W', context.tr('econ')],
+        flex: const [4, 1, 1, 1, 1],
+        rows: [
+          for (final l in recent(st, 8, bowling: true))
+            [
+              'vs ${l.match.team(l.match.other(l.side))} · ${DateFormat('d MMM').format(l.match.startsAt)}',
+              l.oversText,
+              '${l.bowlRuns}',
+              '${l.wickets}',
+              l.economy.toStringAsFixed(2),
+            ]
+        ],
+      ),
+    ]);
+  }
 
   Widget _matches(BuildContext context, PlayerStats st) {
     final l = recent(st, 100);
@@ -589,8 +547,8 @@ class _LeaderboardsScreenState extends State<LeaderboardsScreen> {
         ? null
         : s.data.players.where((p) => p.teamId == own.id).map((p) => p.id).toSet();
     final list = leaderboard(stats, board, only: only);
-    Widget rows(List<PlayerStats> l, {bool forImage = false}) => ListGroup(children: [
-          for (var i = 0; i < l.length; i++)
+    Widget rows(List<PlayerStats> l, {bool forImage = false, int from = 0}) => ListGroup(children: [
+          for (var i = from; i < l.length; i++)
             ListRow(
               leading: SizedBox(
                 width: 68,
@@ -642,8 +600,46 @@ class _LeaderboardsScreenState extends State<LeaderboardsScreen> {
             title: context.tr('no_stats_yet'),
             subtitle: context.tr('no_stats_sub'),
           )
-        else
-          rows(list.take(25).toList()),
+        else ...[
+          if (list.length >= 3) ...[
+            Container(
+              padding: const EdgeInsets.fromLTRB(8, 14, 8, 0),
+              decoration: BoxDecoration(
+                  color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line)),
+              child: Podium(
+                top: [
+                  for (final p in list.take(3)) (s.playerName(p.playerId), _value(p).$1, p.playerId),
+                ],
+                onTap: (id) => Navigator.push(
+                    context, MaterialPageRoute(builder: (_) => PlayerProfileScreen(playerId: id))),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          rows(list.take(25).toList(), from: list.length >= 3 ? 3 : 0),
+          if (board == Board.runs || board == Board.strikeRate) ...[
+            () {
+              final pts = [
+                for (final p in list.where((p) => p.average != null && p.balls >= 20).take(12))
+                  (s.playerName(p.playerId).split(' ').first, p.average!, p.strikeRate, list.indexOf(p) < 3),
+              ];
+              if (pts.length < 3) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: ChartCard(
+                  title: context.tr('avg_vs_sr'),
+                  sub: context.tr('avg_vs_sr_sub'),
+                  child: ScatterChart(points: pts, xLabel: context.tr('average'), yLabel: context.tr('strike_rate')),
+                ),
+              );
+            }(),
+          ],
+          if (board == Board.runs && list.length >= 2)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: seasonRace(context, list.take(3).toList(), s.playerName),
+            ),
+        ],
         const SizedBox(height: 8),
         Text(
           scope.kind == 'tournament' ? context.tr('board_note_tour') : context.tr('board_note'),

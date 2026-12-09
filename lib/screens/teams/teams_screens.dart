@@ -10,6 +10,7 @@ import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/tap_guard.dart';
 import '../players/player_screens.dart';
+import '../players/stats_views.dart';
 
 const teamColors = [0xFF0F5C46, 0xFF1F5FD1, 0xFFC2570C, 0xFF5B3FA6, 0xFFB3261E, 0xFF0B3D2E, 0xFF6B4E16, 0xFF0E7490];
 
@@ -302,7 +303,14 @@ class _TeamSquadScreenState extends State<TeamSquadScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr('squad_of', {'team': t.name})),
-        actions: [IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _editTeam(t))],
+        actions: [
+          IconButton(
+            tooltip: context.tr('team_stats'),
+            icon: const Icon(Icons.insights_outlined),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TeamStatsScreen(teamId: t.id))),
+          ),
+          IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _editTeam(t)),
+        ],
       ),
       body: all.isEmpty
           ? ListView(children: [

@@ -7,6 +7,7 @@ import 'strings_live.dart';
 import 'strings_public.dart';
 import 'strings_teams.dart';
 import 'strings_tournament.dart';
+import 'strings_stats.dart';
 
 /// English and Urdu strings. Cricket terms (wide, no ball, LBW) stay in
 /// English in both languages, as agreed in the scope.
@@ -743,11 +744,13 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       publicStrings[lang]?[key] ??
       liveStrings[lang]?[key] ??
       tournamentStrings[lang]?[key] ??
+      statsStrings[lang]?[key] ??
       _strings['en']![key] ??
       teamStrings['en']![key] ??
       publicStrings['en']![key] ??
       liveStrings['en']![key] ??
       tournamentStrings['en']![key] ??
+      statsStrings['en']![key] ??
       key;
   args?.forEach((k, v) => s = s.replaceAll('{$k}', '$v'));
   return s;
