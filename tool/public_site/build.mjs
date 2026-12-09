@@ -120,12 +120,17 @@ const SITE_VER = createHash('sha1')
     __PRO_MONTH__: n(p.pro?.price_month_pkr),
     __PRO_YEAR__: n(p.pro?.price_year_pkr),
     __CFG__: JSON.stringify({ url: SUPABASE_URL, key: SUPABASE_KEY }).replace(/</g, '\\u003c'),
+    // Privacy and data deletion pages (Meta needs both before the Facebook
+    // app can go Live). CONTACT_EMAIL is a repository variable.
+    __CONTACT__: env.CONTACT_EMAIL
+      ? `<a href="mailto:${esc(env.CONTACT_EMAIL)}">${esc(env.CONTACT_EMAIL)}</a>`
+      : '<a href="https://github.com/fawadeqbal/cricket-club-app/issues">open an issue on GitHub</a>',
   };
   const fill = (html) => html.replace(/__[A-Z_]+__/g, (k) => (k in vals ? vals[k] : k));
   cpSync(join(siteSrc, 'img'), join(site, 'img'), { recursive: true });
   for (const f of ['site.css', 'site.js']) cpSync(join(siteSrc, f), join(site, f));
   cpSync(join(root, 'web/favicon.png'), join(site, 'favicon.png'));
-  for (const f of ['index.html', 'ur/index.html', 'download/index.html']) {
+  for (const f of ['index.html', 'ur/index.html', 'download/index.html', 'privacy/index.html', 'delete-data/index.html']) {
     write(join(site, f), fill(readFileSync(join(siteSrc, f), 'utf8')));
   }
 }
