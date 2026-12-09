@@ -404,7 +404,8 @@ class SupabaseRepository extends Repository {
   static const _cameraCols =
       'id, token, match_id, destination_id, title, state, camera, camera_seen_at, relay, live_since, '
       'stop_requested, ended_at, created_at, overlay_seq, show_strip, show_popups, auto, end_at, fans, '
-      'on_air_at, background, studio, note, director, director_name, director_seen_at, poll:overlay->poll';
+      'on_air_at, background, studio, note, director, director_name, director_seen_at, secure, approval, join_until, '
+      'poll:overlay->poll';
 
   @override
   bool get supportsCameraLinks => true;
@@ -446,6 +447,29 @@ class SupabaseRepository extends Repository {
     });
     return r is Map ? Map<String, dynamic>.from(r) : null;
   }
+
+  @override
+  Future<List<Map<String, dynamic>>> cameraDevices(String linkId) async => List<Map<String, dynamic>>.from(await db
+      .from('camera_devices')
+      .select('id, name, code, via, status, decided_name, created_at, last_seen_at')
+      .eq('link_id', linkId)
+      .order('created_at', ascending: false)
+      .limit(20));
+
+  @override
+  Future<Map<String, dynamic>?> cameraPairCode(String linkId) async {
+    final r = await db.rpc('camera_pair_code', params: {'p_id': linkId});
+    return r is Map ? Map<String, dynamic>.from(r) : null;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> cameraDecide(String deviceId, bool allow) async {
+    final r = await db.rpc('camera_decide', params: {'p_device': deviceId, 'p_allow': allow});
+    return r is Map ? Map<String, dynamic>.from(r) : null;
+  }
+
+  @override
+  Future<void> cameraRemove(String deviceId) => db.rpc('camera_remove', params: {'p_device': deviceId});
 
   @override
   Future<bool> cameraStudio() async => await db.rpc('camera_studio') == true;

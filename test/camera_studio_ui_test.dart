@@ -80,4 +80,35 @@ void main() {
     c.dispose();
     await t.pumpWidget(const SizedBox());
   });
+
+  testWidgets('a phone waiting at the link: Allow from the bar, then it shows in Cameras', (t) async {
+    t.view.physicalSize = const Size(360, 740);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final db = FakeCameraDb();
+    final c = CameraLinkController(db, 'm', pollEvery: const Duration(hours: 1));
+    await t.runAsync(() async {
+      await c.init();
+      await c.create(destinationId: 'd1', title: 'Eagles vs Lions');
+      db.rows['cam1']!['secure'] = true;
+      db.opens('cam1', 'Android phone · Chrome');
+      await c.refresh();
+    });
+    await t.pumpWidget(host(CameraLinkBar(controller: c, onCreate: () {}, onManage: () {}, onResend: () {})));
+    expect(find.text('A camera wants to join'), findsOneWidget);
+    expect(find.textContaining('code 4801'), findsOneWidget);
+    await t.runAsync(() async {
+      await t.tap(find.text('Allow'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await t.pump();
+    expect(find.text('A camera wants to join'), findsNothing);
+
+    await t.pumpWidget(app(CameraManageSheet(controller: c, onResend: () {})));
+    expect(find.text('Cameras'), findsOneWidget);
+    expect(find.text('Can film · allowed by Fawad'), findsOneWidget);
+    expect(find.text('Remove'), findsOneWidget);
+    c.dispose();
+    await t.pumpWidget(const SizedBox());
+  });
 }

@@ -119,6 +119,53 @@ class FakeCameraDb extends LocalRepository {
 
   final directs = <Map<String, dynamic>>[];
 
+  // camera_devices, by id.
+  final devices = <String, Map<String, dynamic>>{};
+  int pairs = 0;
+
+  @override
+  Future<List<Map<String, dynamic>>> cameraDevices(String linkId) async =>
+      [for (final d in devices.values.toList().reversed) if (d['link_id'] == linkId) Map.of(d)];
+
+  @override
+  Future<Map<String, dynamic>?> cameraPairCode(String linkId) async {
+    if (offline) throw StateError('offline');
+    rows[linkId]!['secure'] = true;
+    return {'code': 'PAIR${++pairs}XYZ'.substring(0, 8), 'until': DateTime.now().add(const Duration(minutes: 2)).toUtc().toIso8601String()};
+  }
+
+  @override
+  Future<Map<String, dynamic>?> cameraDecide(String deviceId, bool allow) async {
+    if (offline) throw StateError('offline');
+    final d = devices[deviceId]!;
+    if (allow && devices.values.any((o) => o['link_id'] == d['link_id'] && o['status'] == 'allowed' && o['id'] != deviceId)) {
+      return {'ok': false, 'reason': 'taken'};
+    }
+    d['status'] = allow ? 'allowed' : 'denied';
+    d['decided_name'] = 'Fawad';
+    return {'ok': true};
+  }
+
+  @override
+  Future<void> cameraRemove(String deviceId) async {
+    if (offline) throw StateError('offline');
+    devices[deviceId]!['status'] = 'removed';
+  }
+
+  /// A phone opens the link (camera_join with its key).
+  Map<String, dynamic> opens(String linkId, String name, {String status = 'waiting', String via = 'link'}) {
+    final id = 'dev${devices.length + 1}';
+    return devices[id] = {
+      'id': id,
+      'link_id': linkId,
+      'name': name,
+      'code': '48${devices.length}1',
+      'via': via,
+      'status': status,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    };
+  }
+
   @override
   Future<void> updateCameraLink(String id, Map<String, dynamic> fields) async {
     if (offline) throw StateError('offline');

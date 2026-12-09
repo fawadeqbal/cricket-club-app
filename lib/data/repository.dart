@@ -127,6 +127,14 @@ abstract class Repository {
     return {'ok': true, 'seq': ?seq};
   }
 
+  /// Known cameras for a secure link (camera_devices), newest first.
+  Future<List<Map<String, dynamic>>> cameraDevices(String linkId) async => const [];
+
+  /// A pairing code for the QR: {code, until}. Null where pairing isn't there.
+  Future<Map<String, dynamic>?> cameraPairCode(String linkId) async => null;
+  Future<Map<String, dynamic>?> cameraDecide(String deviceId, bool allow) async => null;
+  Future<void> cameraRemove(String deviceId) async {}
+
   /// Whether the relay's studio holds the streams (relay_private.config.studio).
   Future<bool> cameraStudio() async => false;
 

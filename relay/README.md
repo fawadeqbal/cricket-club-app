@@ -50,6 +50,12 @@ camera page ─WebRTC─▶ MediaMTX ─RTSP─▶ camera decoder ─raw frames�
   top of the score screen.
 * At the innings break and the result, the card takes the screen and the
   camera goes small, top left.
+* Known cameras: a link the app makes is secure. The camera page keeps a
+  random device key and sends it with the WHIP request (`?key=`); the worker
+  lets it publish only if `relay_check(token, key)` says that device is
+  allowed (paired by the app's QR, or approved by the scorer). Every 10 s the
+  worker checks each camera on air again and kicks one whose link ended or
+  whose device the scorer removed.
 * One scorer's phone at a time writes the strip, through `camera_direct()`.
   Another scorer's phone is view only until it takes over, or until the
   director's phone has been quiet for a minute.

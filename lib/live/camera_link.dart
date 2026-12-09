@@ -38,6 +38,12 @@ class CameraLink {
   Map<String, dynamic> studio = const {}; // what the studio shows: background, output, at
   String note = ''; // one line for viewers on the score screen
   // The director: the one scorer's phone whose strip goes on the stream.
+  // Known cameras: a secure link goes live only from a device the scorer
+  // allowed (pairing QR, or approving it), and new devices may join until
+  // joinUntil.
+  bool secure = false;
+  bool approval = true;
+  DateTime? joinUntil;
   String? director; // that phone's device id
   String? directorName;
   DateTime? directorSeenAt;
@@ -92,6 +98,9 @@ class CameraLink {
     if (r['background'] is String) background = r['background'] as String;
     if (r['studio'] is Map) studio = Map<String, dynamic>.from(r['studio'] as Map);
     if (r['note'] is String) note = r['note'] as String;
+    if (r['secure'] is bool) secure = r['secure'] as bool;
+    if (r['approval'] is bool) approval = r['approval'] as bool;
+    joinUntil = _time(r['join_until']) ?? joinUntil;
     if (r.containsKey('director')) director = r['director'] as String?;
     if (r['director_name'] is String) directorName = r['director_name'] as String;
     directorSeenAt = _time(r['director_seen_at']) ?? directorSeenAt;
@@ -174,6 +183,38 @@ class CameraLink {
   String get relayNote => '${relay['note'] ?? ''}';
 }
 
+/// A device that opened a secure camera link (a row of camera_devices).
+class CameraDevice {
+  final String id, name, code, via; // via: qr | link
+  final String status; // waiting | allowed | denied | removed
+  final String decidedName;
+  final DateTime? createdAt, lastSeenAt;
+  const CameraDevice({
+    required this.id,
+    required this.name,
+    required this.code,
+    required this.via,
+    required this.status,
+    this.decidedName = '',
+    this.createdAt,
+    this.lastSeenAt,
+  });
+
+  factory CameraDevice.fromRow(Map<String, dynamic> r) => CameraDevice(
+        id: '${r['id']}',
+        name: '${r['name'] ?? ''}'.trim(),
+        code: '${r['code'] ?? ''}',
+        via: '${r['via'] ?? 'link'}',
+        status: '${r['status'] ?? 'waiting'}',
+        decidedName: '${r['decided_name'] ?? ''}',
+        createdAt: CameraLink._time(r['created_at']),
+        lastSeenAt: CameraLink._time(r['last_seen_at']),
+      );
+
+  bool get waiting => status == 'waiting';
+  bool get allowed => status == 'allowed';
+}
+
 /// Keeps the scoring screen's camera link in step with the database: reads
 /// how the camera is doing every few seconds, and writes the score strip
 /// after every ball for the camera page to draw.
@@ -205,6 +246,20 @@ class CameraLinkController extends ChangeNotifier {
   /// Whether the relay's studio holds the streams (Go live from the app, the
   /// score screen while the camera is away). Asked once at the start.
   bool studioOn = false;
+
+  /// Devices that opened the link (secure links only), newest first.
+  List<CameraDevice> devices = const [];
+
+  /// A device waiting for the scorer to allow it, if any.
+  CameraDevice? get asking => devices.where((d) => d.waiting).firstOrNull;
+
+  /// The scorer's choice for new links: a phone that opens the link waits
+  /// for approval. Kept on this phone.
+  bool approval = true;
+  static const _approvalKey = 'camera_approval';
+
+  /// How long a sent link lets new devices join.
+  static const joinFor = Duration(minutes: 30);
 
   /// This phone, as the director channel knows it (kept on the phone).
   String? deviceId;
@@ -257,6 +312,7 @@ class CameraLinkController extends ChangeNotifier {
   Future<void> _loadDevice() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      approval = prefs.getBool(_approvalKey) ?? true;
       deviceId = prefs.getString(_deviceKey);
       if (deviceId == null) {
         final r = Random.secure();
@@ -372,6 +428,9 @@ class CameraLinkController extends ChangeNotifier {
         'subtitle': subtitle.length > 160 ? subtitle.substring(0, 160) : subtitle,
         'overlay': ?overlay,
         if (overlay != null) 'overlay_seq': 1,
+        'secure': true,
+        'approval': approval,
+        'join_until': DateTime.now().add(joinFor).toUtc().toIso8601String(),
       });
       if (row == null) throw StateError('no camera links here');
       link = CameraLink.fromRow(row);
@@ -522,6 +581,78 @@ class CameraLinkController extends ChangeNotifier {
     }
   }
 
+  /// The pairing QR's address: a code that works once, for 2 minutes.
+  /// Null when the database can't pair (the QR then shows the link).
+  Future<({String url, DateTime until})?> pairing() async {
+    final l = active;
+    if (l == null) return null;
+    final r = await repo.cameraPairCode(l.id);
+    final code = r?['code'];
+    if (code is! String || code.isEmpty) return null;
+    l.secure = true;
+    final base = Env.publicUrl.endsWith('/') ? Env.publicUrl : '${Env.publicUrl}/';
+    return (
+      url: '${base}cam/#pair-$code',
+      until: DateTime.tryParse('${r?['until']}')?.toLocal() ?? DateTime.now().add(const Duration(minutes: 2)),
+    );
+  }
+
+  /// Sending the link again lets new devices join for another 30 minutes.
+  Future<void> renewJoin() async {
+    final l = active;
+    if (l == null || !l.secure) return;
+    l.joinUntil = DateTime.now().add(joinFor);
+    try {
+      await repo.updateCameraLink(l.id, {'join_until': l.joinUntil!.toUtc().toIso8601String()});
+    } catch (_) {
+      // The link still works for devices already allowed.
+    }
+  }
+
+  /// Whether a phone that opens the link must wait for the scorer. Kept as
+  /// this phone's choice for new links too.
+  Future<void> setApproval(bool on) async {
+    approval = on;
+    final l = active;
+    if (l != null) l.approval = on;
+    _notify();
+    try {
+      await (await SharedPreferences.getInstance()).setBool(_approvalKey, on);
+    } catch (_) {
+      // For this match only.
+    }
+    if (l != null) await repo.updateCameraLink(l.id, {'approval': on});
+  }
+
+  /// Lets a waiting device film. False when another one already may.
+  Future<bool> allow(CameraDevice d) async {
+    final r = await repo.cameraDecide(d.id, true);
+    await _loadDevices();
+    return r?['ok'] != false;
+  }
+
+  Future<void> deny(CameraDevice d) async {
+    await repo.cameraDecide(d.id, false);
+    await _loadDevices();
+  }
+
+  /// Ends a device's pass: it stops filming at once and can't come back.
+  Future<void> remove(CameraDevice d) async {
+    await repo.cameraRemove(d.id);
+    await _loadDevices();
+  }
+
+  Future<void> _loadDevices() async {
+    final l = active;
+    if (l == null || !l.secure) return;
+    try {
+      devices = [for (final r in await repo.cameraDevices(l.id)) CameraDevice.fromRow(r)];
+      _notify();
+    } catch (_) {
+      // Keep the last list.
+    }
+  }
+
   /// Ends the link [after] from now (a minute after the result), even if
   /// this phone is closed by then: the camera page stops at that time.
   Future<void> endAfter(Duration after) async {
@@ -563,6 +694,7 @@ class CameraLinkController extends ChangeNotifier {
         if (l.status() == CameraStatus.ended && l.endedAt != null) _poll?.cancel();
       }
       _notify();
+      await _loadDevices();
     } catch (_) {
       // Keep the last known state; the next poll tries again.
     }
