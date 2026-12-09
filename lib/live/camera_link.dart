@@ -381,6 +381,23 @@ class CameraLinkController extends ChangeNotifier {
     _fansChanged();
   }
 
+  /// Likes, hides or answers a comment on Facebook, or comments as the club
+  /// (action: like, unlike, hide, unhide, reply, post). Null when done,
+  /// else what went wrong.
+  Future<String?> fanAct(String action, {FanComment? comment, String? message}) async {
+    final l = active;
+    if (l == null) return null;
+    try {
+      final r = await repo.fanAct(l.id, action, comment: comment?.id, message: message);
+      if (r == null) return '';
+      if (r['ok'] != true) return '${r['error'] ?? ''}';
+      await refresh();
+      return null;
+    } catch (e) {
+      return '';
+    }
+  }
+
   /// Starts a poll: fans answer by commenting a number.
   void startPoll(FanPoll p) {
     poll = p;

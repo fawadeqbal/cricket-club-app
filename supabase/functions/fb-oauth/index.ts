@@ -29,7 +29,9 @@
 
 const GRAPH = 'https://graph.facebook.com/v26.0';
 const DIALOG = 'https://www.facebook.com/v26.0/dialog/oauth';
-const SCOPES = 'pages_show_list,pages_read_engagement,pages_manage_posts';
+// pages_manage_engagement: like, answer and hide comments on the live video,
+// and comment as the page (fan_act).
+const SCOPES = 'pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_engagement';
 const PROFILE_SCOPES = 'publish_video';
 // Where the in-app tab returns to: the Android app's own link scheme.
 const APP_RETURN = 'com.cricketclubmanager.app://facebook';

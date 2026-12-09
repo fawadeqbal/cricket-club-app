@@ -53,6 +53,33 @@ void main() {
       expect(c.shout?.text, '2 Eagles all the way');
       check(t, '$lang fans showing');
 
+      // Like it on Facebook from the menu, then comment as the club.
+      if (lang == 'en') {
+        final more = find.byType(PopupMenuButton<String>).first;
+        await t.ensureVisible(more);
+        await t.tap(more);
+        await t.pumpAndSettle();
+        await t.runAsync(() async {
+          await t.tap(find.text('Like').last);
+          await t.pump();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
+        await t.pump();
+        expect(db.fanActs, ['like']);
+        expect(c.active!.fans!.latest.first.liked, isTrue);
+
+        await t.enterText(find.byType(TextField).first, 'Thanks for watching!');
+        await t.runAsync(() async {
+          await t.tap(find.text('Post'));
+          await t.pump();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
+        await t.pump();
+        expect(db.fanActs, ['like', 'post']);
+        expect(c.active!.fans!.latest.first.mine, isTrue);
+        await t.pump(const Duration(seconds: 3)); // the toast goes
+      }
+
       // End the poll: the presets come back.
       c.endPoll();
       await t.pump();

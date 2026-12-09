@@ -152,6 +152,33 @@ class FakeCameraDb extends LocalRepository {
     devices[deviceId]!['status'] = 'removed';
   }
 
+  /// fan_act() as the server runs it, with Facebook always saying yes.
+  final fanActs = <String>[];
+  @override
+  Future<Map<String, dynamic>?> fanAct(String linkId, String action, {String? comment, String? message}) async {
+    if (offline) throw StateError('offline');
+    fanActs.add(action);
+    final fans = Map<String, dynamic>.from((rows[linkId]!['fans'] as Map?) ?? {});
+    final latest = [for (final c in (fans['latest'] as List? ?? const [])) Map<String, dynamic>.from(c as Map)];
+    for (final c in latest) {
+      if (c['id'] != comment) continue;
+      if (action == 'like' || action == 'unlike') c['liked'] = action == 'like';
+      if (action == 'hide' || action == 'unhide') c['hidden'] = action == 'hide';
+    }
+    if (action == 'post' || action == 'reply') {
+      latest.insert(0, {
+        'id': 'mine${fanActs.length}',
+        'name': 'Lions CC',
+        'text': message,
+        'at': DateTime.now().toUtc().toIso8601String(),
+        'mine': true,
+        'parent': ?comment,
+      });
+    }
+    rows[linkId]!['fans'] = {...fans, 'latest': latest};
+    return {'ok': true};
+  }
+
   /// A phone opens the link (camera_join with its key).
   Map<String, dynamic> opens(String linkId, String name, {String status = 'waiting', String via = 'link'}) {
     final id = 'dev${devices.length + 1}';

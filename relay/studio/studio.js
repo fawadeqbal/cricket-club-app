@@ -51,6 +51,7 @@ const FEED_MS = +(process.env.FEED_MS || 500);
 // The club's own live page: the same picture, also published to MediaMTX as
 // watch_<id> for browsers to play over WebRTC with under a second of delay.
 const WATCH = process.env.WATCH !== '0';
+const FB_STREAM = (process.env.FB_STREAM || 'https://streaming-graph.facebook.com').replace(/\/$/, '');
 // For tests: send to this address instead of asking Supabase, and use this
 // fixed feed instead of studio_feed().
 const TARGET_OVERRIDE = process.env.TARGET_OVERRIDE || '';
@@ -260,6 +261,93 @@ class Encoder {
   }
 }
 
+// ------------------------------------------------------------------ fans
+
+/** Follows the live video's comments as Facebook streams them (Server-Sent
+ *  Events from streaming-graph) and hands them to Supabase about once a
+ *  second, so the scorer and the video see a comment within seconds rather
+ *  than at the next once-a-minute read. Also asks Supabase to read viewers
+ *  and reactions every 20 s, camera or not. */
+class FanFollower {
+  constructor(studio) {
+    this.studio = studio;
+    this.abort = null;
+    this.source = null; // {live_id, access_token}
+    this.sourceAt = 0;
+    this.batch = [];
+    this.failures = 0;
+    this.nextTry = 0;
+    this.fansAt = 0;
+    this.connected = false;
+  }
+
+  async tick() {
+    const st = this.studio, now = Date.now();
+    if (st.ended || TARGET_OVERRIDE) return;
+    if (now - this.fansAt > 20000) {
+      this.fansAt = now;
+      rpc('studio_fans', { p_token: st.token, p_secret: RELAY_SECRET }).catch(() => {});
+    }
+    if (this.batch.length) {
+      const items = this.batch.splice(0, 200);
+      rpc('studio_comments', { p_token: st.token, p_secret: RELAY_SECRET, p_items: items })
+        .catch((e) => log(short(st.token), 'studio_comments failed:', e.message));
+    }
+    if (this.abort || now < this.nextTry) return;
+    if (!this.source || now - this.sourceAt > 60000) {
+      this.sourceAt = now;
+      try { this.source = await rpc('studio_comment_source', { p_token: st.token, p_secret: RELAY_SECRET }); } catch (e) { this.source = null; }
+    }
+    if (this.source && this.source.live_id && !this.abort) this.follow(this.source);
+  }
+
+  async follow(src) {
+    const ctl = new AbortController();
+    this.abort = ctl;
+    const url = `${FB_STREAM}/${encodeURIComponent(src.live_id)}/live_comments` +
+      `?access_token=${encodeURIComponent(src.access_token)}&comment_rate=ten_per_second` +
+      `&fields=${encodeURIComponent('from{name,id},message,created_time')}`;
+    try {
+      const res = await fetch(url, { signal: ctl.signal, headers: { Accept: 'text/event-stream' } });
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      if (!this.connected) log(short(this.studio.token), 'following comments live');
+      this.connected = true;
+      this.failures = 0;
+      const dec = new TextDecoder();
+      let buf = '';
+      for await (const chunk of res.body) {
+        buf += dec.decode(chunk, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (!line.startsWith('data:')) continue;
+          try {
+            const c = JSON.parse(line.slice(5).trim());
+            if (c && c.id) this.batch.push({ id: c.id, message: c.message || '', created_time: c.created_time, from: c.from || null });
+          } catch (e) { /* keep-alive or partial */ }
+        }
+      }
+      throw new Error('stream closed');
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      this.failures++;
+      this.connected = false;
+      // A token or video that no longer works: ask Supabase again next time.
+      this.source = null;
+      this.nextTry = Date.now() + Math.min(60000, 2000 * 2 ** Math.min(this.failures, 5));
+      if (this.failures <= 3 || this.failures % 10 === 0) log(short(this.studio.token), 'comment stream:', e.message.slice(0, 120));
+    } finally {
+      if (this.abort === ctl) this.abort = null;
+    }
+  }
+
+  stop() {
+    if (this.abort) { try { this.abort.abort(); } catch (e) { /* done */ } }
+    this.abort = null;
+  }
+}
+
 // ------------------------------------------------------------------ studio
 
 const SILENCE = Buffer.alloc(AUDIO_FRAME);
@@ -280,6 +368,7 @@ class Studio {
     this.stage = Strip.stage ? Strip.stage() : null;
     this.camera = new CameraIn(token);
     this.encoder = new Encoder(this);
+    this.fans = new FanFollower(this);
     this.canvas = createCanvas(W, H);
     this.ctx = this.canvas.getContext('2d');
     this.held = createCanvas(W, H); // the last good camera picture
@@ -470,6 +559,7 @@ class Studio {
       }
     } else if (!this.target && TARGET_OVERRIDE) this.target = TARGET_OVERRIDE;
     this.report();
+    this.fans.tick().catch(() => {});
   }
 
   /** Tells the scorer's phone what viewers see: on a change, and every 20 s
@@ -493,6 +583,7 @@ class Studio {
     log(short(this.token), 'studio ending:', why);
     this.camera.stop();
     this.encoder.stop();
+    this.fans.stop();
     this.setOutput('idle', why);
     this.report(true);
   }

@@ -472,6 +472,17 @@ class SupabaseRepository extends Repository {
   Future<void> cameraRemove(String deviceId) => db.rpc('camera_remove', params: {'p_device': deviceId});
 
   @override
+  Future<Map<String, dynamic>?> fanAct(String linkId, String action, {String? comment, String? message}) async {
+    final r = await db.rpc('fan_act', params: {
+      'p_camera': linkId,
+      'p_action': action,
+      'p_comment': comment,
+      'p_message': message,
+    });
+    return r is Map ? Map<String, dynamic>.from(r) : null;
+  }
+
+  @override
   Future<bool> cameraStudio() async => await db.rpc('camera_studio') == true;
 
   static const _clubLiveCols = 'destination_id, auto_start, show_strip, show_popups, end_after_result, '

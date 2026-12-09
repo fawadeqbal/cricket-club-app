@@ -5,7 +5,12 @@ import '../scoring/engine.dart';
 class FanComment {
   final String id, name, text;
   final DateTime? at;
-  const FanComment(this.id, this.name, this.text, [this.at]);
+  // What the scorer did with it from the app: liked it, hid it (then it's
+  // off the video too), or it's the club's own comment or reply.
+  final bool liked, hidden, mine;
+  final String? parent; // the comment this one answers
+  const FanComment(this.id, this.name, this.text,
+      [this.at, this.liked = false, this.hidden = false, this.mine = false, this.parent]);
 
   /// "A fan" when Facebook doesn't share who wrote it.
   String get who => name.isEmpty ? 'A fan' : name;
@@ -17,11 +22,16 @@ class FanComment {
     final text = '${j['text'] ?? ''}'.trim();
     if (text.isEmpty) return null;
     final at = j['at'];
+    final parent = j['parent'];
     return FanComment(
       '${j['id'] ?? ''}',
       '${j['name'] ?? ''}'.trim(),
       text,
       at is String ? DateTime.tryParse(at)?.toLocal() : null,
+      j['liked'] == true,
+      j['hidden'] == true,
+      j['mine'] == true,
+      parent is String && parent.isNotEmpty ? parent : null,
     );
   }
 }

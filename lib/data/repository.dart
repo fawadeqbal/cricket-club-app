@@ -135,6 +135,10 @@ abstract class Repository {
   Future<Map<String, dynamic>?> cameraDecide(String deviceId, bool allow) async => null;
   Future<void> cameraRemove(String deviceId) async {}
 
+  /// Likes, hides or answers a comment on the live video, or comments as the
+  /// club (fan_act). Returns {ok, error?}.
+  Future<Map<String, dynamic>?> fanAct(String linkId, String action, {String? comment, String? message}) async => null;
+
   /// Whether the relay's studio holds the streams (relay_private.config.studio).
   Future<bool> cameraStudio() async => false;
 
