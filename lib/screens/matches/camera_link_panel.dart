@@ -27,6 +27,30 @@ String _quality(BuildContext context, CameraLink l) {
 String _device(BuildContext context, CameraLink l) =>
     l.device.isEmpty ? context.tr('cam_the_camera') : l.device;
 
+IconData _batteryIcon(CameraLink l) {
+  final b = l.battery ?? 0;
+  if (l.charging) return Icons.battery_charging_full;
+  if (b >= 90) return Icons.battery_full;
+  if (b >= 70) return Icons.battery_5_bar;
+  if (b >= 50) return Icons.battery_4_bar;
+  if (b >= 30) return Icons.battery_3_bar;
+  if (b > 20) return Icons.battery_2_bar;
+  return Icons.battery_alert;
+}
+
+/// The filming phone's battery as a small icon and percent. Null when its
+/// browser doesn't tell.
+Widget? _batteryBadge(CameraLink l, Color fg, Color low) {
+  final b = l.battery;
+  if (b == null) return null;
+  final c = l.batteryLow ? low : fg;
+  return Row(mainAxisSize: MainAxisSize.min, children: [
+    Icon(_batteryIcon(l), size: 18, color: c),
+    const SizedBox(width: 2),
+    Text('$b%', style: T.inter(12, 700, c)),
+  ]);
+}
+
 /// The strip under the app bar: offers a camera link, then shows how the
 /// camera is doing. Tapping it opens the link or the camera's controls.
 class CameraLinkBar extends StatefulWidget {
@@ -82,6 +106,7 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
     String? sub,
     required Color fg,
     Color? subFg,
+    Widget? badge,
     required Widget action,
     VoidCallback? onTap,
   }) {
@@ -104,6 +129,7 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
                         Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.inter(12, 400, subFg ?? fg)),
                     ]),
             ),
+            if (badge != null) ...[const SizedBox(width: 8), badge],
             const SizedBox(width: 8),
             action,
           ]),
@@ -147,16 +173,23 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
     switch (l.status(now)) {
       case CameraStatus.live:
         final onAir = now.difference(l.liveSince ?? now);
+        final warn = l.relayState == 'retrying' || l.batteryLow;
         final fb = l.relayState == 'retrying'
             ? context.tr('cam_fb_retrying')
-            : _quality(context, l);
+            : l.batteryLow
+                ? context.tr('cam_battery_low')
+                : [
+                    _quality(context, l),
+                    if (l.mic == false) context.tr('cam_no_sound'),
+                  ].where((x) => x.isNotEmpty).join(' · ');
         return _bar(
           bg: C.g900,
           lead: _pill('● ${context.tr('cam_on_air')} ${_clock(onAir)}', C.danger, Colors.white),
           title: _device(context, l),
           sub: fb.isEmpty ? null : fb,
           fg: Colors.white,
-          subFg: l.relayState == 'retrying' ? C.gold : const Color(0xFFCFE7DC),
+          subFg: warn ? C.gold : const Color(0xFFCFE7DC),
+          badge: _batteryBadge(l, Colors.white, C.gold),
           onTap: widget.onManage,
           action: FilledButton(
               style: tight(const Color(0x33FFFFFF), Colors.white), onPressed: widget.onManage, child: Text(context.tr('cam_manage'))),
@@ -174,21 +207,25 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
               const Color(0xFF8A5200),
               Colors.white),
           title: lost ? context.trr('cam_last_seen', {'ago': ago}) : context.tr('cam_weak_signal'),
-          sub: small ? null : context.tr('cam_keep_scoring'),
+          sub: small ? null : context.tr(lost && l.batteryLow ? 'cam_lost_battery' : 'cam_keep_scoring'),
           fg: const Color(0xFF5C3600),
+          badge: _batteryBadge(l, const Color(0xFF5C3600), C.danger),
           onTap: widget.onManage,
           action: TextButton(onPressed: widget.onManage, child: Text(context.tr('cam_manage'))),
         );
       case CameraStatus.waiting:
         final mins = now.difference(l.createdAt).inMinutes;
+        // The camera page is open but not on air yet.
+        final open = l.seenAt != null && now.difference(l.seenAt!).inSeconds <= 10;
         return _bar(
           bg: C.g50,
           lead: Container(
               width: 10, height: 10, decoration: const BoxDecoration(color: C.success, shape: BoxShape.circle)),
-          title: context.tr('cam_waiting'),
+          title: open ? context.trr('cam_opened', {'device': _device(context, l)}) : context.tr('cam_waiting'),
           sub: mins < 1 ? context.tr('cam_link_just_now') : context.trr('cam_link_ago', {'n': '$mins'}),
           fg: C.ink,
           subFg: C.muted,
+          badge: open ? _batteryBadge(l, C.ink, C.danger) : null,
           onTap: widget.onManage,
           action: TextButton(onPressed: widget.onResend, child: Text(context.tr('cam_send_again'))),
         );
@@ -409,9 +446,25 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
       CameraStatus.lost => (context.tr('cam_lost'), const Color(0xFF8A5200)),
       _ => (context.tr('cam_waiting'), C.g700),
     };
+    final heard = l.seenAt != null && (st != CameraStatus.waiting || now.difference(l.seenAt!).inSeconds <= 10);
+    final b = l.battery;
     final rows = <(String, String)>[
-      if (st != CameraStatus.waiting) (context.tr('cam_device'), _device(context, l)),
+      if (heard) (context.tr('cam_device'), [_device(context, l), if (l.lens.isNotEmpty) l.lens].join(' · ')),
+      if (heard)
+        (
+          context.tr('cam_battery'),
+          b == null
+              ? context.tr('cam_battery_unknown')
+              : l.charging
+                  ? context.trr('cam_charging', {'n': '$b'})
+                  : l.batteryLow
+                      ? '$b%. ${context.tr('cam_battery_low')}'
+                      : '$b%'
+        ),
       if (st == CameraStatus.live) (context.tr('cam_quality'), _quality(context, l)),
+      if (st == CameraStatus.live && l.kbps > 0)
+        (context.tr('cam_upload'), ['${(l.kbps / 1000).toStringAsFixed(1)} Mbps', if (l.fps > 0) '${l.fps} fps'].join(' · ')),
+      if (heard && l.mic != null) (context.tr('cam_sound'), context.tr(l.mic! ? 'cam_sound_on' : 'cam_no_sound')),
       if (st != CameraStatus.waiting)
         (
           context.tr('cam_facebook'),
@@ -422,6 +475,7 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
           }
         ),
       if (l.reconnects > 0) (context.tr('cam_reconnects'), '${l.reconnects}'),
+      if (heard) (context.tr('cam_updated'), context.trr('cam_secs_ago', {'n': '${now.difference(l.seenAt!).inSeconds.clamp(0, 9999)}'})),
     ];
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),

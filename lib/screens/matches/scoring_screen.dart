@@ -16,7 +16,6 @@ import '../../theme/tokens.dart';
 import '../../public/share_sheet.dart';
 import '../../widgets/ds.dart';
 import 'scorecard_screen.dart';
-import 'go_live_screen.dart';
 import 'live_panel.dart';
 import '../../live/camera_link.dart';
 import '../../live/club_live.dart';
@@ -135,21 +134,6 @@ class _ScoringScreenState extends State<ScoringScreen> {
       _popup = null;
       _pushOverlay();
     });
-  }
-
-  Future<void> _goLive() async {
-    if (_camOn) {
-      toast(context, context.tr('cam_active_first'));
-      return;
-    }
-    if (!await requirePro(context)) return;
-    if (!mounted) return;
-    final ok = await Navigator.push<bool>(
-        context, MaterialPageRoute(builder: (_) => GoLiveScreen(matchId: m.id, innings: n)));
-    if (ok == true) {
-      setState(() {});
-      _pushOverlay();
-    }
   }
 
   Future<void> _endStream() async {
@@ -740,15 +724,12 @@ class _ScoringScreenState extends State<ScoringScreen> {
                   MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id, initialTab: 2)));
             } else if (v == 'end') {
               _add(const EndInnings());
-            } else if (v == 'live') {
-              _goLive();
             } else if (v == 'camera') {
               _cameraLink();
             }
           },
           itemBuilder: (_) => [
             PopupMenuItem(value: 'commentary', child: Text(context.tr('commentary'))),
-            if (!streaming && !_camOn) PopupMenuItem(value: 'live', child: Text(context.tr('go_live_fb'))),
             if (!streaming && _cam != null) PopupMenuItem(value: 'camera', child: Text(context.tr('cam_menu'))),
             PopupMenuItem(value: 'end', child: Text(context.tr('end_innings'))),
           ],
