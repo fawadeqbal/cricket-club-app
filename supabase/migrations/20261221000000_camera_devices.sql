@@ -45,11 +45,9 @@ create table if not exists public.camera_devices (
 );
 create index if not exists camera_devices_link on public.camera_devices (link_id, status);
 alter table public.camera_devices enable row level security;
-drop policy if exists "streamers read camera devices" on public.camera_devices;
 create policy "streamers read camera devices" on public.camera_devices
   for select using (has_club_role(club_id, array['owner', 'admin', 'scorer']));
-revoke all on public.camera_devices from anon, authenticated;
-grant select on public.camera_devices to authenticated;
+-- Table grants stay as for the other club tables: row level security decides.
 
 -- The device row for a page's key, if it has one.
 create or replace function relay_private.camera_device(p_link uuid, p_key text)
