@@ -293,6 +293,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Deletes the account on the server, then clears this phone like sign out.
+  Future<void> deleteAccount() async {
+    if (supabaseReady && SupabaseAuth.user != null) await SupabaseAuth.deleteAccount();
+    await signOut();
+  }
+
   /// Saves Supabase settings; the app must restart to use them.
   Future<void> saveBackend(String url, String key) async {
     await Env.save(url, key);

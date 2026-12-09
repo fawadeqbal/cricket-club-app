@@ -176,9 +176,43 @@ class MoreScreen extends StatelessWidget {
           onPressed: s.signOut,
           child: Text(context.tr('sign_out')),
         ),
+        if (s.connected)
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: C.danger),
+            onPressed: () => _deleteAccount(context, s),
+            child: Text(context.tr('delete_account')),
+          ),
         const SizedBox(height: 8),
         Text('Cricket Club Manager 1.0.0', style: T.help, textAlign: TextAlign.center),
       ]),
     );
+  }
+}
+
+/// Asks once, then deletes the account (a Google Play requirement for apps
+/// with sign-in).
+Future<void> _deleteAccount(BuildContext context, AppState s) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (_) => AlertDialog(
+      title: Text(context.tr('delete_account')),
+      content: Text(context.tr('delete_account_body')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: C.danger),
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(context.tr('delete_account')),
+        ),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  final failed = context.tr('delete_account_failed');
+  try {
+    await s.deleteAccount();
+  } catch (_) {
+    messenger.showSnackBar(SnackBar(content: Text(failed)));
   }
 }
