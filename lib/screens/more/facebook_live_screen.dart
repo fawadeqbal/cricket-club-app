@@ -15,7 +15,7 @@ import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
-import '../matches/live_destinations.dart' show destinationTitle;
+import '../matches/live_destinations.dart' show audienceLabel, destinationTitle, pickAudience;
 
 const fbBlue = Color(0xFF1877F2);
 const _kinds = ['page', 'profile', 'group'];
@@ -164,6 +164,8 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
     final act = await showAppSheet<String>(context, FbPageSheet(dest: d, isDefault: isDefault));
     if (!mounted || act == null) return;
     switch (act) {
+      case 'audience':
+        if (await pickAudience(context, s!, d) && mounted) setState(() {});
       case 'reconnect':
         await _connect(profile: d.kind == 'profile');
       case 'key':
@@ -466,7 +468,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
 
 /// "Connected · goes live by itself", or the kind and the key's last four.
 String _pageLine(BuildContext context, LiveDestination d) => d.connected
-    ? context.tr(d.kind == 'profile' ? 'fbl_connected_profile_sub' : 'fbl_connected_sub')
+    ? context.tr(d.kind == 'profile' ? 'fbl_conn_profile_aud' : 'fbl_conn_page_aud', {'aud': audienceLabel(context, d)})
     : context.tr('fbl_key_ends', {'kind': context.tr('dest_${d.kind}'), 'k': _last4(d.key)});
 
 Widget _lockLine(String text) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -808,7 +810,8 @@ class _FbKeyPasteScreenState extends State<FbKeyPasteScreen> {
 }
 
 /// Tap a page: change its key (or connect it again), rename it, make it the
-/// default, remove it. Pops 'key', 'reconnect', 'rename', 'default' or 'remove'.
+/// default, remove it. Pops 'key', 'audience', 'reconnect', 'rename', 'default'
+/// or 'remove'.
 class FbPageSheet extends StatelessWidget {
   final LiveDestination dest;
   final bool isDefault;
@@ -847,6 +850,8 @@ class FbPageSheet extends StatelessWidget {
             ),
           ]),
           const SizedBox(height: 8),
+          if (dest.connected)
+            act('audience', Icons.visibility_outlined, context.tr('fbl_audience'), sub: audienceLabel(context, dest)),
           if (dest.connected)
             act('reconnect', Icons.link, context.tr('fbl_reconnect'),
                 sub: context.tr(dest.kind == 'profile' ? 'fbl_reconnect_profile_sub' : 'fbl_reconnect_sub'))

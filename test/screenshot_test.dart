@@ -303,6 +303,12 @@ void main() {
   testWidgets('fb_live_profile_sheet', (t) => fb(t, 'fb_live_profile_sheet', const FacebookLiveScreen(),
       club: clubRow(dest: '5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'), prefs: clubProfile,
       then: (t) => t.tap(find.text('Bilal Ahmed'))));
+  testWidgets('fb_live_audience', (t) => fb(t, 'fb_live_audience', const FacebookLiveScreen(),
+      club: clubRow(dest: '5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'), prefs: clubProfile, then: (t) async {
+    await t.tap(find.text('Bilal Ahmed'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Who can watch'));
+  }));
   testWidgets('fb_start_ready', (t) => fb(t, 'fb_start_ready', startStep(FbStartChoice()),
       club: clubRow(), prefs: clubPages, pro: true));
   testWidgets('fb_start_camera_closed', (t) => fb(t, 'fb_start_camera_closed', startStep(FbStartChoice()),
