@@ -94,7 +94,7 @@ class OverlayGraphic {
       for (final f in inn.fow)
         '${f.wicket}-${f.score} (${_first(m.playerName(f.player))}, ${_overs(f.legalBalls, bpo)})'
     ];
-    final (foot, footSub) = _footFor(m, n, inn);
+    final foot = _footFor(m, n, inn);
     return OverlayGraphic(GraphicKind.batting, {
       'tag': inn.isComplete && n.isEven ? 'INNINGS BREAK' : 'BATTING',
       'title': '${m.team(bat)} · Batting',
@@ -106,7 +106,7 @@ class OverlayGraphic {
       'extrasText': extras.join(', '),
       'fow': fow.join(' · '),
       'foot': foot,
-      'footSub': footSub,
+      'footSub': '',
     });
   }
 
@@ -114,9 +114,12 @@ class OverlayGraphic {
     final inn = m.inningsAt(n);
     final bat = m.battingSide(n), bowl = m.other(bat);
     final bpo = inn.rules.ballsPerOver;
-    final dots = <String, int>{};
+    final dots = <String, int>{}, fours = <String, int>{}, sixes = <String, int>{};
     for (final l in inn.log) {
       final b = l.ball;
+      final off = _offBat(b);
+      if (b.boundary && off == 4) fours[l.bowler] = (fours[l.bowler] ?? 0) + 1;
+      if (b.boundary && off == 6) sixes[l.bowler] = (sixes[l.bowler] ?? 0) + 1;
       if (!b.legal) continue;
       if (b.extra != Extra.none || b.runs == 0) dots[l.bowler] = (dots[l.bowler] ?? 0) + 1;
     }
@@ -132,6 +135,10 @@ class OverlayGraphic {
     }
     final mostDots = dots.entries.fold<MapEntry<String, int>?>(null, (a, b) => a == null || b.value > a.value ? b : a);
     final totalDots = dots.values.fold<int>(0, (a, b) => a + b);
+    final eco = cards.where((c) => c.legalBalls >= bpo).fold<BowlerCard?>(
+        null, (a, b) => a == null || b.economy(bpo) < a.economy(bpo) ? b : a);
+    int sum(Map<String, int> v) => v.values.fold<int>(0, (a, b) => a + b);
+    final x = inn.extras;
     return OverlayGraphic(GraphicKind.bowling, {
       'tag': 'BOWLING',
       'title': '${m.team(bowl)} bowling to ${m.team(bat)}',
@@ -147,6 +154,10 @@ class OverlayGraphic {
             'w': c.wickets,
             'econ': c.economy(bpo).toStringAsFixed(2),
             'dots': dots[c.id] ?? 0,
+            '4s': fours[c.id] ?? 0,
+            '6s': sixes[c.id] ?? 0,
+            'wd': c.wides,
+            'nb': c.noBalls,
             'top': c == best && c.wickets > 0,
             'on': c.id == inn.bowler,
           }
@@ -156,10 +167,17 @@ class OverlayGraphic {
       'facts': [
         if (best != null) ['Best spell', '${_first(m.playerName(best.id))} ${best.wickets}-${best.runs}'],
         if (mostDots != null && mostDots.value > 0) ['Most dots', '${_first(m.playerName(mostDots.key))} ${mostDots.value}'],
+        if (eco != null && cards.length > 1) ['Best economy', '${_first(m.playerName(eco.id))} ${eco.economy(bpo).toStringAsFixed(2)}'],
         if (big >= 0) ['Biggest over', '${perOver[big]} runs (${_nth(big + 1)})'],
       ],
-      'foot': 'Dot balls $totalDots · Extras ${inn.extras.total}',
-      'footSub': 'Red dot = wicket in that over',
+      'foot': [
+        ['Dots', inn.legalBalls == 0 ? '$totalDots' : '$totalDots (${(totalDots * 100 / inn.legalBalls).round()}%)'],
+        ['Maidens', '${cards.fold<int>(0, (a, c) => a + c.maidens)}'],
+        ['4s / 6s', '${sum(fours)} / ${sum(sixes)}'],
+        ['Extras', '${x.total}'],
+        ['Wd / Nb', '${x.wides} / ${x.noBalls}'],
+      ],
+      'footSub': 'wicket',
     });
   }
 
@@ -204,6 +222,13 @@ class OverlayGraphic {
       'perOver': w.perOver,
       'wkOvers': w.wicketOvers,
       'stats': stats,
+      'foot': [
+        ['Score', '${inn.score}/${inn.wickets} (${inn.oversText})'],
+        ['Dots', '${balls.where((b) => b.legal && b.total == 0).length}'],
+        ['4s / 6s', '${balls.where((b) => b.boundary && _offBat(b) == 4).length} / ${balls.where((b) => b.boundary && _offBat(b) == 6).length}'],
+        ['Extras', '${balls.fold<int>(0, (a, b) => a + b.total - _offBat(b))}'],
+        ?_last5(inn),
+      ],
     });
   }
 
@@ -239,7 +264,14 @@ class OverlayGraphic {
       'wkOvers': w.wicketOvers,
       'powerplay': _powerplay(inn.rules.overs),
       'projections': proj,
-      'foot': 'Solid line is the real innings. Dashed lines show where it ends at each run rate.',
+      'foot': [
+        ['CRR', crr.toStringAsFixed(2)],
+        ['Wkts in hand', '${inn.wicketLimit - inn.wickets}'],
+        ?_pp(inn),
+        ?_last5(inn),
+        _bound(inn),
+        ?_stand(inn),
+      ],
     });
   }
 
@@ -276,7 +308,14 @@ class OverlayGraphic {
       ],
       'ahead': ahead,
       'reaches': proj >= target,
-      'foot': 'Grey is the $setter innings, blue is the chase. Blue dashes: where the chase ends at its current rate. Red dashes: the target.',
+      'foot': [
+        ['Target', '$target'],
+        ['Wkts in hand', '${inn.wicketLimit - inn.wickets}'],
+        ?_pp(inn),
+        ?_last5(inn),
+        _bound(inn),
+        ?_stand(inn),
+      ],
     });
   }
 
@@ -322,7 +361,13 @@ class OverlayGraphic {
         ['Wickets left', '${inn.wicketLimit - inn.wickets}'],
         ['Current rate', inn.runRate.toStringAsFixed(2)],
       ],
-      'foot': 'Estimate from runs needed, balls left and wickets in hand. Red dots are wickets.',
+      'foot': [
+        ['Target', '${inn.rules.target}'],
+        ['${_initials(setter)} at ${inn.oversText} ov', '${_scoreAt(first, inn.legalBalls)}/${_wktsAfter(first, inn.legalBalls)}'],
+        ?_last5(inn),
+        ?_stand(inn),
+        _bound(inn),
+      ],
     });
   }
 
@@ -374,17 +419,24 @@ class OverlayGraphic {
     final cur = inn.partnerships.last;
     final curParts = parts.isEmpty ? (0, 0, 0, 0) : parts.last;
     final best = inn.partnerships.fold<Partnership?>(null, (a, b) => a == null || b.runs > a.runs ? b : a);
+    final bpo = inn.rules.ballsPerOver;
+    final tot = math.max(1, curParts.$1 + curParts.$3);
+    String? sr(int r, int b) => b == 0 ? null : (r * 100 / b).toStringAsFixed(1);
+    final (f4, f6) = _standBoundaries(inn, inn.partnerships.length - 1);
+    final done = inn.partnerships.where((p) => p.balls > 0).toList();
     return OverlayGraphic(GraphicKind.partnership, {
       'tag': 'PARTNERSHIP',
       'title': '${m.team(m.battingSide(n))} · ${_nth(inn.partnerships.length)} wicket',
       'score': '${cur.runs}',
       'scoreSub': '(${cur.balls} balls)',
       'current': {
-        'a': {'name': m.playerName(cur.a), 'runs': curParts.$1, 'balls': curParts.$2},
-        'b': {'name': m.playerName(cur.b), 'runs': curParts.$3, 'balls': curParts.$4},
+        'a': {'name': m.playerName(cur.a), 'runs': curParts.$1, 'balls': curParts.$2, 'sr': sr(curParts.$1, curParts.$2), 'pct': (curParts.$1 * 100 / tot).round()},
+        'b': {'name': m.playerName(cur.b), 'runs': curParts.$3, 'balls': curParts.$4, 'sr': sr(curParts.$3, curParts.$4), 'pct': (curParts.$3 * 100 / tot).round()},
+        'fours': f4,
+        'sixes': f6,
         'runs': cur.runs,
         'balls': cur.balls,
-        'rate': cur.balls == 0 ? '-' : (cur.runs * inn.rules.ballsPerOver / cur.balls).toStringAsFixed(2),
+        'rate': cur.balls == 0 ? '-' : (cur.runs * bpo / cur.balls).toStringAsFixed(2),
       },
       'list': [
         for (final (i, p) in inn.partnerships.indexed)
@@ -396,7 +448,12 @@ class OverlayGraphic {
             'now': i == inn.partnerships.length - 1 && !inn.isComplete,
           }
       ],
-      'foot': best == null ? '' : 'Best stand: ${best.runs} (${best.balls}) · ${_first(m.playerName(best.a))} & ${_first(m.playerName(best.b))}',
+      'foot': [
+        if (best != null && best.runs > 0) ['Best', '${best.runs} (${best.balls}) ${_first(m.playerName(best.a))} & ${_first(m.playerName(best.b))}'],
+        if (done.isNotEmpty) ['Avg stand', (done.fold<int>(0, (a, p) => a + p.runs) / done.length).toStringAsFixed(1)],
+        ['50+ stands', '${inn.partnerships.where((p) => p.runs >= 50).length}'],
+        ['Score', '${inn.score}/${inn.wickets} (${inn.oversText})'],
+      ],
     });
   }
 
@@ -408,10 +465,20 @@ class OverlayGraphic {
         (inn.striker != null && inn.batters.containsKey(inn.striker)
             ? inn.striker!
             : inn.batters.values.where((c) => c.balls > 0).last.id);
+    final c = inn.batters[id]!;
+    final p = inn.currentPartnership;
+    final byBall = (_innings(m, inn, id)['byBall'] as List).cast<int>();
+    final last10 = byBall.length <= 10 ? null : byBall.sublist(byBall.length - 10).fold<int>(0, (a, b) => a + b);
     return OverlayGraphic(GraphicKind.batter, {
       'tag': 'BATTER',
       ..._innings(m, inn, id),
       'career': career?.call(id),
+      'foot': [
+        [_initials(m.team(m.battingSide(n))), '${inn.score}/${inn.wickets} (${inn.oversText})'],
+        if (p != null && !inn.isComplete && (p.a == id || p.b == id)) ['P\'ship', '${p.runs} (${p.balls})'],
+        ..._batterFacts(c, byBall),
+        if (last10 != null) ['Last 10 balls', '$last10'],
+      ],
     });
   }
 
@@ -430,6 +497,15 @@ class OverlayGraphic {
       'bowler': bw == null ? '' : '${m.playerName(bw.id)} ${bw.wickets}-${bw.runs} (${bw.overs(bpo)})',
       'broke': broke == null ? '' : '${broke.runs} (${broke.balls}) with ${m.playerName(broke.a == f.player ? broke.b : broke.a)}',
       'teamScore': '${m.team(m.battingSide(n))} ${inn.score}/${inn.wickets}',
+      'foot': [
+        [_initials(m.team(m.battingSide(n))), '${inn.score}/${inn.wickets} (${inn.oversText})'],
+        if (inn.runsNeeded != null && inn.ballsLeft != null)
+          ['Need', '${inn.runsNeeded} off ${inn.ballsLeft}']
+        else
+          ['CRR', inn.runRate.toStringAsFixed(2)],
+        ['Wkts left', '${inn.wicketLimit - inn.wickets}'],
+        if (c != null) ..._batterFacts(c, (_innings(m, inn, f.player)['byBall'] as List).cast<int>()),
+      ],
     });
   }
 
@@ -525,6 +601,22 @@ class OverlayGraphic {
         'bowl': [for (final c in bowls.take(2)) [m.playerName(c.id), '${c.wickets}-${c.runs}', c.overs(bpo)]],
       });
     }
+    // Match-wide leaders, as on a TV result card.
+    BatterCard? topBat;
+    BowlerCard? topBowl;
+    var fours = 0, sixes = 0, extras = 0;
+    for (var i = 0; i < m.mainInnings; i++) {
+      final inn = m.inningsAt(i);
+      extras += inn.extras.total;
+      for (final c in inn.batters.values) {
+        fours += c.fours;
+        sixes += c.sixes;
+        if (topBat == null || c.runs > topBat.runs || (c.runs == topBat.runs && c.balls < topBat.balls)) topBat = c;
+      }
+      for (final b in inn.bowlers.values.where((b) => b.legalBalls > 0)) {
+        if (topBowl == null || b.wickets > topBowl.wickets || (b.wickets == topBowl.wickets && b.runs < topBowl.runs)) topBowl = b;
+      }
+    }
     final pom = m.awards['pom'];
     final done = m.status == MatchStatus.completed && m.result.isNotEmpty;
     return OverlayGraphic(GraphicKind.summary, {
@@ -533,30 +625,107 @@ class OverlayGraphic {
       'sub': m.format,
       'innings': rows,
       'pom': pom == null ? '' : m.playerName(pom),
-      'foot': done ? 'Thanks for watching' : 'Match in progress',
+      'foot': [
+        if (!done) ['Status', 'In progress'],
+        if (topBat != null && topBat.runs > 0) ['Top score', '${_first(m.playerName(topBat.id))} ${topBat.runs}${topBat.isOut ? '' : '*'} (${topBat.balls})'],
+        if (topBowl != null && topBowl.wickets > 0) ['Best bowling', '${_first(m.playerName(topBowl.id))} ${topBowl.wickets}-${topBowl.runs}'],
+        ['4s / 6s', '$fours / $sixes'],
+        ['Extras', '$extras'],
+      ],
     });
   }
 
   // ------------------------------------------------------------ helpers
 
-  static (String, String) _footFor(MatchRecord m, int n, Innings inn) {
+  /// The fact strip under the batting card.
+  static List<List<String>> _footFor(MatchRecord m, int n, Innings inn) {
+    final bpo = inn.rules.ballsPerOver;
+    final head = <List<String>>[];
     if (n.isEven && inn.isComplete && m.status != MatchStatus.completed) {
       final target = inn.score + 1;
-      final balls = inn.rules.overs * inn.rules.ballsPerOver;
-      final chaser = m.team(m.other(m.battingSide(n)));
-      return (
-        balls > 0 ? '$chaser need $target from $balls balls' : '$chaser need $target to win',
-        balls > 0 ? 'Required rate ${(target * inn.rules.ballsPerOver / balls).toStringAsFixed(2)}' : '',
-      );
+      final balls = inn.rules.overs * bpo;
+      head.add(['Target', '$target']);
+      if (balls > 0) head.add(['RRR', (target * bpo / balls).toStringAsFixed(2)]);
+    } else if (inn.runsNeeded != null && !inn.isComplete) {
+      head.add(['Need', '${inn.runsNeeded} off ${inn.ballsLeft ?? '-'}']);
+      if (inn.requiredRate != null) head.add(['RRR', inn.requiredRate!.toStringAsFixed(2)]);
+      head.add(['CRR', inn.runRate.toStringAsFixed(2)]);
+    } else {
+      head.add([inn.isComplete ? 'RR' : 'CRR', inn.runRate.toStringAsFixed(2)]);
+      if (!inn.isComplete && inn.rules.overs > 0 && inn.legalBalls > 0) head.add(['Proj', '${projectAt(inn, inn.runRate)}']);
+      if (!inn.isComplete && _stand(inn) != null) head.add(_stand(inn)!);
     }
-    if (inn.runsNeeded != null && !inn.isComplete) {
-      return (
-        'Need ${inn.runsNeeded} from ${inn.ballsLeft ?? '-'} balls',
-        inn.requiredRate == null ? '' : 'Required rate ${inn.requiredRate!.toStringAsFixed(2)}',
-      );
+    return [
+      ...head,
+      ?_pp(inn),
+      ?_last5(inn),
+      _bound(inn),
+      if (inn.legalBalls > 0) ['Dot %', '${(_dotBalls(inn) * 100 / inn.legalBalls).round()}%'],
+    ];
+  }
+
+  /// Runs off the bat from one ball.
+  static int _offBat(Ball b) => b.extra == Extra.none || (b.extra == Extra.noBall && b.nbRunsAs == Extra.none) ? b.runs : 0;
+
+  /// The score after the first [legal] legal balls.
+  static int _scoreAt(Innings inn, int legal) {
+    var s = 0;
+    for (final l in inn.log) {
+      if (l.legalBallsBefore < legal) s = l.score;
     }
+    return s;
+  }
+
+  static String _phase(Innings inn, int from, int to) =>
+      '${_scoreAt(inn, to) - _scoreAt(inn, from)}/${_wktsAfter(inn, to) - _wktsAfter(inn, from)}';
+
+  static List<String>? _pp(Innings inn) {
+    final pp = _powerplay(inn.rules.overs) * inn.rules.ballsPerOver;
+    if (pp == 0 || inn.legalBalls == 0) return null;
+    return ['Powerplay', _phase(inn, 0, math.min(pp, inn.legalBalls))];
+  }
+
+  static List<String>? _last5(Innings inn) {
+    final five = 5 * inn.rules.ballsPerOver;
+    if (inn.legalBalls < five + inn.rules.ballsPerOver) return null;
+    return ['Last 5 ov', _phase(inn, inn.legalBalls - five, inn.legalBalls)];
+  }
+
+  static List<String> _bound(Innings inn) {
+    var f = 0, s = 0;
+    for (final c in inn.batters.values) {
+      f += c.fours;
+      s += c.sixes;
+    }
+    return ['4s / 6s', '$f / $s'];
+  }
+
+  static List<String>? _stand(Innings inn) {
     final p = inn.currentPartnership;
-    return (p == null || inn.isComplete ? '' : 'Partnership ${p.runs} (${p.balls})', 'Run rate ${inn.runRate.toStringAsFixed(2)}');
+    if (p == null || inn.isComplete) return null;
+    return ["P'ship", '${p.runs} (${p.balls})'];
+  }
+
+  static int _dotBalls(Innings inn) => inn.log.where((l) => l.ball.legal && l.ball.total == 0).length;
+
+  /// Boundary share and dot share of one batter's innings.
+  static List<List<String>> _batterFacts(BatterCard c, List<int> byBall) => [
+        if (c.runs > 0) ['Boundary %', '${((c.fours * 4 + c.sixes * 6) * 100 / c.runs).round()}%'],
+        if (byBall.isNotEmpty) ['Dot %', '${(byBall.where((r) => r == 0).length * 100 / byBall.length).round()}%'],
+      ];
+
+  /// Fours and sixes hit in the [i]th partnership.
+  static (int, int) _standBoundaries(Innings inn, int i) {
+    var f = 0, s = 0, wk = 0;
+    for (final l in inn.log) {
+      final at = math.min(wk, inn.partnerships.length - 1);
+      wk = l.wickets;
+      if (at != i || !l.ball.boundary) continue;
+      final off = _offBat(l.ball);
+      if (off == 4) f++;
+      if (off == 6) s++;
+    }
+    return (f, s);
   }
 
   static int _wktsAfter(Innings inn, int legal) =>

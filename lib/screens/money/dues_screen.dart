@@ -88,7 +88,7 @@ class _DuesScreenState extends State<DuesScreen> {
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   StatusBadge(context.tr(d.overdue ? 'overdue' : 'due'),
                       d.overdue ? BadgeKind.over : BadgeKind.due),
-                  PopupMenuButton<String>(
+                  AppMenuButton<String>(
                     onSelected: (v) {
                       if (v == 'paid') {
                         Navigator.push(
@@ -104,9 +104,9 @@ class _DuesScreenState extends State<DuesScreen> {
                         ExportService.whatsapp(_text(s, d), phone: d.member.phone);
                       }
                     },
-                    itemBuilder: (_) => [
-                      PopupMenuItem(value: 'paid', child: Text(context.tr('mark_paid'))),
-                      PopupMenuItem(value: 'wa', child: Text(context.tr('send_whatsapp'))),
+                    items: [
+                      AppMenuItem(value: 'paid', icon: Icons.check_circle_outline, label: context.tr('mark_paid')),
+                      AppMenuItem(value: 'wa', icon: Icons.chat_outlined, label: context.tr('send_whatsapp')),
                     ],
                   ),
                 ]),

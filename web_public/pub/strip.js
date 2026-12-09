@@ -984,8 +984,24 @@
     rect(c, x, y, w, h, K.night);
     var sw = sub ? measure(c, sub, inter(14, 500)) : 0;
     if (sub) textC(c, sub, inter(14, 500), G.soft, x + w - 24 - sw, y + h / 2);
-    textC(c, t || '', gold ? grot(17, 700) : inter(14, 500), gold ? K.gold : K.white, x + 24, y + h / 2, w - 72 - sw);
+    if (Array.isArray(t)) gFacts(c, x + 24, y, x + w - 24 - (sw ? sw + 32 : 0), h, t, gold);
+    else textC(c, t || '', gold ? grot(17, 700) : inter(14, 500), gold ? K.gold : K.white, x + 24, y + h / 2, w - 72 - sw);
     return h;
+  }
+
+  // A broadcast fact strip: LABEL value | LABEL value ... Facts that do not
+  // fit are left off whole, never cut. Mirrors _facts in graphics_painter.dart.
+  function gFacts(c, x, y, right, h, t, gold) {
+    var fx = x;
+    for (var i = 0; i < t.length; i++) {
+      var l = String(t[i][0]).toUpperCase(), v = String(t[i][1]);
+      var lw = measure(c, l, inter(11, 700), 1), cw = lw + 8 + measure(c, v, grot(17, 700));
+      if (fx + cw > right) break;
+      if (i) rect(c, fx - 14, y + 10, 1, h - 20, 'rgba(255,255,255,0.2)');
+      textC(c, l, inter(11, 700), G.soft, fx, y + h / 2 + 1, 2000, 1);
+      textC(c, v, grot(17, 700), gold && i === 0 ? K.gold : K.white, fx + lw + 8, y + h / 2);
+      fx += cw + 28;
+    }
   }
 
   function gLab(c, t, x, y) { text(c, String(t || '').toUpperCase(), inter(11, 700), K.muted, x, y, 2000, 1.2); }
@@ -1157,17 +1173,18 @@
     var y = GBOTTOM - h;
     gPanel(c, x, y, w, h);
     var yy = y + gHead(c, x, y, w, g);
-    var cols = [44, 40, 46, 40, 70, 60], right = x + w - 24;
+    var cols = [44, 40, 46, 40, 66, 50, 40, 40, 44, 44], right = x + w - 24;
     rect(c, x, yy, w, 26, K.g50);
     text(c, 'BOWLER', inter(11, 700), K.muted, x + 24, yy + 8, 2000, 1);
-    gCols(c, cols, right, yy + 8, ['O', 'M', 'R', 'W', 'ECON', 'DOTS'], inter(11, 700), K.muted);
+    gCols(c, cols, right, yy + 8, ['O', 'M', 'R', 'W', 'ECON', '0s', '4s', '6s', 'WD', 'NB'], inter(11, 700), K.muted);
     yy += 26;
     rows.forEach(function (r, i) {
       if (r.top) rect(c, x, yy, w, rowH, G.hi);
       if (i) rect(c, x + 24, yy, w - 48, 1, G.faint);
-      text(c, r.name + (r.on ? ' •' : ''), inter(15, r.top ? 700 : 500), K.ink, x + 24, yy + 6, 400);
-      gCols(c, cols, right, yy + 5, [r.o, r.m, r.r, r.w, r.econ, r.dots],
-        [inter(14, 500), inter(14, 500), inter(14, 500), grot(17, 700), inter(14, 500), inter(14, 500)], K.ink);
+      text(c, r.name + (r.on ? ' •' : ''), inter(15, r.top ? 700 : 500), K.ink, x + 24, yy + 6, 380);
+      var n = inter(14, 500);
+      gCols(c, cols, right, yy + 5, [r.o, r.m, r.r, r.w, r.econ, r.dots, r['4s'], r['6s'], r.wd, r.nb],
+        [n, n, n, grot(17, 700), n, n, n, n, n, n], K.ink);
       yy += rowH;
     });
     rect(c, x, yy, w, 1, G.faint);
@@ -1202,7 +1219,8 @@
   function gOver(c, x, w, g) {
     // A narrower card on the left, like the TV end-of-over panel.
     w = 640; x = 32;
-    var chartH = 110, h = 58 + 58 + chartH + 12 + 64;
+    var footH = Array.isArray(g.foot) && g.foot.length ? 38 : 0;
+    var chartH = 110, h = 58 + 58 + chartH + 12 + 64 + footH;
     var y = GBOTTOM - h;
     gPanel(c, x, y, w, h);
     var yy = y + gHead(c, x, y, w, { kind: 'over', tag: g.tag, title: g.title, score: g.score });
@@ -1215,6 +1233,7 @@
     manhattan(c, x + 16, yy + 14, w - 40, chartH - 14, g.perOver, g.wkOvers, 0);
     yy += chartH + 12;
     gStats(c, x, yy, w, (g.stats || []).concat(g.partnership ? [['Partnership', g.partnership]] : []), 64);
+    if (footH) gFoot(c, x, yy + 64, w, g.foot, '', false);
   }
 
   function gProjected(c, x, w, g) {
@@ -1279,7 +1298,7 @@
   }
 
   function gPredictor(c, x, w, g) {
-    var wormH = 190, h = 58 + 70 + 24 + wormH + 64 + 34;
+    var wormH = 190, h = 58 + 70 + 24 + wormH + 64 + 38;
     var y = GBOTTOM - h;
     gPanel(c, x, y, w, h);
     var yy = y + gHead(c, x, y, w, g);
@@ -1322,8 +1341,7 @@
     }
     yy += wormH;
     yy += gStats(c, x, yy, w, g.stats, 64);
-    rect(c, x, yy, w, 34, K.night);
-    textC(c, g.foot || '', inter(13, 500), G.soft, x + 24, yy + 17, w - 48);
+    gFoot(c, x, yy, w, g.foot, '', false);
   }
 
   function gSummary(c, x, w, g) {
@@ -1489,7 +1507,8 @@
     }
     yy += bodyH;
     if (k) { careerRow(c, x, yy, w, k); yy += 76; }
-    gFoot(c, x, yy, w, wicket ? g.teamScore : (g.team || ''), wicket ? '' : 'Runs ' + g.runs + ' · Balls ' + g.balls, wicket);
+    if (Array.isArray(g.foot)) gFoot(c, x, yy, w, g.foot, '', true);
+    else gFoot(c, x, yy, w, wicket ? g.teamScore : (g.team || ''), wicket ? '' : 'Runs ' + g.runs + ' · Balls ' + g.balls, wicket);
   }
 
   function gPartnership(c, x, w, g) {
@@ -1509,8 +1528,10 @@
       text(c, sc, grot(18, 700), K.ink, x + lw - 24 - sw, py - 1);
       rect(c, x + 24, py + 26, lw - 48, 12, K.g50, 6);
       rect(c, x + 24, py + 26, Math.max(6, (lw - 48) * p.runs / tot), 12, i ? G.blue : '#0F5C46', 6);
+      if (p.sr != null) text(c, 'SR ' + p.sr + '  ·  ' + p.pct + '% of stand', inter(12, 500), K.muted, x + 24, py + 42, lw - 48);
     });
-    text(c, 'Run rate ' + (cur.rate || '-'), inter(14, 500), K.muted, x + 24, yy + 172);
+    text(c, ['RR ' + (cur.rate || '-')].concat(cur.fours != null ? ['4s ' + cur.fours] : [], cur.sixes != null ? ['6s ' + cur.sixes] : []).join('   ·   '),
+      inter(14, 600), K.ink, x + 24, yy + 172);
     var rx = x + lw;
     rect(c, rx, yy, 1, bodyH, G.faint);
     gLab(c, 'Every stand this innings', rx + 24, yy + 16);

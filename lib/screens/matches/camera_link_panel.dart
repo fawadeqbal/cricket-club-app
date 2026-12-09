@@ -122,8 +122,12 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
       color: bg,
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(compact ? 10 : 14, compact ? 4 : 8, 8, compact ? 4 : 8),
+        // One thin line, but never under a thumb's 48.
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          alignment: Alignment.center,
+          child: Padding(
+          padding: EdgeInsets.fromLTRB(compact ? 10 : 14, compact ? 2 : 8, 8, compact ? 2 : 8),
           // On a narrow phone the status pill says enough: the title would be
           // squeezed to a letter or two per line, so it is left out and the
           // pill itself shortens if it must.
@@ -152,6 +156,7 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
             ]);
           }),
         ),
+        ),
       ),
     );
   }
@@ -165,10 +170,11 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
     ButtonStyle tight(Color bg, Color fg) => FilledButton.styleFrom(
           backgroundColor: bg,
           foregroundColor: fg,
-          minimumSize: Size(0, small ? 34 : 40),
+          minimumSize: Size(0, small ? 30 : 40),
           padding: const EdgeInsets.symmetric(horizontal: 12),
           textStyle: T.inter(13, 600, fg),
         );
+    final textTight = small ? TextButton.styleFrom(minimumSize: const Size(0, 30)) : null;
 
     if (l == null) {
       return _bar(
@@ -229,7 +235,7 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
           fg: const Color(0xFF5C3600),
           badge: _batteryBadge(l, const Color(0xFF5C3600), C.danger),
           onTap: widget.onManage,
-          action: TextButton(onPressed: widget.onManage, child: Text(context.tr('cam_manage'))),
+          action: TextButton(style: textTight, onPressed: widget.onManage, child: Text(context.tr('cam_manage'))),
         );
       case CameraStatus.waiting:
         final mins = now.difference(l.createdAt).inMinutes;
@@ -246,7 +252,7 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
           badge: open ? _batteryBadge(l, C.ink, C.danger) : null,
           onTap: widget.onManage,
           leadSaysIt: false, // the lead is only a dot
-          action: TextButton(onPressed: widget.onResend, child: Text(context.tr('cam_send_again'))),
+          action: TextButton(style: textTight, onPressed: widget.onResend, child: Text(context.tr('cam_send_again'))),
         );
       case CameraStatus.ended:
         return const SizedBox.shrink();
@@ -425,22 +431,15 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
   }
 
   Future<void> _end() async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(context.tr('end_stream_q')),
-        content: Text(context.tr('cam_end_body')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: C.danger),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.tr('end_stream')),
-          ),
-        ],
-      ),
+    final yes = await confirmDialog(
+      context,
+      icon: Icons.stop_circle_outlined,
+      danger: true,
+      title: context.tr('end_stream_q'),
+      body: context.tr('cam_end_body'),
+      yes: context.tr('end_stream'),
     );
-    if (yes != true || !mounted) return;
+    if (!yes || !mounted) return;
     try {
       await widget.controller.end();
       if (mounted) Navigator.pop(context);

@@ -509,22 +509,16 @@ class _ClubPanelState extends State<_ClubPanel> {
               onPressed: busy
                   ? null
                   : () async {
-                      final ok = await showDialog<bool>(
-                        context: context,
-                        builder: (_) => AlertDialog(
-                          title: Text('Suspend ${c.name}?'),
-                          content: const Text('Members keep read access but cannot add entries or score matches.'),
-                          actions: [
-                            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-                            FilledButton(
-                              style: FilledButton.styleFrom(backgroundColor: C.danger),
-                              onPressed: () => Navigator.pop(context, true),
-                              child: const Text('Suspend'),
-                            ),
-                          ],
-                        ),
+                      final ok = await confirmDialog(
+                        context,
+                        title: 'Suspend ${c.name}?',
+                        body: 'Members keep read access but cannot add entries or score matches.',
+                        yes: 'Suspend',
+                        no: 'Cancel',
+                        danger: true,
+                        icon: Icons.block,
                       );
-                      if (ok == true) await _do(() => s.run((r) => r.setStatus(c.id, 'suspended', 'admin')), 'Club suspended');
+                      if (ok) await _do(() => s.run((r) => r.setStatus(c.id, 'suspended', 'admin')), 'Club suspended');
                     },
             )
           else
@@ -541,22 +535,19 @@ class _ClubPanelState extends State<_ClubPanel> {
   Future<void> _recordPayment(BuildContext context, AdminState s, AdminClub c) async {
     final amount = TextEditingController(text: '${s.proPrice}');
     final note = TextEditingController(text: 'JazzCash · Pro monthly');
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text('Payment from ${c.name}'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: amount, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (PKR)')),
-          const SizedBox(height: 8),
-          TextField(controller: note, decoration: const InputDecoration(labelText: 'Note')),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Record')),
-        ],
-      ),
+    final ok = await confirmDialog(
+      context,
+      icon: Icons.payments_outlined,
+      title: 'Payment from ${c.name}',
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: amount, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (PKR)')),
+        const SizedBox(height: 8),
+        TextField(controller: note, decoration: const InputDecoration(labelText: 'Note')),
+      ]),
+      yes: 'Record',
+      no: 'Cancel',
     );
-    if (ok == true) {
+    if (ok) {
       await _do(() => s.run((r) => r.recordPayment(c.id, int.tryParse(amount.text) ?? 0, note.text)), 'Payment recorded');
     }
   }

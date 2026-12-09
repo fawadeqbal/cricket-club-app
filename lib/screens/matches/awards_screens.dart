@@ -88,23 +88,19 @@ class _PlayerOfMatchScreenState extends State<PlayerOfMatchScreen> {
 
   Future<void> _custom(MatchRecord m, List<PlayerMatch> rank) async {
     final title = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(context.tr('custom_award')),
-        content: TextField(
-          controller: title,
-          autofocus: true,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: InputDecoration(hintText: context.tr('custom_award_hint')),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.tr('next'))),
-        ],
+    final ok = await confirmDialog(
+      context,
+      icon: Icons.emoji_events_outlined,
+      title: context.tr('custom_award'),
+      content: TextField(
+        controller: title,
+        autofocus: true,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: InputDecoration(hintText: context.tr('custom_award_hint')),
       ),
+      yes: context.tr('next'),
     );
-    if (ok == true && title.text.trim().isNotEmpty) await _pickFor(title.text.trim(), m, rank);
+    if (ok && title.text.trim().isNotEmpty) await _pickFor(title.text.trim(), m, rank);
   }
 
   Future<void> _save(MatchRecord m) async {

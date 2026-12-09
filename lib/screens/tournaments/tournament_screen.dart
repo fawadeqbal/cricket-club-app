@@ -95,12 +95,12 @@ class _TournamentScreenState extends State<TournamentScreen> {
                   context, MaterialPageRoute(builder: (_) => TournamentAwardsScreen(tournamentId: t.id))),
             ),
             if (t.organiser)
-              PopupMenuButton<String>(
+              AppMenuButton<String>(
                 onSelected: (v) {
                   if (v == 'overs') _changeOvers(s, t);
                 },
-                itemBuilder: (_) => [
-                  PopupMenuItem(value: 'overs', child: Text(context.tr('change_overs'))),
+                items: [
+                  AppMenuItem(value: 'overs', icon: Icons.tune, label: context.tr('change_overs')),
                 ],
               ),
           ],

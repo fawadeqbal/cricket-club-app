@@ -92,15 +92,22 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
                 context, MaterialPageRoute(builder: (_) => ComparePlayersScreen(a: id))),
           ),
           if (cp != null)
-            PopupMenuButton<String>(
+            AppMenuButton<String>(
               onSelected: (v) => _action(v, cp),
-              itemBuilder: (_) => [
-                PopupMenuItem(value: 'edit', child: Text(context.tr('edit_player'))),
-                if (cp.isGuest) PopupMenuItem(value: 'member', child: Text(context.tr('make_member'))),
-                PopupMenuItem(value: 'invite', child: Text(context.tr('invite_to_app'))),
-                PopupMenuItem(value: 'move', child: Text(context.tr('move_team'))),
-                PopupMenuItem(value: 'merge', child: Text(context.tr('merge_with'))),
-                PopupMenuItem(value: 'active', child: Text(cp.active ? context.tr('mark_inactive') : context.tr('mark_active'))),
+              items: [
+                AppMenuItem(value: 'edit', icon: Icons.edit_outlined, label: context.tr('edit_player')),
+                if (cp.isGuest)
+                  AppMenuItem(value: 'member', icon: Icons.badge_outlined, label: context.tr('make_member')),
+                AppMenuItem(value: 'invite', icon: Icons.person_add_alt, label: context.tr('invite_to_app')),
+                AppMenuItem(value: 'move', icon: Icons.swap_horiz, label: context.tr('move_team')),
+                AppMenuItem(value: 'merge', icon: Icons.merge_type, label: context.tr('merge_with')),
+                AppMenuItem(
+                  value: 'active',
+                  icon: cp.active ? Icons.pause_circle_outline : Icons.play_circle_outline,
+                  label: cp.active ? context.tr('mark_inactive') : context.tr('mark_active'),
+                  danger: cp.active,
+                  dividerAbove: true,
+                ),
               ],
             ),
         ],
@@ -267,26 +274,19 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
         await ExportService.whatsapp(msg, phone: cp.phone ?? s.member(cp.memberId)?.phone);
       case 'member':
         final phone = TextEditingController(text: cp.phone ?? '');
-        final ok = await showDialog<bool>(
-          context: context,
-          builder: (_) => AlertDialog(
-            title: Text(context.tr('make_member')),
-            content: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(context.tr('make_member_sub'), style: T.sub),
-              const SizedBox(height: 12),
-              TextField(
-                controller: phone,
-                keyboardType: TextInputType.phone,
-                decoration: InputDecoration(labelText: context.tr('phone')),
-              ),
-            ]),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
-              FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.tr('make_member'))),
-            ],
+        final ok = await confirmDialog(
+          context,
+          icon: Icons.badge_outlined,
+          title: context.tr('make_member'),
+          body: context.tr('make_member_sub'),
+          content: TextField(
+            controller: phone,
+            keyboardType: TextInputType.phone,
+            decoration: InputDecoration(labelText: context.tr('phone')),
           ),
+          yes: context.tr('make_member'),
         );
-        if (ok == true && cp.memberId == null) {
+        if (ok && cp.memberId == null) {
           final m = Member(id: newId(), name: cp.name, phone: phone.text.trim(), joinedOn: DateTime.now());
           cp
             ..memberId = m.id

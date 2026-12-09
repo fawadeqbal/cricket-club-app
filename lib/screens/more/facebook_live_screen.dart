@@ -154,13 +154,12 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
     }
   }
 
-  void _say(String msg) => showDialog<void>(
-        context: context,
-        builder: (_) => AlertDialog(
-          title: Text(context.tr('fbl_title')),
-          content: Text(msg, style: T.body),
-          actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('close')))],
-        ),
+  void _say(String msg) => showAppDialog<void>(
+        context,
+        icon: Icons.info_outline,
+        title: context.tr('fbl_title'),
+        body: msg,
+        actions: [DialogAction(context.tr('close'), kind: DialogButton.secondary)],
       );
 
   Future<void> _save(Map<String, dynamic> fields) async {
@@ -223,34 +222,20 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
     }
   }
 
-  Future<bool?> _confirm(String title, String body, String yes) => showDialog<bool>(
-        context: context,
-        builder: (_) => AlertDialog(
-          title: Text(title),
-          content: Text(body),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: C.danger),
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(yes),
-            ),
-          ],
-        ),
-      );
+  Future<bool?> _confirm(String title, String body, String yes) =>
+      confirmDialog(context, title: title, body: body, yes: yes, danger: true);
 
   Future<String?> _askName(LiveDestination d) {
     final c = TextEditingController(text: d.name);
-    return showDialog<String>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(context.tr('fbl_rename')),
-        content: TextField(controller: c, autofocus: true, textCapitalization: TextCapitalization.words),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(context, c.text.trim()), child: Text(context.tr('save'))),
-        ],
-      ),
+    return showAppDialog<String>(
+      context,
+      icon: Icons.edit_outlined,
+      title: context.tr('fbl_rename'),
+      content: TextField(controller: c, autofocus: true, textCapitalization: TextCapitalization.words),
+      actions: [
+        DialogAction(context.tr('save'), onPressed: () => Navigator.pop(context, c.text.trim())),
+        DialogAction(context.tr('cancel'), kind: DialogButton.secondary),
+      ],
     );
   }
 
@@ -350,15 +335,18 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
                 Text(context.tr('fbl_account_sub', {'n': g.items.length}), style: T.sub),
               ]),
             ),
-            PopupMenuButton<String>(
-              tooltip: context.tr('more_options'),
-              icon: const Icon(Icons.more_vert, color: C.muted),
+            AppMenuButton<String>(
+              color: C.muted,
               onSelected: (a) => _account(g, a),
-              itemBuilder: (_) => [
-                PopupMenuItem(value: 'change', child: Text(context.tr('fbl_change_pages'))),
-                PopupMenuItem(
-                    value: 'remove',
-                    child: Text(context.tr(known ? 'fbl_remove_account' : 'fbl_remove_all'), style: T.inter(14, 500, C.danger))),
+              items: [
+                AppMenuItem(value: 'change', icon: Icons.checklist, label: context.tr('fbl_change_pages')),
+                AppMenuItem(
+                  value: 'remove',
+                  icon: Icons.delete_outline,
+                  label: context.tr(known ? 'fbl_remove_account' : 'fbl_remove_all'),
+                  danger: true,
+                  dividerAbove: true,
+                ),
               ],
             ),
           ]),

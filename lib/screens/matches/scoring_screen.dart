@@ -28,6 +28,7 @@ import 'camera_link_panel.dart';
 import 'fans_screen.dart';
 import 'innings_summary_screen.dart';
 import 'score_feedback.dart';
+import 'stream_dock.dart';
 import 'stream_graphics.dart';
 import 'shot_picker.dart';
 import '../../stats/stats.dart';
@@ -251,22 +252,15 @@ class _ScoringScreenState extends State<ScoringScreen> {
   }
 
   Future<void> _endStream() async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(context.tr('end_stream_q')),
-        content: Text(context.tr('end_stream_body')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: C.danger),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.tr('end_stream')),
-          ),
-        ],
-      ),
+    final yes = await confirmDialog(
+      context,
+      icon: Icons.stop_circle_outlined,
+      danger: true,
+      title: context.tr('end_stream_q'),
+      body: context.tr('end_stream_body'),
+      yes: context.tr('end_stream'),
     );
-    if (yes == true) await live.close();
+    if (yes) await live.close();
   }
 
   String get _camTitle => '${m.teamA} ${context.tr('vs')} ${m.teamB}';
@@ -697,27 +691,19 @@ class _ScoringScreenState extends State<ScoringScreen> {
     if (m.winnerSide == 'tie') {
       final again = m.superOvers > 0;
       final last = m.inningsAt(n);
-      final choice = await showDialog<String>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => AlertDialog(
-          title: Text(context.tr(again ? 'so_tied' : 'match_tied')),
-          content: Text(
-            again
-                ? context.tr('so_tied_body', {'score': last.score})
-                : context.tr('tied_body', {'score': last.score, 'team': m.team(m.battingSide(n + 1))}),
-            style: T.body,
-          ),
-          actionsOverflowDirection: VerticalDirection.up,
-          actionsOverflowButtonSpacing: 4,
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, 'undo'), child: Text(context.tr('undo'))),
-            TextButton(onPressed: () => Navigator.pop(context, 'finish'), child: Text(context.tr('finish_tied'))),
-            FilledButton(
-                onPressed: () => Navigator.pop(context, 'so'),
-                child: Text(context.tr(again ? 'play_another_so' : 'play_super_over'))),
-          ],
-        ),
+      final choice = await showAppDialog<String>(
+        context,
+        dismissible: false,
+        icon: Icons.balance,
+        title: context.tr(again ? 'so_tied' : 'match_tied'),
+        body: again
+            ? context.tr('so_tied_body', {'score': last.score})
+            : context.tr('tied_body', {'score': last.score, 'team': m.team(m.battingSide(n + 1))}),
+        actions: [
+          DialogAction(context.tr(again ? 'play_another_so' : 'play_super_over'), value: 'so'),
+          DialogAction(context.tr('finish_tied'), value: 'finish', kind: DialogButton.secondary),
+          DialogAction(context.tr('undo_last_ball'), value: 'undo', kind: DialogButton.quiet),
+        ],
       );
       if (choice == 'so') {
         _nextInnings();
@@ -901,20 +887,27 @@ class _ScoringScreenState extends State<ScoringScreen> {
           _add(NonBallDismissal(who, choice == 'retired_hurt' ? Dismissal.retiredHurt : Dismissal.retiredOut));
         }
       case 'penalty':
-        final toBat = await showDialog<bool>(
-          context: context,
-          builder: (_) => SimpleDialog(title: Text(context.tr('penalty')), children: [
-            SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text('${context.tr('penalty_bat')} (${m.team(batSide)})')),
-            SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text('${context.tr('penalty_field')} (${m.team(bowlSide)})')),
-          ]),
+        final toBat = await showAppDialog<bool>(
+          context,
+          icon: Icons.gavel,
+          title: context.tr('penalty'),
+          actions: [
+            DialogAction('${context.tr('penalty_bat')} (${m.team(batSide)})', value: true, kind: DialogButton.secondary),
+            DialogAction('${context.tr('penalty_field')} (${m.team(bowlSide)})', value: false, kind: DialogButton.secondary),
+            DialogAction(context.tr('cancel'), kind: DialogButton.quiet),
+          ],
         );
         if (toBat != null) _add(PenaltyRuns(5, toBatting: toBat));
       case 'end_innings':
-        _add(const EndInnings());
+        final ok = await confirmDialog(
+          context,
+          icon: Icons.flag_outlined,
+          danger: true,
+          title: context.tr('end_innings_q'),
+          body: context.tr('end_innings_body', {'s': '${inn.score}/${inn.wickets}', 'o': inn.oversText}),
+          yes: context.tr('end_innings'),
+        );
+        if (ok) _add(const EndInnings());
     }
   }
 
@@ -1010,13 +1003,22 @@ class _ScoringScreenState extends State<ScoringScreen> {
           onPressed: () => Navigator.push(
               context, MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id))),
         ),
-        PopupMenuButton<String>(
-          onSelected: (v) {
+        AppMenuButton<String>(
+          onSelected: (v) async {
             if (v == 'commentary') {
               Navigator.push(context,
                   MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id, initialTab: 2)));
             } else if (v == 'end') {
-              _add(const EndInnings());
+              // Ending an innings early is big: ask first, say what happens.
+              final ok = await confirmDialog(
+                context,
+                icon: Icons.flag_outlined,
+                danger: true,
+                title: context.tr('end_innings_q'),
+                body: context.tr('end_innings_body', {'s': '${inn.score}/${inn.wickets}', 'o': inn.oversText}),
+                yes: context.tr('end_innings'),
+              );
+              if (ok) _add(const EndInnings());
             } else if (v == 'camera') {
               _cameraLink();
             } else if (v == 'shots') {
@@ -1027,12 +1029,39 @@ class _ScoringScreenState extends State<ScoringScreen> {
               _openFans();
             }
           },
-          itemBuilder: (_) => [
-            PopupMenuItem(value: 'commentary', child: Text(context.tr('commentary'))),
-            if (!streaming && _cam != null) PopupMenuItem(value: 'camera', child: Text(context.tr('cam_menu'))),
-            if (!streaming && _camOn) PopupMenuItem(value: 'fans', child: Text(context.tr('fans_title'))),
-            CheckedPopupMenuItem(value: 'shots', checked: _shotDirs, child: Text(context.tr('shot_record'))),
-            PopupMenuItem(value: 'end', child: Text(context.tr('end_innings'))),
+          items: [
+            AppMenuItem(
+                value: 'commentary', icon: Icons.subject, label: context.tr('commentary'), sub: context.tr('menu_commentary_sub')),
+            if (!streaming && _cam != null)
+              AppMenuItem(
+                value: 'camera',
+                icon: Icons.videocam_outlined,
+                label: context.tr('cam_menu'),
+                sub: context.tr(switch (_cam!.active?.status()) {
+                  null || CameraStatus.ended => 'menu_cam_none',
+                  CameraStatus.waiting => 'menu_cam_waiting',
+                  CameraStatus.live => 'menu_cam_live',
+                  CameraStatus.reconnecting || CameraStatus.lost => 'menu_cam_down',
+                }),
+              ),
+            if (!streaming && _camOn)
+              AppMenuItem(value: 'fans', icon: Icons.forum_outlined, label: context.tr('fans_title')),
+            AppMenuItem(
+              value: 'shots',
+              icon: Icons.explore_outlined,
+              label: context.tr('shot_record'),
+              sub: context.tr('menu_shots_sub'),
+              on: _shotDirs,
+            ),
+            AppMenuItem(
+              value: 'end',
+              icon: Icons.flag_outlined,
+              label: context.tr('end_innings'),
+              sub: inn.isComplete ? context.tr('menu_end_done') : context.tr('menu_end_sub'),
+              danger: true,
+              enabled: !inn.isComplete && inn.log.isNotEmpty,
+              dividerAbove: true,
+            ),
           ],
         ),
       ],
@@ -1081,15 +1110,16 @@ class _ScoringScreenState extends State<ScoringScreen> {
       Expanded(child: batterCell(striker, true)),
       Expanded(child: batterCell(non, false)),
       Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          InkWell(
-            onTap: inn.bowler == null ? null : () => _editPlayer(inn.bowler!),
-            child: Text(name(inn.bowler), style: T.inter(15, 400, C.ink), overflow: TextOverflow.ellipsis),
-          ),
-          const SizedBox(height: 4),
-          Text('${bowler?.wickets ?? 0}-${bowler?.runs ?? 0}', style: T.grotesk(land ? 20 : 24, 700, C.ink)),
-          Text('(${bowler?.overs(bpo) ?? '0'} ov)', style: T.sub),
-        ]),
+        // The whole cell is the tap target, big enough for a thumb.
+        child: InkWell(
+          onTap: inn.bowler == null ? null : () => _editPlayer(inn.bowler!),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(name(inn.bowler), style: T.inter(15, 400, C.ink), overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 4),
+            Text('${bowler?.wickets ?? 0}-${bowler?.runs ?? 0}', style: T.grotesk(land ? 20 : 24, 700, C.ink)),
+            Text('(${bowler?.overs(bpo) ?? '0'} ov)', style: T.sub),
+          ]),
+        ),
       ),
     ]);
 
@@ -1179,7 +1209,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
           onCreate: _cameraLink,
           onManage: _manageCamera,
           onResend: _cameraLink,
-          compact: land,
+          compact: true, // one thin line, so the score has the room
         ),
       if (app.offline) InfoBanner(context.tr('saved_offline')),
       if (inn.freeHitNext) InfoBanner(context.tr('free_hit_on'), kind: BannerKind.error),
@@ -1372,7 +1402,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
                 const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(color: C.g600, borderRadius: BorderRadius.circular(14)),
+                  decoration: BoxDecoration(color: C.g700, borderRadius: BorderRadius.circular(14)),
                   child: Row(children: [
                     Expanded(child: Text(context.tr('batsman'), style: T.inter(12, 700, Colors.white).copyWith(letterSpacing: .6))),
                     Text(context.tr('bowler'), style: T.inter(12, 700, Colors.white).copyWith(letterSpacing: .6)),
@@ -1385,16 +1415,46 @@ class _ScoringScreenState extends State<ScoringScreen> {
                 const SizedBox(height: 10),
                 infoRow,
                 if (prompt != null) ...[const SizedBox(height: 12), prompt],
-                const SizedBox(height: 10),
-                LiveInfoPanel(match: m, innings: n, showChart: false),
+                // With a camera on, the stream panel takes this space: no
+                // extra stats, so the scorer sees only what they need.
+                if (!_camOn) ...[
+                  const SizedBox(height: 10),
+                  LiveInfoPanel(match: m, innings: n, showChart: false),
+                ],
               ]),
                 ),
               ),
-              fillRest(),
+              if (!_camOn)
+                fillRest()
+              else
+                // The stream panel takes the room left under the score, at
+                // the bottom, in the size that fits: the score never scrolls
+                // away and there is no gap, on any phone.
+                SliverLayoutBuilder(builder: (context, c) {
+                  final left = math.max(0.0, c.viewportMainAxisExtent - c.precedingScrollExtent);
+                  return SliverToBoxAdapter(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: left),
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: ListenableBuilder(
+                          listenable: _cam!,
+                          builder: (context, _) => StreamDock(
+                            director: _gfx,
+                            match: m,
+                            innings: n,
+                            camera: _cam!.active?.status(),
+                            room: left,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
             ]),
           ),
         ),
-        if (rail != null)
+        if (rail != null && !_camOn)
           DecoratedBox(
             decoration: const BoxDecoration(border: Border(top: BorderSide(color: C.line))),
             child: rail,

@@ -15,7 +15,10 @@ import '../../widgets/ds.dart';
 // ------------------------------------------------------------------ settings
 
 /// When graphics come on by themselves.
-enum AutoRule { manual, inningsBreak, everyOver, every5Overs, eachWicket, milestone }
+enum AutoRule { manual, inningsBreak, everyOver, every5Overs, eachWicket, milestone, matchEnd }
+
+/// Why a card is up next, for the panel's heading.
+enum UpNextWhy { asked, over, fiveOvers, wicket, milestone, inningsBreak, matchEnd }
 
 /// The scorer's choices for stream graphics, kept on the phone.
 class GraphicsSettings {
@@ -32,11 +35,11 @@ class GraphicsSettings {
     GraphicKind.projected: AutoRule.every5Overs,
     GraphicKind.chase: AutoRule.every5Overs,
     GraphicKind.predictor: AutoRule.manual,
-    GraphicKind.over: AutoRule.manual,
+    GraphicKind.over: AutoRule.everyOver,
     GraphicKind.partnership: AutoRule.manual,
     GraphicKind.batter: AutoRule.milestone,
     GraphicKind.wicket: AutoRule.eachWicket,
-    GraphicKind.summary: AutoRule.manual,
+    GraphicKind.summary: AutoRule.matchEnd,
   };
 
   /// The automatic rule [kind] can switch to (manual is the other choice).
@@ -46,7 +49,8 @@ class GraphicsSettings {
         GraphicKind.over => AutoRule.everyOver,
         GraphicKind.batter => AutoRule.milestone,
         GraphicKind.wicket => AutoRule.eachWicket,
-        GraphicKind.partnership || GraphicKind.summary => null,
+        GraphicKind.summary => AutoRule.matchEnd,
+        GraphicKind.partnership => null,
       };
 
   static const _key = 'stream_graphics_v1';
@@ -101,6 +105,13 @@ class GraphicsDirector extends ChangeNotifier {
   String? _suggestedPlayer;
   final Map<GraphicKind, String> _queuedPlayer = {};
   DateTime? suggestedAt; // when it comes on by itself; null to wait for a tap
+  DateTime? shownAt; // when the card on air came on
+  UpNextWhy why = UpNextWhy.asked; // why [suggested] is up next
+  final Map<GraphicKind, UpNextWhy> _queuedWhy = {};
+  /// The innings-break cards, shown one after the other ("1 of 2").
+  List<GraphicKind> series = const [];
+  /// The camera is down: nothing comes on by itself until it is back.
+  bool paused = false;
   final List<GraphicKind> _queue = [];
   Timer? _tick;
 
@@ -123,6 +134,39 @@ class GraphicsDirector extends ChangeNotifier {
   }
 
   bool get kept => showing != null && until == null;
+
+  /// Whether the big stream panel is open, or folded to one line.
+  /// Null until the scorer chooses: open, except on very short screens.
+  bool? panelOpen;
+  void togglePanel(bool openNow) {
+    panelOpen = !openNow;
+    notifyListeners();
+  }
+
+  /// The cards still waiting after the one up next or on air.
+  List<GraphicKind> get queue => List.unmodifiable(_queue);
+
+  /// Where [showing] is in the innings-break [series], from 1, or 0.
+  int get seriesAt => showing == null ? 0 : series.indexOf(showing!) + 1;
+
+  /// Stops or restarts the automatic cards while the camera is down. A card
+  /// on air stays; a card up next waits for the camera and then counts again.
+  void setPaused(bool v) {
+    if (paused == v) return;
+    paused = v;
+    if (suggested != null) suggestedAt = v || settings.askFirst ? null : DateTime.now().add(suggestDelay);
+    _run();
+  }
+
+  /// Seconds the card has been on air, for a kept card.
+  int get secondsOn => shownAt == null ? 0 : DateTime.now().difference(shownAt!).inSeconds;
+
+  /// Lets a kept card go after the usual time.
+  void unpin() {
+    if (showing == null || until != null) return;
+    until = DateTime.now().add(Duration(seconds: settings.seconds));
+    _run();
+  }
 
   /// Seconds left on air, or before a suggestion comes on.
   int get secondsLeft {
@@ -154,7 +198,9 @@ class GraphicsDirector extends ChangeNotifier {
       _suggestedPlayer = null;
     }
     this.player = who;
+    if (!series.contains(k)) series = const [];
     showing = k;
+    shownAt = DateTime.now();
     until = DateTime.now().add(Duration(seconds: settings.seconds));
     _run();
     onAir();
@@ -171,6 +217,7 @@ class GraphicsDirector extends ChangeNotifier {
     showing = null;
     player = null;
     until = null;
+    shownAt = null;
     onAir();
     _next();
   }
@@ -188,29 +235,47 @@ class GraphicsDirector extends ChangeNotifier {
     final inn = m.inningsAt(n);
     final last = inn.log.isEmpty ? null : inn.log.last;
     final wants = <GraphicKind>[];
+    final whys = <GraphicKind, UpNextWhy>{};
     bool on(GraphicKind k, AutoRule r) => settings.auto[k] == r && OverlayGraphic.available(k, m, n);
     if (n == 0 && inn.isComplete) {
       for (final k in [GraphicKind.batting, GraphicKind.bowling]) {
         if (on(k, AutoRule.inningsBreak)) wants.add(k);
       }
+      for (final k in wants) {
+        whys[k] = UpNextWhy.inningsBreak;
+      }
+      if (wants.length > 1) series = List.of(wants);
+    } else if (n.isOdd && inn.isComplete) {
+      if (on(GraphicKind.summary, AutoRule.matchEnd)) {
+        wants.add(GraphicKind.summary);
+        whys[GraphicKind.summary] = UpNextWhy.matchEnd;
+      }
     } else if (last != null && last.endOfOver && !inn.isComplete) {
       final overs = inn.legalBalls ~/ inn.rules.ballsPerOver;
       for (final k in [GraphicKind.projected, GraphicKind.chase, GraphicKind.predictor]) {
-        if (overs % 5 == 0 && on(k, AutoRule.every5Overs)) wants.add(k);
+        if (overs % 5 == 0 && on(k, AutoRule.every5Overs)) {
+          wants.add(k);
+          whys[k] = UpNextWhy.fiveOvers;
+        }
       }
-      if (on(GraphicKind.over, AutoRule.everyOver) && wants.isEmpty) wants.add(GraphicKind.over);
+      if (on(GraphicKind.over, AutoRule.everyOver) && wants.isEmpty) {
+        wants.add(GraphicKind.over);
+        whys[GraphicKind.over] = UpNextWhy.over;
+      }
     }
     // A wicket: the batter who is out. A fifty or hundred: that batter.
     String? who;
-    if (last != null && !(n == 0 && inn.isComplete)) {
+    if (last != null && !inn.isComplete) {
       final out = last.ball.wicket;
       if (out != null && out.countsAsWicket && on(GraphicKind.wicket, AutoRule.eachWicket)) {
         wants.insert(0, GraphicKind.wicket);
+        whys[GraphicKind.wicket] = UpNextWhy.wicket;
       } else if (settings.auto[GraphicKind.batter] == AutoRule.milestone) {
         final c = inn.batters[last.striker];
         final off = last.ball.extra == Extra.none ? last.ball.runs : 0;
         if (c != null && off > 0 && [50, 100].any((t) => c.runs >= t && c.runs - off < t)) {
           wants.insert(0, GraphicKind.batter);
+          whys[GraphicKind.batter] = UpNextWhy.milestone;
           who = c.id;
         }
       }
@@ -218,6 +283,7 @@ class GraphicsDirector extends ChangeNotifier {
     for (final k in wants) {
       if (k != showing && k != suggested && !_queue.contains(k)) {
         _queue.add(k);
+        _queuedWhy[k] = whys[k] ?? UpNextWhy.asked;
         if (k == GraphicKind.batter && who != null) _queuedPlayer[k] = who;
       }
     }
@@ -237,6 +303,8 @@ class GraphicsDirector extends ChangeNotifier {
   void clearQueue() {
     _queue.clear();
     _queuedPlayer.clear();
+    _queuedWhy.clear();
+    series = const [];
     _suggestedPlayer = null;
     suggested = null;
     suggestedAt = null;
@@ -250,7 +318,8 @@ class GraphicsDirector extends ChangeNotifier {
     }
     suggested = _queue.removeAt(0);
     _suggestedPlayer = _queuedPlayer.remove(suggested);
-    suggestedAt = settings.askFirst ? null : DateTime.now().add(suggestDelay);
+    why = _queuedWhy.remove(suggested) ?? UpNextWhy.asked;
+    suggestedAt = settings.askFirst || paused ? null : DateTime.now().add(suggestDelay);
     _run();
   }
 
@@ -899,9 +968,13 @@ class _LiveInfoPanelState extends State<LiveInfoPanel> {
             decoration: BoxDecoration(color: C.ground, borderRadius: BorderRadius.circular(8)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               for (final (i, t) in tabs.indexed)
+                // The tab looks 32 high; the tap area is a full 48.
                 GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: () => setState(() => tab = i),
-                  child: Container(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Container(
                     constraints: const BoxConstraints(minHeight: 32),
                     alignment: Alignment.center,
                     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -910,6 +983,7 @@ class _LiveInfoPanelState extends State<LiveInfoPanel> {
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(t, style: T.inter(12, tab == i ? 700 : 500, tab == i ? C.g700 : C.muted)),
+                  ),
                   ),
                 ),
             ]),

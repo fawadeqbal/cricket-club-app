@@ -200,8 +200,30 @@ class GraphicPainter {
     _rect(x, y, w, h, _night);
     final sw = sub.isEmpty ? 0.0 : _w(sub, _inter(14, 500, _soft));
     if (sub.isNotEmpty) _textC(sub, _inter(14, 500, _soft), x + w - 24 - sw, y + h / 2);
-    _textC(t, gold ? _grot(17, 700, _gold) : _inter(14, 500, _white), x + 24, y + h / 2, w - 72 - sw);
+    if (t is List) {
+      _facts(x + 24, y, x + w - 24 - (sw > 0 ? sw + 32 : 0), h, t, gold);
+    } else {
+      _textC(t, gold ? _grot(17, 700, _gold) : _inter(14, 500, _white), x + 24, y + h / 2, w - 72 - sw);
+    }
     return h;
+  }
+
+  /// A broadcast fact strip: LABEL value │ LABEL value … Facts that do not
+  /// fit are left off whole, never cut.
+  void _facts(double x, double y, double right, double h, List<dynamic> t, bool gold) {
+    final lab = _inter(11, 700, _soft, 1);
+    var fx = x;
+    for (final (i, f) in t.indexed) {
+      final p = f as List;
+      final l = '${p[0]}'.toUpperCase(), v = '${p[1]}';
+      final vs = _grot(17, 700, gold && i == 0 ? _gold : _white);
+      final lw = _w(l, lab), cw = lw + 8 + _w(v, vs);
+      if (fx + cw > right) break;
+      if (i > 0) _rect(fx - 14, y + 10, 1, h - 20, const Color(0x33FFFFFF));
+      _textC(l, lab, fx, y + h / 2 + 1);
+      _textC(v, vs, fx + lw + 8, y + h / 2);
+      fx += cw + 28;
+    }
   }
 
   /// A foot with a red dot before [note] on the right.
@@ -432,19 +454,20 @@ class GraphicPainter {
     final y = _bottom - h;
     _panel(x, y, w, h);
     var yy = y + _head(x, y, w, g);
-    const cols = [44.0, 40.0, 46.0, 40.0, 70.0, 60.0], right = x + w - 24;
+    const cols = [44.0, 40.0, 46.0, 40.0, 66.0, 50.0, 40.0, 40.0, 44.0, 44.0], right = x + w - 24;
     final hdr = _inter(11, 700, _muted, 1);
     _rect(x, yy, w, 26, _g50);
     _text('BOWLER', hdr, x + 24, yy + 8);
-    _cols(cols, right, yy + 8, ['O', 'M', 'R', 'W', 'ECON', 'DOTS'], List.filled(6, hdr));
+    _cols(cols, right, yy + 8, ['O', 'M', 'R', 'W', 'ECON', '0s', '4s', '6s', 'WD', 'NB'], List.filled(10, hdr));
     yy += 26;
     final n = _inter(14, 500, _ink);
     for (final (i, r) in rows.indexed) {
       final top = r['top'] == true;
       if (top) _rect(x, yy, w, rowH, _hi);
       if (i > 0) _rect(x + 24, yy, w - 48, 1, _faint);
-      _text('${r['name']}${r['on'] == true ? ' •' : ''}', _inter(15, top ? 700 : 500, _ink), x + 24, yy + 5, 400);
-      _cols(cols, right, yy + 4, [r['o'], r['m'], r['r'], r['w'], r['econ'], r['dots']], [n, n, n, _grot(17, 700, _ink), n, n]);
+      _text('${r['name']}${r['on'] == true ? ' •' : ''}', _inter(15, top ? 700 : 500, _ink), x + 24, yy + 5, 380);
+      _cols(cols, right, yy + 4, [r['o'], r['m'], r['r'], r['w'], r['econ'], r['dots'], r['4s'], r['6s'], r['wd'], r['nb']],
+          [n, n, n, _grot(17, 700, _ink), n, n, n, n, n, n]);
       yy += rowH;
     }
     _rect(x, yy, w, 1, _faint);
@@ -464,8 +487,11 @@ class GraphicPainter {
   }
 
   void _over(Map<String, dynamic> g) {
-    const x = 32.0, w = 640.0, chartH = 110.0, h = 58 + 58 + chartH + 12 + 64;
-    const y = _bottom - h;
+    final foot = g['foot'];
+    final footH = foot is List && foot.isNotEmpty ? 38.0 : 0.0;
+    const x = 32.0, w = 640.0, chartH = 110.0;
+    final h = 58 + 58 + chartH + 12 + 64 + footH;
+    final y = _bottom - h;
     _panel(x, y, w, h);
     var yy = y + _head(x, y, w, {'kind': 'over', 'tag': g['tag'], 'title': g['title'], 'score': g['score']});
     _lab('This over', x + 24, yy + 23);
@@ -478,6 +504,7 @@ class GraphicPainter {
     yy += chartH + 12;
     final p = '${g['partnership'] ?? ''}';
     _stats(x, yy, w, [..._rows(g['stats']), if (p.isNotEmpty) ['Partnership', p]], 64);
+    if (footH > 0) _foot(x, yy + 64, w, foot);
     c.restore();
   }
 
@@ -592,7 +619,7 @@ class GraphicPainter {
   }
 
   void _predictor(Map<String, dynamic> g) {
-    const x = _gx, w = _gw, wormH = 190.0, h = 58 + 70 + 24 + wormH + 64 + 34;
+    const x = _gx, w = _gw, wormH = 190.0, h = 58 + 70 + 24 + wormH + 64 + 38;
     const y = _bottom - h;
     _panel(x, y, w, h);
     var yy = y + _head(x, y, w, g);
@@ -649,8 +676,7 @@ class GraphicPainter {
     final p = '${g['partnership'] ?? ''}';
     _stats(x, yy, w, [..._rows(g['stats']), if (p.isNotEmpty) ['Partnership', p]], 64);
     yy += 64;
-    _rect(x, yy, w, 34, _night);
-    _textC(g['foot'], _inter(13, 500, _soft), x + 24, yy + 17, w - 48);
+    _foot(x, yy, w, g['foot']);
     c.restore();
   }
 
@@ -674,8 +700,11 @@ class GraphicPainter {
       _text(sc, _grot(18, 700, _ink), x + lw - 24 - sw, py - 1);
       _rect(x + 24, py + 26, lw - 48, 12, _g50, 6);
       _rect(x + 24, py + 26, math.max(6, (lw - 48) * (p['runs'] as num) / tot), 12, i == 1 ? _blue : _g700, 6);
+      if (p['sr'] != null) _text('SR ${p['sr']}  ·  ${p['pct']}% of stand', _inter(12, 500, _muted), x + 24, py + 42, lw - 48);
     }
-    _text('Run rate ${cur['rate'] ?? '-'}', _inter(14, 500, _muted), x + 24, yy + 172);
+    _text(
+        ['RR ${cur['rate'] ?? '-'}', if (cur['fours'] != null) '4s ${cur['fours']}', if (cur['sixes'] != null) '6s ${cur['sixes']}'].join('   ·   '),
+        _inter(14, 600, _ink), x + 24, yy + 172);
     const rx = x + lw;
     _rect(rx, yy, 1, bodyH, _faint);
     _lab('Every stand this innings', rx + 24, yy + 16);
@@ -805,7 +834,11 @@ class GraphicPainter {
       }
       yy += 76;
     }
-    _foot(x, yy, w, wicket ? g['teamScore'] : g['team'], wicket ? '' : 'Runs ${g['runs']} · Balls ${g['balls']}', wicket);
+    if (g['foot'] is List) {
+      _foot(x, yy, w, g['foot'], '', true);
+    } else {
+      _foot(x, yy, w, wicket ? g['teamScore'] : g['team'], wicket ? '' : 'Runs ${g['runs']} · Balls ${g['balls']}', wicket);
+    }
     c.restore();
   }
 

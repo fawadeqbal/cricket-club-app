@@ -157,17 +157,14 @@ class MoreScreen extends StatelessWidget {
         if (!s.connected)
           TextButton(
             onPressed: () async {
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (_) => AlertDialog(
-                  title: Text(context.tr('reset_demo')),
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
-                    FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.tr('reset_demo'))),
-                  ],
-                ),
+              final ok = await confirmDialog(
+                context,
+                icon: Icons.restart_alt,
+                title: context.tr('reset_demo'),
+                body: context.tr('reset_demo_body'),
+                yes: context.tr('reset_demo'),
               );
-              if (ok == true) await s.resetDemo();
+              if (ok) await s.resetDemo();
             },
             child: Text(context.tr('reset_demo')),
           ),
@@ -192,22 +189,15 @@ class MoreScreen extends StatelessWidget {
 /// Asks once, then deletes the account (a Google Play requirement for apps
 /// with sign-in).
 Future<void> _deleteAccount(BuildContext context, AppState s) async {
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (_) => AlertDialog(
-      title: Text(context.tr('delete_account')),
-      content: Text(context.tr('delete_account_body')),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: C.danger),
-          onPressed: () => Navigator.pop(context, true),
-          child: Text(context.tr('delete_account')),
-        ),
-      ],
-    ),
+  final ok = await confirmDialog(
+    context,
+    icon: Icons.delete_forever_outlined,
+    danger: true,
+    title: context.tr('delete_account'),
+    body: context.tr('delete_account_body'),
+    yes: context.tr('delete_account'),
   );
-  if (ok != true || !context.mounted) return;
+  if (!ok || !context.mounted) return;
   final messenger = ScaffoldMessenger.of(context);
   final failed = context.tr('delete_account_failed');
   try {
