@@ -1161,7 +1161,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   decoration: BoxDecoration(color: C.g600, borderRadius: BorderRadius.circular(14)),
                   child: Row(children: [
-                    Expanded(child: Text(context.tr('batter'), style: T.inter(12, 700, Colors.white).copyWith(letterSpacing: .6))),
+                    Expanded(child: Text(context.tr('batsman'), style: T.inter(12, 700, Colors.white).copyWith(letterSpacing: .6))),
                     Text(context.tr('bowler'), style: T.inter(12, 700, Colors.white).copyWith(letterSpacing: .6)),
                   ]),
                 ),

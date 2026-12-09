@@ -253,7 +253,7 @@ class ExportService {
             style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold)),
       ));
       widgets.add(pw.TableHelper.fromTextArray(
-        headers: ['Batter', '', 'R', 'B', '4s', '6s', 'SR'],
+        headers: ['Batsman', '', 'R', 'B', '4s', '6s', 'SR'],
         data: [
           for (final id in i.battingOrder)
             () {

@@ -400,7 +400,7 @@ class OverlayMoment {
     // A free hit next: first, as the next ball may come soon.
     if (inn.freeHitNext && !before.freeHitNext && !inn.isComplete) {
       out.add(OverlayMoment(MomentKind.alert, 'FREE HIT', 'FH', 'Next ball is a free hit',
-          'No ball from ${m.playerName(last.bowler)} · the batter can only be run out'));
+          'No ball from ${m.playerName(last.bowler)} · the batsman can only be run out'));
     }
 
     // The side: 50 up, 100 up ...
@@ -501,7 +501,7 @@ class OverlayMoment {
               'open the batting for $side'));
         }
       } else if (at > 0) {
-        out.add(OverlayMoment(MomentKind.intro, 'NEW BATTER', '$at', m.playerName(e.player),
+        out.add(OverlayMoment(MomentKind.intro, 'NEW BATSMAN', '$at', m.playerName(e.player),
             'In at No. $at · $side ${inn.score}/${inn.wickets}'));
       }
     } else if (e is NewBowler) {

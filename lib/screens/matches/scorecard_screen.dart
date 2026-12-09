@@ -167,7 +167,7 @@ List<Widget> _inningsTables(BuildContext context, MatchRecord m, int n) {
   String ov(int balls) => '${balls ~/ bpo}${balls % bpo == 0 ? '' : '.${balls % bpo}'}';
   return [
       DsTable(
-        header: const ['Batter', 'R', 'B', '4s', '6s', 'SR'],
+        header: const ['Batsman', 'R', 'B', '4s', '6s', 'SR'],
         flex: const [5, 1, 1, 1, 1, 2],
         rows: [
           for (final id in i.battingOrder)

@@ -187,7 +187,7 @@ void main() {
     expect(plain['overSummary'], isNull);
     expect(plain['score'], 1);
   });
-  test('the openers come out together, then each new bowler and batter is introduced', () {
+  test('the openers come out together, then each new bowler and batsman is introduced', () {
     final m = match();
     final i = Innings(m.rulesFor(0));
     m.innings = [i.events];
@@ -212,7 +212,7 @@ void main() {
     i.add(const Ball(wicket: Dismissal.bowled));
     i.add(const NewBatter('a2'));
     final batter = OverlayMoment.forLastEvent(m, i, 0).single;
-    expect(batter.word, 'NEW BATTER');
+    expect(batter.word, 'NEW BATSMAN');
     expect(batter.badge, '3');
     expect(batter.title, 'Lion 2');
     expect(batter.sub, 'In at No. 3 · Lions 2/1');
@@ -270,7 +270,7 @@ void main() {
     final fh = OverlayMoment.forLastBall(m, i).single;
     expect(fh.kind, MomentKind.alert);
     expect(fh.word, 'FREE HIT');
-    expect(fh.sub, 'No ball from Eagle 5 · the batter can only be run out');
+    expect(fh.sub, 'No ball from Eagle 5 · the batsman can only be run out');
     i.add(const Ball(runs: 1));
     expect(OverlayMoment.forLastBall(m, i), isEmpty, reason: 'the free hit has been bowled');
 

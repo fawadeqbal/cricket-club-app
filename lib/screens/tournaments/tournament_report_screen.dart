@@ -244,7 +244,7 @@ class _Batting extends StatelessWidget {
     if (l.isEmpty) return _noPlayerStats(context);
     return ListView(padding: const EdgeInsets.only(bottom: 32), children: [
       DsTable(
-        header: const ['Batter', 'Inn', 'R', 'HS', 'Avg', 'SR'],
+        header: const ['Batsman', 'Inn', 'R', 'HS', 'Avg', 'SR'],
         flex: const [4, 1, 1, 1, 2, 2],
         subtitles: [for (final p in l) r.teamOf(p.playerId)],
         rows: [

@@ -284,7 +284,7 @@ Map<String, dynamic> buildMatchCard(
     }
     for (final e in m.awards.entries.where((e) => e.key != 'pom')) {
       final title = switch (e.key) {
-        'best_batter' => 'Best batter',
+        'best_batter' => 'Best batsman',
         'best_bowler' => 'Best bowler',
         'best_catch' => 'Best catch',
         _ => e.key,

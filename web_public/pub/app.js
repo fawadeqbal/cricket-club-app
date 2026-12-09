@@ -466,7 +466,7 @@
       var bats = [];
       if (l.striker) bats.push(Object.assign({ star: true }, l.striker));
       if (l.non_striker) bats.push(l.non_striker);
-      if (bats.length) out += battingTable(bats, 'Batter', false);
+      if (bats.length) out += battingTable(bats, 'Batsman', false);
       if (l.bowler) out += bowlingTable([l.bowler], 'Bowler', false);
       out += '<div class="card tight stack"><div class="between"><span class="label">' + esc(l.over_label) + '</span><span class="sub">' + esc(l.this_over_runs) + ' run' + (l.this_over_runs === 1 ? '' : 's') + '</span></div>' +
         '<div class="balls">' + ((l.this_over || []).map(ballChip).join('') || '<span class="sub">New over</span>') + '</div>' +
@@ -500,7 +500,7 @@
     var bats = (i.batting || []).map(function (b) { return Object.assign({ star: b.striker }, b); });
     var e = i.extras || {};
     var ex = ['b', 'lb', 'w', 'nb', 'pen'].filter(function (x) { return e[x]; }).map(function (x) { return x + ' ' + e[x]; }).join(', ');
-    out += '<div>' + battingTable(bats, S.wide ? i.team + ' batting' : 'Batter', true) +
+    out += '<div>' + battingTable(bats, S.wide ? i.team + ' batting' : 'Batsman', true) +
       '<div class="tfoot">Extras <b>' + esc(e.total || 0) + '</b>' + (ex ? ' (' + esc(ex) + ')' : '') + '</div>' +
       '<div class="tfoot"><b>Total ' + esc(i.score + '/' + i.wkts) + '</b> <span class="sub">(' + esc(i.overs) + ' ov, RR ' + esc(i.rr) + ')</span></div>' +
       ((i.dnb || []).length ? '<div class="tfoot sub">' + (i.complete ? 'Did not bat: ' : 'Yet to bat: ') + esc(i.dnb.join(', ')) + '</div>' : '') +
@@ -570,7 +570,7 @@
       var box = function (lbl, x) {
         return x ? '<div class="card tight"><div class="label">' + lbl + '</div><div class="t">' + esc(x.name) + '</div><div class="sub">' + esc(x.team + ' · ' + x.line) + '</div></div>' : '<div></div>';
       };
-      out += '<div class="grid2">' + box('Top batter', c.top_batter) + box('Best bowling', c.best_bowling) + '</div>';
+      out += '<div class="grid2">' + box('Top batsman', c.top_batter) + box('Best bowling', c.best_bowling) + '</div>';
     }
     if ((c.awards || []).length) {
       out += '<div class="list">' + c.awards.map(function (a) {
