@@ -188,3 +188,17 @@ footer.foot a{color:var(--g700);font-weight:600}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:10px;padding:12px 16px;font-size:14px;z-index:20;box-shadow:0 4px 16px rgba(0,0,0,.2);max-width:calc(100% - 32px)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (prefers-reduced-motion:reduce){.dot.pulse,.skel{animation:none}}
+
+/* The club's live video (WebRTC from the relay's studio) */
+.watch-slot{margin:0 0 12px}
+.watch{background:#0B1A14;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.watch-frame{position:relative;aspect-ratio:16/9}
+.watch video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#0B1A14}
+.watch-msg{position:absolute;inset:0;display:grid;place-items:center;color:#CFE7DC;font:500 14px Inter,sans-serif;pointer-events:none}
+.watch.on .watch-msg{display:none}
+.watch-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px 6px 12px;background:var(--g900)}
+.watch-live{display:flex;align-items:center;gap:7px;color:#fff;font:600 13px Inter,sans-serif}
+.watch-live i{width:8px;height:8px;border-radius:50%;background:#7A8A84}
+.watch.on .watch-live i{background:var(--danger);box-shadow:0 0 0 3px rgba(198,40,40,.3)}
+.watch-sound{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:0;border-radius:18px;background:rgba(255,255,255,.14);color:#fff;font:600 13px Inter,sans-serif;cursor:pointer}
+.watch-sound .i{width:18px;height:18px}

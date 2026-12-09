@@ -27,6 +27,7 @@
   }
   var ICONS = {
     lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    vol: '<path d="M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
     wifi: '<path d="M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M5 12.5a10 10 0 0 1 5-2.7M12 20h.01"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -635,6 +636,8 @@
     }
     if (S.wide) main = '<div class="cols"><div class="mainc">' + main + '</div><aside>' + asideHtml(c) + '</aside></div>';
     else if (S.tab === 'scorecard' || S.tab === 'commentary') main += shareButtons(c, c.status === 'live' ? 'Share live score' : 'Share');
+    // The club's live video, when the studio is sending this match.
+    if (c.status === 'live' && W.url) main = '<div class="watch-slot"></div>' + main;
     return page(head, hero, tabsHtml(tabs), main);
   }
 
@@ -808,10 +811,110 @@
     document.title = title;
     var y = window.scrollY;
     app.innerHTML = html;
+    placeWatch();
     lastBanners = bannersHtml();
     if (Math.abs(window.scrollY - y) > 2) window.scrollTo(0, y);
     connect();
   }
+
+  // ------------------------------------------------------------- live video
+  // The club's own live page: the studio's picture straight from the relay
+  // over WebRTC (WHEP), under a second behind the ground. Facebook is 8 to
+  // 15 seconds behind. Asked for every 15 s while the match is live; the
+  // player element lives outside the page HTML so a new ball doesn't restart it.
+
+  var W = { url: '', pc: null, el: null, video: null, retry: null, state: 'idle', muted: true };
+  function watchEl() {
+    if (W.el) return W.el;
+    var el = document.createElement('div');
+    el.className = 'watch';
+    el.innerHTML = '<div class="watch-frame"><video playsinline autoplay muted></video>' +
+      '<div class="watch-msg">Connecting to the ground…</div></div>' +
+      '<div class="watch-bar"><span class="watch-live"><i></i>Live from the ground</span>' +
+      '<button type="button" class="watch-sound">' + icon('vol') + '<span>Tap for sound</span></button></div>';
+    W.video = el.querySelector('video');
+    W.video.addEventListener('playing', function () { W.state = 'playing'; watchUi(); });
+    el.querySelector('.watch-sound').addEventListener('click', function () {
+      W.muted = !W.muted; W.video.muted = W.muted; W.video.play().catch(function () {}); watchUi();
+    });
+    W.el = el;
+    return el;
+  }
+  function watchUi() {
+    if (!W.el) return;
+    W.el.classList.toggle('on', W.state === 'playing');
+    W.el.querySelector('.watch-sound span').textContent = W.muted ? 'Tap for sound' : 'Sound on';
+    W.el.querySelector('.watch-msg').textContent = W.state === 'playing' ? '' : W.state === 'lost' ? 'Reconnecting…' : 'Connecting to the ground…';
+  }
+  function placeWatch() {
+    var slot = app.querySelector('.watch-slot');
+    if (slot && W.url) slot.appendChild(watchEl());
+  }
+  function whepStop() {
+    clearTimeout(W.retry);
+    if (W.pc) { try { W.pc.close(); } catch (e) { /* closed */ } }
+    W.pc = null;
+  }
+  function whepStart() {
+    whepStop();
+    if (!W.url || !window.RTCPeerConnection) return;
+    var url = W.url, pc = new RTCPeerConnection();
+    W.pc = pc; W.state = 'connecting'; watchUi();
+    pc.addTransceiver('video', { direction: 'recvonly' });
+    pc.addTransceiver('audio', { direction: 'recvonly' });
+    var ms = new MediaStream();
+    pc.ontrack = function (e) {
+      ms.addTrack(e.track);
+      W.video.srcObject = ms;
+      W.video.muted = W.muted;
+      W.video.play().catch(function () {});
+    };
+    pc.onconnectionstatechange = function () {
+      if (W.pc !== pc) return;
+      if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+        W.state = 'lost'; watchUi();
+        clearTimeout(W.retry);
+        W.retry = setTimeout(function () { if (W.pc === pc) whepStart(); }, 3000);
+      }
+    };
+    pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () {
+      return new Promise(function (ok) {
+        if (pc.iceGatheringState === 'complete') return ok();
+        var t = setTimeout(ok, 1500);
+        pc.addEventListener('icegatheringstatechange', function () {
+          if (pc.iceGatheringState === 'complete') { clearTimeout(t); ok(); }
+        });
+      });
+    }).then(function () {
+      return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: pc.localDescription.sdp });
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    }).then(function (sdp) {
+      if (W.pc === pc) return pc.setRemoteDescription({ type: 'answer', sdp: sdp });
+    }).catch(function () {
+      if (W.pc !== pc) return;
+      W.state = 'lost'; watchUi();
+      W.retry = setTimeout(function () { if (W.pc === pc) whepStart(); }, 5000);
+    });
+  }
+  function checkWatch() {
+    var d = S.data;
+    if (S.r.kind !== 'm' || !d || d.state !== 'ok' || d.status !== 'live' || document.hidden) {
+      if (W.url && (!d || d.status !== 'live')) { W.url = ''; whepStop(); render(); }
+      return;
+    }
+    rpc('public_watch', { code: S.r.code }).then(function (w) {
+      var url = (w && w.whep) || '';
+      if (url === W.url) return;
+      var had = !!W.url;
+      W.url = url;
+      if (url) whepStart(); else whepStop();
+      if (had !== !!url) render();
+    }).catch(function () { /* keep what plays */ });
+  }
+  setInterval(checkWatch, 15000);
+  setTimeout(checkWatch, 1500);
 
   // ------------------------------------------------------------- actions
 

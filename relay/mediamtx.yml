@@ -6,7 +6,9 @@ logDestinations: [stdout]
 
 # Every action is checked by the worker: camera pages may publish to
 # cam_<token> while the token is valid; reading and the API are only for the
-# worker on the private network.
+# worker and the studio on the private network. The studio publishes the
+# finished picture to watch_<id>, which anyone may watch over WebRTC (the
+# club's live page).
 authMethod: http
 authHTTPAddress: http://cricket-relay-worker:9000/auth
 
@@ -42,3 +44,4 @@ pathDefaults:
 
 paths:
   "~^cam_[0-9A-Z]{10}$": {}
+  "~^watch_[0-9a-f]{16}$": {}

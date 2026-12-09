@@ -56,6 +56,11 @@ camera page ─WebRTC─▶ MediaMTX ─RTSP─▶ camera decoder ─raw frames�
   allowed (paired by the app's QR, or approved by the scorer). Every 10 s the
   worker checks each camera on air again and kicks one whose link ended or
   whose device the scorer removed.
+* The club's live page: the encoder also publishes the finished picture (with
+  Opus sound) to MediaMTX as `watch_<first 16 hex of sha256(token)>`, which
+  anyone may play over WebRTC (WHEP) through the same Caddy address. The
+  public match page asks `public_watch(code)` every 15 s and plays it, about
+  a second behind the ground. `WATCH=0` in `.env` turns this off.
 * One scorer's phone at a time writes the strip, through `camera_direct()`.
   Another scorer's phone is view only until it takes over, or until the
   director's phone has been quiet for a minute.

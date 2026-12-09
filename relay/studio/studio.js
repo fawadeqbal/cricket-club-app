@@ -30,6 +30,7 @@
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const { createCanvas, ImageData, GlobalFonts } = require('@napi-rs/canvas');
 
 const Strip = require(process.env.STRIP_JS || path.join(__dirname, 'strip.js'));
@@ -47,6 +48,9 @@ const HOLD_MS = +(process.env.HOLD_MS || 15000); // last picture held this long,
 const STALL_MS = +(process.env.STALL_MS || 1500); // no new camera frame this long = camera dropped
 const STABLE_MS = +(process.env.STABLE_MS || 20000); // after flapping, camera must be steady this long
 const FEED_MS = +(process.env.FEED_MS || 500);
+// The club's own live page: the same picture, also published to MediaMTX as
+// watch_<id> for browsers to play over WebRTC with under a second of delay.
+const WATCH = process.env.WATCH !== '0';
 // For tests: send to this address instead of asking Supabase, and use this
 // fixed feed instead of studio_feed().
 const TARGET_OVERRIDE = process.env.TARGET_OVERRIDE || '';
@@ -188,13 +192,27 @@ class Encoder {
       '-probesize', '32', '-analyzeduration', '0', '-thread_queue_size', '64',
       '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', 'pipe:3',
       '-map', '0:v', '-map', '1:a',
-      '-c:v', 'libx264', '-preset', X264_PRESET, '-tune', 'zerolatency', '-profile:v', 'high', '-level', '4.0',
+      // Main profile, no B-frames (zerolatency): Facebook takes it, and so
+      // do browsers over WebRTC on the club's live page.
+      '-c:v', 'libx264', '-preset', X264_PRESET, '-tune', 'zerolatency', '-profile:v', 'main', '-level', '4.0',
       '-pix_fmt', 'yuv420p', '-b:v', `${VIDEO_KBPS}k`, '-maxrate', `${VIDEO_KBPS}k`, '-bufsize', `${VIDEO_KBPS}k`,
       '-g', String(g), '-keyint_min', String(g), '-sc_threshold', '0', '-threads', '2',
-      '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2',
-      '-flvflags', 'no_duration_filesize',
-      '-f', /\.(mp4|mkv|flv)$/.test(target) ? (target.endsWith('.mp4') ? 'mp4' : target.endsWith('.mkv') ? 'matroska' : 'flv') : 'flv',
-      target];
+      '-c:a:0', 'aac', '-b:a:0', '128k', '-ar', '48000', '-ac', '2'];
+    const fmt = /\.(mp4|mkv|flv)$/.test(target) ? (target.endsWith('.mp4') ? 'mp4' : target.endsWith('.mkv') ? 'matroska' : 'flv') : 'flv';
+    if (WATCH) {
+      // One picture encode, two outputs: Facebook (AAC sound) and the club
+      // page (Opus sound, which WebRTC needs). The club page's output may
+      // fail without taking Facebook down.
+      args.push('-map', '1:a', '-c:a:1', 'libopus', '-b:a:1', '96k',
+        // tee doesn't ask the encoders for the headers its outputs need.
+        '-flags', '+global_header',
+        '-f', 'tee',
+        // (tee reads the quotes twice, hence the backslashes)
+        `[f=${fmt}:onfail=abort:select=\\'v:0,a:0\\'${fmt === 'flv' ? ':flvflags=no_duration_filesize' : ''}]${target}|` +
+        `[f=rtsp:rtsp_transport=tcp:onfail=ignore:select=\\'v:0,a:1\\']${RTSP}/${this.studio.watchPath}`);
+    } else {
+      args.push('-flvflags', 'no_duration_filesize', '-f', fmt, target);
+    }
     const p = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe', 'pipe'] });
     this.proc = p; this.startedAt = Date.now(); this.tail = [];
     p.stdin.on('error', () => {});
@@ -253,6 +271,9 @@ class Studio {
   constructor(token) {
     this.token = token;
     this.ended = false;
+    // Not the token (that lets a camera in): a name only the studio and
+    // Supabase's public_watch() can work out from it.
+    this.watchPath = 'watch_' + crypto.createHash('sha256').update(token).digest('hex').slice(0, 16);
     this.target = null;
     this.feed = null; // last studio_feed answer
     this.seq = -1;

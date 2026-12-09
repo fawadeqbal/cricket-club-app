@@ -43,6 +43,7 @@ VIDEO_KBPS = int(os.environ.get("VIDEO_KBPS", "2500"))
 FPS = int(os.environ.get("FPS", "30"))
 
 NAME = re.compile(r"^cam_([0-9A-Z]{10})$")
+WATCH = re.compile(r"^watch_[0-9a-f]{16}$")
 AUDIO = ("opus", "mpeg-4 audio", "aac", "g711", "g722", "lpcm", "mpeg-1/2 audio", "ac-3")
 
 
@@ -123,6 +124,15 @@ def allowed(body):
     action = body.get("action")
     path = body.get("path") or ""
     ip = body.get("ip") or ""
+    proto = body.get("protocol") or ""
+    # The club's live page: anyone may watch the studio's picture over WebRTC;
+    # only the studio (private network) may publish it.
+    if WATCH.match(path):
+        if action == "read":
+            return proto == "webrtc" or private_ip(ip)
+        if action == "publish":
+            return private_ip(ip)
+        return False
     if action in ("read", "api"):
         return private_ip(ip)
     if action == "publish":
