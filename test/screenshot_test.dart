@@ -186,7 +186,15 @@ void main() {
     'state': 'live',
     'camera_seen_at': Duration(seconds: 1),
     'live_since': Duration(minutes: 42, seconds: 18),
-    'camera': {'device': 'Android phone', 'height': 720, 'kbps': 2400, 'fps': 30},
+    'camera': {
+      'device': 'Android phone',
+      'camera': 'Back camera',
+      'height': 720,
+      'kbps': 2400,
+      'fps': 30,
+      'mic': true,
+      'battery': {'level': 78, 'charging': false},
+    },
     'relay': {'state': 'sending'},
   };
   testWidgets('scoring_camera_waiting', (t) => camera(t, 'scoring_camera_waiting', row: {'state': 'waiting'}));
@@ -202,7 +210,16 @@ void main() {
   testWidgets('camera_link_pick', (t) => camera(t, 'camera_link_pick', prefs: savedDests, then: (t) async {
         await t.tap(find.byType(PopupMenuButton<String>));
         await t.pumpAndSettle();
-        await t.tap(find.text('Film on another phone or laptop'));
+        await t.tap(find.text('Live with camera phone'));
+      }));
+  // The menu offers only the camera phone for going live.
+  testWidgets('scoring_menu', (t) => camera(t, 'scoring_menu', then: (t) async {
+        await t.tap(find.byType(PopupMenuButton<String>));
+      }));
+  testWidgets('scoring_camera_battery_low', (t) => camera(t, 'scoring_camera_battery_low', row: {
+        ...camLive,
+        'camera': {'device': 'Android phone', 'height': 720, 'kbps': 2400, 'fps': 30, 'mic': true,
+          'battery': {'level': 14, 'charging': false}},
       }));
   testWidgets('camera_link_send', (t) => camera(t, 'camera_link_send',
       row: {'state': 'waiting'}, then: (t) => t.tap(find.text('Send again'))));

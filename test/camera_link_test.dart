@@ -118,6 +118,26 @@ void main() {
     }
   });
 
+  test('a camera link reads the filming phone\'s battery, sound and lens', () {
+    final l = CameraLink.fromRow({
+      'id': 'c', 'token': 'ABCDE12345', 'match_id': 'm', 'created_at': DateTime.now().toIso8601String(),
+      'camera': {'device': 'Android phone', 'camera': ' Back camera ', 'fps': 30, 'mic': false,
+        'battery': {'level': 14.4, 'charging': false}},
+    });
+    expect(l.battery, 14);
+    expect(l.batteryLow, isTrue);
+    expect(l.mic, isFalse);
+    expect(l.lens, 'Back camera');
+    expect(l.fps, 30);
+    l.update({'camera': {'battery': {'level': 14, 'charging': true}}});
+    expect(l.charging, isTrue);
+    expect(l.batteryLow, isFalse, reason: 'charging is fine');
+    l.update({'camera': {'device': 'iPhone'}});
+    expect(l.battery, isNull, reason: 'iPhones don\'t tell');
+    expect(l.batteryLow, isFalse);
+    expect(l.mic, isNull);
+  });
+
   test('the club camera: open while it reports, with device and battery', () {
     final c = ClubLive.fromRow({
       'destination_id': 'd1',

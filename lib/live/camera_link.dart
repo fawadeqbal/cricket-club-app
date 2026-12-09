@@ -97,6 +97,28 @@ class CameraLink {
   int get kbps => (camera['kbps'] as num?)?.toInt() ?? 0;
   int get attempt => (camera['attempt'] as num?)?.toInt() ?? 0;
   int get reconnects => (camera['reconnects'] as num?)?.toInt() ?? 0;
+  int get fps => (camera['fps'] as num?)?.toInt() ?? 0;
+
+  /// The lens the camera page films with ("Back camera" ...), when it says.
+  String get lens => '${camera['camera'] ?? ''}'.trim();
+
+  /// Whether the camera page sends sound. Null when it hasn't said.
+  bool? get mic => camera['mic'] is bool ? camera['mic'] as bool : null;
+
+  /// Battery percent of the filming phone, when its browser tells (Chrome
+  /// does; iPhones don't).
+  int? get battery {
+    final b = camera['battery'];
+    return b is Map && b['level'] is num ? (b['level'] as num).round().clamp(0, 100) : null;
+  }
+
+  bool get charging {
+    final b = camera['battery'];
+    return b is Map && b['charging'] == true;
+  }
+
+  /// Low enough that the camera may die before the match ends.
+  bool get batteryLow => battery != null && battery! <= 20 && !charging;
   String get relayState => '${relay['state'] ?? ''}';
   String get relayNote => '${relay['note'] ?? ''}';
 }
