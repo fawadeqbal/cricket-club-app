@@ -17,6 +17,8 @@ class FundGoalsScreen extends StatelessWidget {
     if (!context.mounted) return;
     final title = TextEditingController();
     final target = TextEditingController();
+    final goalId = newId();
+    var saved = false;
     await showAppSheet(
       context,
       Padding(
@@ -34,7 +36,9 @@ class FundGoalsScreen extends StatelessWidget {
             onPressed: () {
               final t = int.tryParse(target.text.trim()) ?? 0;
               if (title.text.trim().isEmpty || t <= 0) return;
-              context.read<AppState>().saveGoal(FundGoal(id: newId(), title: title.text.trim(), target: t));
+              if (saved) return; // second tap while the sheet closes
+              saved = true;
+              context.read<AppState>().saveGoal(FundGoal(id: goalId, title: title.text.trim(), target: t));
               Navigator.pop(context);
             },
             child: Text(context.tr('save')),

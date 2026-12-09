@@ -8,6 +8,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/tap_guard.dart';
 import '../../widgets/pro_gate.dart';
 import '../../tournament/bracket.dart';
 import 'overs_picker.dart';
@@ -146,7 +147,12 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
 
   int get _qualify => format == 'league' ? leagueTop : perGroup;
 
-  Future<void> _create() async {
+  /// One tournament per screen, however many times the button is tapped.
+  late final String _id = newId();
+
+  Future<void> _create() => once(this, _doCreate);
+
+  Future<void> _doCreate() async {
     final s = context.read<AppState>();
     final names = _names;
     if (name.text.trim().isEmpty || names.length < 2) {
@@ -160,7 +166,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
     if (!s.isPro && names.length > 8 && !await requirePro(context)) return;
     if (!mounted) return;
     final t = Tournament(
-      id: newId(),
+      id: _id,
       name: name.text.trim(),
       format: format,
       overs: overs,

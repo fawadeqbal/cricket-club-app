@@ -8,6 +8,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/tap_guard.dart';
 import '../players/player_screens.dart';
 
 const teamColors = [0xFF0F5C46, 0xFF1F5FD1, 0xFFC2570C, 0xFF5B3FA6, 0xFFB3261E, 0xFF0B3D2E, 0xFF6B4E16, 0xFF0E7490];
@@ -127,7 +128,9 @@ class _NewTeamScreenState extends State<NewTeamScreen> {
   bool shortEdited = false;
   int color = teamColors[1];
 
-  Future<void> _create(String how) async {
+  Future<void> _create(String how) => once(this, () => _doCreate(how));
+
+  Future<void> _doCreate(String how) async {
     final s = context.read<AppState>();
     final n = name.text.trim();
     if (n.isEmpty) return;
@@ -455,7 +458,9 @@ class _QuickAddPlayersScreenState extends State<QuickAddPlayersScreen> {
   String? captain, keeper;
   String? hint;
 
-  Future<void> _add() async {
+  Future<void> _add() => once(this, _doAdd);
+
+  Future<void> _doAdd() async {
     final s = context.read<AppState>();
     final n = name.text.trim();
     if (n.isEmpty) return;

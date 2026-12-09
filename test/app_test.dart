@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cricket_club/data/app_state.dart';
+import 'package:cricket_club/data/local_repository.dart';
 import 'package:cricket_club/data/repository.dart';
 import 'package:cricket_club/data/seed.dart';
 import 'package:cricket_club/main.dart';
 import 'package:cricket_club/models/models.dart';
 import 'package:cricket_club/screens/matches/scoring_screen.dart';
+import 'package:cricket_club/screens/money/add_entry_screen.dart';
 import 'package:cricket_club/screens/money/statement_screen.dart';
 import 'package:cricket_club/screens/money/dues_screen.dart';
 import 'package:cricket_club/screens/matches/scorecard_screen.dart';
@@ -76,6 +79,31 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('tapping Save twice while it is slow saves one entry', (t) async {
+    final s = await boot(t);
+    final slow = _SlowRepo();
+    await t.runAsync(() => slow.load());
+    s.repo = slow;
+    final member = s.data.members.firstWhere((m) => m.active);
+    final before = s.data.entries.length;
+    final nav = t.state<NavigatorState>(find.byType(Navigator).first);
+    nav.push(MaterialPageRoute(builder: (_) => AddEntryScreen(memberId: member.id, amount: 750)));
+    await t.pumpAndSettle();
+    final save = find.text('Save entry');
+    await t.scrollUntilVisible(save, 300,
+        scrollable: find.descendant(of: find.byType(AddEntryScreen), matching: find.byType(Scrollable)).first);
+    await t.pumpAndSettle();
+    await t.tap(save);
+    await t.pump();
+    await t.tap(save);
+    await t.pump();
+    slow.gate.complete();
+    await t.pumpAndSettle();
+    expect(s.data.entries.length, before + 1);
+    expect(find.byType(AddEntryScreen), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('money, scorecard and tournament screens render', (t) async {
     await boot(t);
     final nav = t.state<NavigatorState>(find.byType(Navigator).first);
@@ -92,4 +120,15 @@ void main() {
       await t.pumpAndSettle();
     }
   });
+}
+
+/// Storage that holds every money entry until [gate] opens, like a slow
+/// network used to.
+class _SlowRepo extends LocalRepository {
+  final gate = Completer<void>();
+  @override
+  Future<void> saveEntry(MoneyEntry e) async {
+    await gate.future;
+    await super.saveEntry(e);
+  }
 }

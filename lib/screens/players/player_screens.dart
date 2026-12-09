@@ -328,7 +328,7 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
             ],
           ),
         );
-        if (ok == true) {
+        if (ok == true && cp.memberId == null) {
           final m = Member(id: newId(), name: cp.name, phone: phone.text.trim(), joinedOn: DateTime.now());
           cp
             ..memberId = m.id

@@ -72,6 +72,13 @@ abstract class Repository {
   /// Number of writes waiting to reach the server (0 for local storage).
   int get pending => 0;
 
+  /// True when writes are waiting and the last try to send them failed
+  /// (no internet, or the server is down). They are retried by themselves.
+  bool get behind => false;
+
+  /// Stops any background work (the club was closed).
+  void close() {}
+
   Future<Snapshot> load();
   Future<void> saveClub(Club c);
   Future<void> saveMember(Member m);
