@@ -111,12 +111,13 @@ abstract class Repository {
   /// is saved yet, or this storage can't hold it.
   Future<Map<String, dynamic>?> loadClubLive() async => null;
 
-  /// A one-time code for connecting the club's Facebook page (Facebook Login
-  /// through the fb-oauth Edge Function). Null where there is no server.
-  Future<String?> fbConnectStart() async => null;
+  /// A one-time code for connecting the club's Facebook page, or with
+  /// [profile] the person's own profile (Facebook Login through the fb-oauth
+  /// Edge Function). Null where there is no server.
+  Future<String?> fbConnectStart({bool profile = false}) async => null;
 
   /// The URL that starts Facebook Login for [state].
-  String fbConnectUrl(String state) => '';
+  String fbConnectUrl(String state, {bool profile = false}) => '';
 
   /// A new live video on a connected page, for a phone streaming this match:
   /// the address to send the video to.

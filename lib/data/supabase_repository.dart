@@ -159,10 +159,12 @@ class SupabaseRepository extends Repository {
   }
 
   @override
-  Future<String?> fbConnectStart() async => await db.rpc('fb_connect_start', params: {'p_club_id': clubId}) as String?;
+  Future<String?> fbConnectStart({bool profile = false}) async => await db.rpc('fb_connect_start',
+      params: {'p_club_id': clubId, if (profile) 'p_kind': 'profile'}) as String?;
 
   @override
-  String fbConnectUrl(String state) => '${Env.supabaseUrl}/functions/v1/fb-oauth?state=$state';
+  String fbConnectUrl(String state, {bool profile = false}) =>
+      '${Env.supabaseUrl}/functions/v1/fb-oauth?state=$state${profile ? '&for=profile' : ''}';
 
   @override
   Future<String?> fbStreamUrl(String destinationId, String title, String description) async {
