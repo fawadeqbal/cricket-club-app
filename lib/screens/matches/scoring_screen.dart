@@ -21,8 +21,10 @@ import '../../live/camera_link.dart';
 import '../../live/club_live.dart';
 import '../../data/repository.dart';
 import '../../live/live_stream.dart';
+import '../../live/fans.dart';
 import '../../live/overlay.dart';
 import 'camera_link_panel.dart';
+import 'fans_screen.dart';
 import '../../widgets/pro_gate.dart';
 
 /// Score on top, 15-key keypad below. Every tap is saved to the phone first.
@@ -68,7 +70,9 @@ class _ScoringScreenState extends State<ScoringScreen> {
     live.addListener(_onLive);
     final repo = context.read<AppState>().repo;
     if (repo != null && repo.supportsCameraLinks) {
-      _cam = CameraLinkController(repo, m.id)..addListener(_onCam);
+      _cam = CameraLinkController(repo, m.id)
+        ..addListener(_onCam)
+        ..onFansChanged = _pushOverlay;
       _cam!.init();
       _loadClub(repo);
     }
@@ -129,10 +133,14 @@ class _ScoringScreenState extends State<ScoringScreen> {
         overSummary: _overSummary);
   }
 
+  /// The strip for a camera link: the score, and what the scorer shows of
+  /// the fans (viewers, reactions, a comment, the poll).
+  Map<String, dynamic> _camOverlay() => {..._overlay().toJson(), ...?_cam?.fanOverlay};
+
   /// Redraws the score strip on the stream after a change: on this phone's
   /// stream, and for the camera page of a camera link.
   Future<void> _pushOverlay() async {
-    if (_camOn) _cam!.pushOverlay(_overlay().toJson());
+    if (_camOn) _cam!.pushOverlay(_camOverlay());
     if (!_streamingThis) return;
     final st = live.settings;
     if (!st.strip) {
@@ -227,7 +235,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
         settings: settings,
         title: _camTitle,
         subtitle: _camSubtitle,
-        overlay: () => _overlay().toJson(),
+        overlay: _camOverlay,
       ),
     );
     if (mounted) setState(() {});
@@ -236,10 +244,29 @@ class _ScoringScreenState extends State<ScoringScreen> {
   Future<void> _manageCamera() async {
     final cam = _cam;
     if (cam == null) return;
-    await showAppSheet(context, CameraManageSheet(controller: cam, onResend: () {
-      Navigator.pop(context);
-      _cameraLink();
-    }));
+    await showAppSheet(
+        context,
+        CameraManageSheet(
+          controller: cam,
+          onResend: () {
+            Navigator.pop(context);
+            _cameraLink();
+          },
+          onFans: () {
+            Navigator.pop(context);
+            _openFans();
+          },
+        ));
+  }
+
+  /// The fans on the stream: viewers, reactions, comments and polls.
+  void _openFans() {
+    final cam = _cam;
+    if (cam == null) return;
+    Navigator.push(
+        context,
+        MaterialPageRoute(
+            builder: (_) => FansScreen(controller: cam, polls: () => FanPoll.presets(m, n))));
   }
 
   String get batSide => m.battingSide(n);
@@ -250,6 +277,9 @@ class _ScoringScreenState extends State<ScoringScreen> {
     m.innings[n] = inn.events;
     context.read<AppState>().saveMatch(m);
     setState(() {});
+    // A fan poll stops counting when the innings ends; the result shows on
+    // the innings break card.
+    if (inn.isComplete && (_cam?.poll?.open ?? false)) _cam!.endPoll();
     _pushOverlay();
   }
 
@@ -774,11 +804,14 @@ class _ScoringScreenState extends State<ScoringScreen> {
               _add(const EndInnings());
             } else if (v == 'camera') {
               _cameraLink();
+            } else if (v == 'fans') {
+              _openFans();
             }
           },
           itemBuilder: (_) => [
             PopupMenuItem(value: 'commentary', child: Text(context.tr('commentary'))),
             if (!streaming && _cam != null) PopupMenuItem(value: 'camera', child: Text(context.tr('cam_menu'))),
+            if (!streaming && _camOn) PopupMenuItem(value: 'fans', child: Text(context.tr('fans_title'))),
             PopupMenuItem(value: 'end', child: Text(context.tr('end_innings'))),
           ],
         ),

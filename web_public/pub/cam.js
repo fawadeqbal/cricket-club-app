@@ -98,8 +98,32 @@
 
   function drawOverlay() {
     octx.clearRect(0, 0, 1280, 720);
-    if (S.overlay && window.Strip) window.Strip.draw(octx, S.overlay, { strip: S.strip, popups: S.popups });
+    if (S.overlay && window.Strip) {
+      window.Strip.draw(octx, S.overlay, { strip: S.strip, popups: S.popups, fans: S.fans, bubbles: S.bubbles, now: Date.now() });
+    }
   }
+
+  // Viewers, reactions and comments from Facebook, through the server. New
+  // reactions float up from the count for a couple of seconds.
+  S.fans = null; S.bubbles = [];
+  function setFans(f) {
+    if (!f || typeof f !== 'object') return false;
+    var before = S.fans && S.fans.reactions, now = Date.now();
+    if (before != null && f.reactions > before) {
+      for (var i = 0; i < Math.min(6, f.reactions - before); i++) {
+        S.bubbles.push({ t0: now + i * 380, kind: Math.random() < 0.5 ? 'love' : 'like', x: Math.random() });
+      }
+    }
+    var changed = JSON.stringify(f) !== JSON.stringify(S.fans);
+    S.fans = f;
+    return changed;
+  }
+  setInterval(function () {
+    if (!S.bubbles.length) return;
+    var now = Date.now();
+    S.bubbles = S.bubbles.filter(function (b) { return now - b.t0 < 2700; });
+    drawOverlay();
+  }, 60);
 
   function drawFrame() {
     var vw = video.videoWidth, vh = video.videoHeight;
@@ -354,6 +378,7 @@
         if (d.overlay && d.overlay_seq !== S.seq) { S.overlay = d.overlay; S.seq = d.overlay_seq; S.overlayAt = Date.now(); redraw = true; }
         if (typeof d.show_strip === 'boolean' && d.show_strip !== S.strip) { S.strip = d.show_strip; redraw = true; }
         if (typeof d.show_popups === 'boolean' && d.show_popups !== S.popups) { S.popups = d.show_popups; redraw = true; }
+        if (d.fans && setFans(d.fans)) redraw = true;
         if (redraw) drawOverlay();
         S.relay = d.relay || {};
         if (d.stop && S.screen === 'live') end('scorer');
@@ -364,6 +389,19 @@
       .then(function () { reporting = false; });
   }
   setInterval(report, 1500);
+
+  // Every 20 s on air: the server reads the fans from Facebook (at most once
+  // a minute, less when the app is near its hourly limit) and sends back
+  // viewers, reactions, comments and poll votes.
+  var fanning = false;
+  setInterval(function () {
+    if (fanning || !S.token || reportState() !== 'live') return;
+    fanning = true;
+    rpc('camera_fans', { p_token: S.token })
+      .then(function (f) { if (f && setFans(f)) drawOverlay(); })
+      .catch(function () {})
+      .then(function () { fanning = false; });
+  }, 20000);
 
   // ------------------------------------------------------------- actions
   var wakeLock = null;

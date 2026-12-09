@@ -226,6 +226,34 @@ void main() {
   testWidgets('camera_manage', (t) => camera(t, 'camera_manage',
       row: camLive, then: (t) => t.tap(find.text('Manage'))));
   testWidgets('stream_key_help', (t) => shot(t, 'stream_key_help', push: const StreamKeyHelpScreen()));
+  // The fans on Facebook: counts, what shows on the video, comments, a poll.
+  testWidgets('camera_fans', (t) => camera(t, 'camera_fans',
+      row: {
+        ...camLive,
+        'fans': {
+          'viewers': 1248,
+          'peak': 1402,
+          'reactions': 1158,
+          'comments': 214,
+          'latest': [
+            {'id': '3', 'name': 'Ahsan Raza', 'text': 'What a shot! Bilal is on fire'},
+            {'id': '2', 'name': 'Sana Tariq', 'text': '180 on the cards today'},
+            {'id': '1', 'name': '', 'text': 'Watching from Dubai. Go Lions!'},
+          ],
+          'poll': {'counts': [264, 148], 'votes': 412},
+        },
+        'poll': {
+          'question': 'Who wins today?',
+          'hint': 'Comment 1 for Lions or 2 for Eagles Gulberg',
+          'options': ['Lions', 'Eagles Gulberg'],
+          'since': 1,
+        },
+      },
+      then: (t) async {
+        await t.tap(find.byType(PopupMenuButton<String>));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Fans on the stream'));
+      }));
 
   // Facebook live, set up once in More, then on by itself for every match.
   const clubPages = {

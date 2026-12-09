@@ -20,6 +20,15 @@
  * `pre` (starting soon), `moment` and `overSummary` are drawn here only, not
  * yet by the app's OverlayPainter. opt.now (ms) sets the clock for the
  * countdown; the camera page redraws every second while `pre` shows.
+ *
+ * Fans, from the scorer's app in `data`:
+ *   fans: {viewers: bool, reactions: bool, comments: 'all'|'picked'|'off'},
+ *   shout: {name, text} | null          (a comment the scorer picked)
+ *   poll: {question, hint, options: ['Lions', 'Eagles'], since, until?} | null
+ * and from Facebook through the server in opt.fans (live_cameras.fans):
+ *   {viewers, peak, reactions, comments, latest: [{id, name, text, at}],
+ *    top: [{name, n}], poll: {counts: [..], votes}}
+ * opt.bubbles: [{t0 (ms), kind: 'like'|'love', x}] reactions floating up.
  */
 (function (root) {
   'use strict';
@@ -115,14 +124,23 @@
   function clip(c, x, y, w, h, r) { c.save(); rr(c, x, y, w, h, r); c.clip(); }
 
   // ---------------------------------------------------------------- top chips
-  function top(c, d) {
+  function top(c, d, fans) {
     var liveW = measure(c, '● LIVE', inter(14, 700), 0.8);
     rect(c, 32, 24, liveW + 24, 31, K.red, 6);
     textC(c, '● LIVE', inter(14, 700), K.white, 44, 24 + 15.5, 2000, 0.8);
+    var x = 32 + liveW + 24 + 8;
+    var set = d.fans || {};
+    if (set.viewers !== false && fans && fans.viewers != null) {
+      var vt = fmt(fans.viewers) + (d.pre ? ' waiting' : ' watching');
+      var vw = measure(c, vt, inter(14, 600));
+      rect(c, x, 24, 12 + 18 + 6 + vw + 12, 31, K.dark, 6);
+      eye(c, x + 12 + 9, 24 + 15.5);
+      textC(c, vt, inter(14, 600), K.white, x + 12 + 18 + 6, 24 + 15.5);
+      x += 12 + 18 + 6 + vw + 12 + 8;
+    }
     if (d.title) {
       c.font = inter(14, 600);
       var t = fit(c, d.title, 520), tw = c.measureText(t).width;
-      var x = 32 + liveW + 24 + 8;
       rect(c, x, 24, tw + 24, 31, K.dark, 6);
       textC(c, t, inter(14, 600), K.white, x + 12, 24 + 15.5);
     }
@@ -320,6 +338,7 @@
     textC(c, k.footSub || '', inter(15, 600), K.grey, right - 24 - fs, fy + footH / 2);
     textC(c, k.foot || '', grot(20, 700), K.gold, left + 24, fy + footH / 2, right - left - 72 - fs);
     c.restore();
+    return t;
   }
 
 
@@ -492,6 +511,216 @@
     c.restore();
   }
 
+
+  // ---------------------------------------------------------------- fans
+  var FB = '#1877F2', LOVE = '#E0245E';
+  var HEART = 'M12 21s-7.5-4.6-9.5-9.2C1.2 8.6 3.3 5 6.8 5c2 0 3.6 1.1 5.2 3 1.6-1.9 3.2-3 5.2-3 3.5 0 5.6 3.6 4.3 6.8C19.5 16.4 12 21 12 21z';
+  var THUMB = 'M7 10v11H3V10h4zm2 11h8.5a2 2 0 0 0 2-1.6l1.4-7A2 2 0 0 0 19 10h-5l.8-4.2A1.8 1.8 0 0 0 13 3.6L9 9.5V21z';
+  var AVATAR = ['#0F5C46', '#1F5FD1', '#C2570C', '#7A4FB5', '#B8860B', '#C62828'];
+
+  function fmt(n) {
+    n = Math.max(0, Math.round(n || 0));
+    if (n >= 10000) return (Math.round(n / 100) / 10) + 'k';
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+
+  function eye(c, cx, cy) {
+    c.save();
+    c.strokeStyle = K.white; c.lineWidth = 1.8;
+    c.beginPath(); c.moveTo(cx - 8, cy);
+    c.quadraticCurveTo(cx, cy - 8, cx + 8, cy); c.quadraticCurveTo(cx, cy + 8, cx - 8, cy);
+    c.stroke();
+    c.beginPath(); c.arc(cx, cy, 2.6, 0, Math.PI * 2); c.stroke();
+    c.restore();
+  }
+
+  // A 24 x 24 icon path drawn white in a coloured circle.
+  function badgeIcon(c, path, color, cx, cy, r, alpha) {
+    c.save();
+    c.globalAlpha = alpha == null ? 1 : alpha;
+    circle(c, cx, cy, r, color);
+    if (typeof Path2D !== 'undefined') {
+      var s = r * 1.05 / 24;
+      c.translate(cx - 12 * s, cy - 12 * s + r * 0.04); c.scale(s, s);
+      c.fillStyle = K.white; c.fill(new Path2D(path));
+    }
+    c.restore();
+  }
+
+  function avatar(c, name, cx, cy, r) {
+    var n = String(name || ''), h = 0;
+    for (var i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) >>> 0;
+    circle(c, cx, cy, r, AVATAR[h % AVATAR.length]);
+    textM(c, n ? initials(n) : '?', inter(Math.round(r * 0.75), 700), K.white, cx, cy);
+  }
+
+  // Splits [t] into at most [max] lines of [w] pixels in [font].
+  function wrap(c, t, font, w, max) {
+    c.font = font;
+    var words = String(t || '').replace(/\s+/g, ' ').trim().split(' '), lines = [], cur = '';
+    for (var i = 0; i < words.length; i++) {
+      var next = cur ? cur + ' ' + words[i] : words[i];
+      if (c.measureText(next).width <= w || !cur) cur = next;
+      else { lines.push(cur); cur = words[i]; }
+      if (lines.length === max) break;
+    }
+    if (lines.length < max && cur) lines.push(cur);
+    var used = lines.join(' ').split(' ').length;
+    if (used < words.length && lines.length) lines[lines.length - 1] = fit(c, lines[lines.length - 1] + ' …', w).replace(/ …$/, '…');
+    for (var k = 0; k < lines.length; k++) lines[k] = fit(c, lines[k], w);
+    return lines;
+  }
+
+  function who(n) { return n ? String(n) : 'A fan'; }
+
+  // The comment the scorer picked. Returns its height.
+  function shout(c, s, x, y, w) {
+    var lines = wrap(c, '\u201C' + String(s.text || '').trim() + '\u201D', grot(22, 600), w - 32 - 44 - 12, 3);
+    var bodyH = Math.max(44, 22 + lines.length * 28) + 28, h = 32 + bodyH;
+    shadowed(c, x, y, w, h, 14);
+    clip(c, x, y, w, h, 14);
+    rect(c, x, y, w, h, K.white);
+    rect(c, x, y, w, 32, FB);
+    text(c, 'FAN SHOUT-OUT', inter(12, 700), K.white, x + 16, y + 10, 2000, 1.2);
+    avatar(c, s.name, x + 16 + 22, y + 32 + 14 + 22, 22);
+    var tx = x + 16 + 44 + 12;
+    text(c, who(s.name), inter(15, 700), K.ink, tx, y + 32 + 14, w - (tx - x) - 16);
+    for (var i = 0; i < lines.length; i++) text(c, lines[i], grot(22, 600), K.ink, tx, y + 32 + 14 + 22 + i * 28);
+    c.restore();
+    return h;
+  }
+
+  function pct(n, all) { return all ? Math.round(n * 100 / all) : 0; }
+
+  // The fan poll and its counts so far. Returns its height.
+  function poll(c, p, tally, x, y, w) {
+    var opts = p.options || [], counts = (tally && tally.counts) || [], votes = (tally && tally.votes) || 0;
+    var hint = p.hint ? wrap(c, p.hint, inter(15, 500), w - 40, 2) : [];
+    var headH = 14 + 16 + 4 + 30 + hint.length * 20 + 14;
+    var bodyH = 16 + opts.length * 40 + 22 + 16, h = headH + bodyH;
+    shadowed(c, x, y, w, h, 16);
+    clip(c, x, y, w, h, 16);
+    rect(c, x, y, w, h, K.white);
+    rect(c, x, y, w, headH, K.g900);
+    text(c, 'FAN POLL', inter(12, 700), K.gold, x + 20, y + 14, 2000, 1.2);
+    text(c, p.question || '', grot(26, 700), K.white, x + 20, y + 14 + 20, w - 40);
+    for (var i = 0; i < hint.length; i++) text(c, hint[i], inter(15, 500), K.pale, x + 20, y + 14 + 20 + 34 + i * 20);
+    var by = y + headH + 16, colors = [K.g700, K.four, K.six, K.red];
+    for (var j = 0; j < opts.length; j++) {
+      var n = counts[j] || 0, pc = pct(n, votes) + '%', pw = measure(c, pc, inter(16, 700));
+      text(c, (j + 1) + ' · ' + opts[j], inter(16, 700), K.ink, x + 20, by, w - 40 - pw - 12);
+      text(c, pc, inter(16, 700), K.ink, x + w - 20 - pw, by);
+      rect(c, x + 20, by + 22, w - 40, 12, '#E5ECE8', 6);
+      if (votes && n) rect(c, x + 20, by + 22, Math.max(12, (w - 40) * n / votes), 12, colors[j % colors.length], 6);
+      by += 40;
+    }
+    text(c, votes ? fmt(votes) + (votes === 1 ? ' vote' : ' votes') + ' from comments · closes at the innings break'
+                  : 'Comment a number to vote', inter(14, 500), K.muted, x + 20, by + 2, w - 40);
+    c.restore();
+    return h;
+  }
+
+  // The newest comments, newest at the bottom, ending at [bottom].
+  function feed(c, items, x, bottom, w) {
+    var list = (items || []).slice(0, 3).reverse(), cards = [];
+    for (var i = 0; i < list.length; i++) {
+      var lines = wrap(c, list[i].text, inter(14, 400), w - 24 - 32 - 10, 2);
+      cards.push({ it: list[i], lines: lines, h: 20 + 19 + lines.length * 19 });
+    }
+    var y = bottom;
+    for (var k = cards.length - 1; k >= 0; k--) y -= cards[k].h + (k < cards.length - 1 ? 8 : 0);
+    for (var j = 0; j < cards.length; j++) {
+      var cd = cards[j], alpha = [0.55, 0.8, 1][3 - cards.length + j];
+      c.save(); c.globalAlpha = alpha;
+      rect(c, x, y, w, cd.h, j === cards.length - 1 ? K.white : 'rgba(255,255,255,0.94)', 12);
+      avatar(c, cd.it.name, x + 12 + 16, y + 10 + 16, 16);
+      text(c, who(cd.it.name), inter(14, 700), K.ink, x + 12 + 32 + 10, y + 10, w - 66);
+      for (var l = 0; l < cd.lines.length; l++) text(c, cd.lines[l], inter(14, 400), K.ink, x + 12 + 32 + 10, y + 10 + 19 + l * 19);
+      c.restore();
+      y += cd.h + 8;
+    }
+  }
+
+  // Reaction count, with hearts and likes floating up from it.
+  var PILL_Y = 424;
+  function reactions(c, fans, bubbles, now, topY) {
+    var t = fmt(fans.reactions) + (fans.reactions === 1 ? ' reaction' : ' reactions');
+    var tw = measure(c, t, inter(13, 700));
+    var x = 1248 - tw - 20;
+    for (var i = 0; i < (bubbles || []).length; i++) {
+      var b = bubbles[i], p = (now - b.t0) / 2600;
+      if (p < 0 || p > 1) continue;
+      var r = 17 + 6 * p, cy = PILL_Y - 10 - p * (PILL_Y - 10 - topY - r), cx = 1248 - 40 - (b.x || 0) * 60 + Math.sin(p * 6 + (b.x || 0) * 3) * 8;
+      badgeIcon(c, b.kind === 'love' ? HEART : THUMB, b.kind === 'love' ? LOVE : FB, cx, cy, r, p < 0.7 ? 1 : (1 - p) / 0.3);
+    }
+    rect(c, x, PILL_Y, tw + 20, 28, K.dark, 14);
+    textC(c, t, inter(13, 700), K.white, x + 10, PILL_Y + 14);
+  }
+
+  // At the innings break and the end: how many watched, and the poll result.
+  function fansCard(c, d, fans, x, bottom, w) {
+    var stats = [];
+    if (fans.peak != null) stats.push([fmt(fans.peak), 'peak viewers']);
+    if (fans.reactions != null) stats.push([fmt(fans.reactions), 'reactions']);
+    if (fans.comments != null) stats.push([fmt(fans.comments), 'comments']);
+    var top = (fans.top || []).filter(function (f) { return f && f.name; }).slice(0, 3);
+    var p = d.poll, tally = fans.poll, result = '';
+    if (p && tally && tally.votes) {
+      var best = 0;
+      for (var i = 1; i < (p.options || []).length; i++) if ((tally.counts[i] || 0) > (tally.counts[best] || 0)) best = i;
+      result = pct(tally.counts[best] || 0, tally.votes) + '% say ' + p.options[best] + ' · ' + fmt(tally.votes) + ' votes';
+    }
+    if (!stats.length && !result) return;
+    var headH = 70, h = headH + (stats.length ? 16 + 30 + 18 + 8 : 8) + (top.length ? 24 + top.length * 26 + 4 : 0) + (result ? 44 : 0) + 8;
+    var y = bottom - h;
+    shadowed(c, x, y, w, h, 16);
+    clip(c, x, y, w, h, 16);
+    rect(c, x, y, w, h, K.white);
+    rect(c, x, y, w, headH, FB);
+    text(c, d.card && d.card.isResult ? 'FANS TODAY' : 'FANS SO FAR', inter(12, 700), K.white, x + 24, y + 14, 2000, 1.2);
+    text(c, 'Thank you for watching', grot(24, 700), K.white, x + 24, y + 32, w - 48);
+    var yy = y + headH + 16, colW = (w - 48) / Math.max(1, stats.length);
+    for (var s = 0; s < stats.length; s++) {
+      text(c, stats[s][0], grot(24, 700), K.ink, x + 24 + s * colW, yy, colW - 8);
+      text(c, stats[s][1], inter(12, 500), K.muted, x + 24 + s * colW, yy + 30, colW - 8);
+    }
+    yy += stats.length ? 30 + 18 + 8 : 0;
+    if (top.length) {
+      text(c, 'TOP FANS', inter(11, 700), K.muted, x + 24, yy + 6, 2000, 1.1);
+      yy += 24;
+      for (var k = 0; k < top.length; k++) {
+        var cnt = top[k].n + (top[k].n === 1 ? ' comment' : ' comments'), cw = measure(c, cnt, inter(14, 500));
+        text(c, cnt, inter(14, 500), K.muted, x + w - 24 - cw, yy + 4);
+        text(c, top[k].name, inter(15, 600), K.ink, x + 24, yy + 3, w - 48 - cw - 12);
+        yy += 26;
+      }
+      yy += 4;
+    }
+    if (result) {
+      rect(c, x, yy + 4, w, 1, K.line);
+      text(c, 'Fan poll: ' + result, inter(15, 600), K.g900, x + 24, yy + 16, w - 48);
+    }
+    c.restore();
+  }
+
+  // Everything from the fans that goes over the play: shout-out and poll on
+  // the right, comments on the left, reactions floating up on the right.
+  function fanLayer(c, d, opt) {
+    var fans = opt.fans || {}, set = d.fans || {}, now = opt.now || Date.now();
+    var y = 80;
+    if (d.shout && d.shout.text) y += shout(c, d.shout, 1248 - 440, y, 440) + 12;
+    if (d.poll && !d.poll.until && (d.poll.options || []).length) y += poll(c, d.poll, fans.poll, 1248 - 460, y, 460) + 12;
+    if (set.comments === 'all') {
+      // The newest comments, gone again three minutes after they were written.
+      var fresh = (fans.latest || []).filter(function (it) {
+        var at = it.at ? Date.parse(it.at) : NaN;
+        return isNaN(at) || now - at < 180000;
+      });
+      if (fresh.length) feed(c, fresh, 32, STRIP_TOP - 12 - 68 - 16, 420);
+    }
+    if (set.reactions !== false && fans.reactions != null && y < PILL_Y - 40) reactions(c, fans, opt.bubbles, now, Math.max(y, 160));
+  }
+
   function draw(c, d, opt) {
     opt = opt || {};
     if (!d) return;
@@ -499,12 +728,15 @@
     if (opt.strip === false) return;
     if (d.pre) {
       pre(c, d.pre, opt.now || Date.now());
-      top(c, d);
+      top(c, d, opt.fans);
       return;
     }
-    top(c, d);
-    if (d.card) card(c, d.card);
-    else {
+    top(c, d, opt.fans);
+    if (d.card) {
+      var cardTop = card(c, d.card);
+      if (opt.fans) fansCard(c, d, opt.fans, 1248 - 420, cardTop - 16, 420);
+    } else {
+      fanLayer(c, d, opt);
       strip(c, d);
       if (opt.popups !== false) {
         // The over summary sits on the right; the pop-up or milestone on the
@@ -517,7 +749,7 @@
     }
   }
 
-  var Strip = { W: W, H: H, draw: draw, initials: initials, countdown: countdown };
+  var Strip = { W: W, H: H, draw: draw, initials: initials, countdown: countdown, fmt: fmt };
   if (typeof module !== 'undefined' && module.exports) module.exports = Strip;
   else root.Strip = Strip;
 })(this);

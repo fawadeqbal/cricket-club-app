@@ -188,7 +188,8 @@ class SupabaseRepository extends Repository {
 
   static const _cameraCols =
       'id, token, match_id, destination_id, title, state, camera, camera_seen_at, relay, live_since, '
-      'stop_requested, ended_at, created_at, overlay_seq, show_strip, show_popups, auto, end_at';
+      'stop_requested, ended_at, created_at, overlay_seq, show_strip, show_popups, auto, end_at, fans, '
+      'poll:overlay->poll';
 
   @override
   bool get supportsCameraLinks => true;

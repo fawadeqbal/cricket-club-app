@@ -51,6 +51,12 @@ Widget? _batteryBadge(CameraLink l, Color fg, Color low) {
   ]);
 }
 
+/// "Fans on the stream", with the viewer count when Facebook shares it.
+String _fansLabel(BuildContext context, CameraLink l) {
+  final v = l.fans?.viewers;
+  return v == null ? context.tr('fans_title') : '${context.tr('fans_title')} · ${context.trr('fans_watching', {'n': '$v'})}';
+}
+
 /// The strip under the app bar: offers a camera link, then shows how the
 /// camera is doing. Tapping it opens the link or the camera's controls.
 class CameraLinkBar extends StatefulWidget {
@@ -378,7 +384,8 @@ class _CameraLinkSheetState extends State<CameraLinkSheet> {
 class CameraManageSheet extends StatefulWidget {
   final CameraLinkController controller;
   final VoidCallback onResend;
-  const CameraManageSheet({super.key, required this.controller, required this.onResend});
+  final VoidCallback? onFans;
+  const CameraManageSheet({super.key, required this.controller, required this.onResend, this.onFans});
   @override
   State<CameraManageSheet> createState() => _CameraManageSheetState();
 }
@@ -516,6 +523,14 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
           onChanged: l.strip ? (v) => widget.controller.setStrip(popups: v) : null,
         ),
         const SizedBox(height: 4),
+        if (widget.onFans != null) ...[
+          FilledButton.tonalIcon(
+            onPressed: widget.onFans,
+            icon: const Icon(Icons.groups_outlined),
+            label: Text(_fansLabel(context, l)),
+          ),
+          const SizedBox(height: 8),
+        ],
         OutlinedButton.icon(
           onPressed: widget.onResend,
           icon: const Icon(Icons.link),

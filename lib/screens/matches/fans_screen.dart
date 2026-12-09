@@ -1,0 +1,326 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../../l10n/strings.dart';
+import '../../live/camera_link.dart';
+import '../../live/fans.dart';
+import '../../theme/tokens.dart';
+import '../../widgets/ds.dart';
+
+/// "On the stream": what the fans on Facebook are doing (watching, reacting,
+/// commenting), what of it shows on the video, and fan polls.
+class FansScreen extends StatefulWidget {
+  final CameraLinkController controller;
+
+  /// Polls that fit the match as it stands now.
+  final List<FanPoll> Function() polls;
+  const FansScreen({super.key, required this.controller, required this.polls});
+  @override
+  State<FansScreen> createState() => _FansScreenState();
+}
+
+class _FansScreenState extends State<FansScreen> {
+  Timer? _tick;
+  CameraLinkController get c => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    c.addListener(_changed);
+    // The comment on the video counts down.
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => _changed());
+  }
+
+  @override
+  void dispose() {
+    c.removeListener(_changed);
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = c.active;
+    final fans = l?.fans;
+    return Scaffold(
+      appBar: AppBar(title: Text(context.tr('fans_title'))),
+      body: l == null
+          ? EmptyState(
+              icon: Icons.videocam_off_outlined, title: context.tr('cam_ended'), subtitle: context.tr('fans_ended'))
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+              children: [
+                _Counts(fans: fans),
+                const SizedBox(height: 20),
+                SectionLabel(context.tr('fans_on_video')),
+                const SizedBox(height: 4),
+                _switch(context.tr('fans_show_viewers'), c.fanSettings.viewers, (v) => c.setFans(viewers: v)),
+                _switch(context.tr('fans_show_reactions'), c.fanSettings.reactions, (v) => c.setFans(reactions: v)),
+                _switch(context.tr('cam_popups'), l.popups, l.strip ? (v) => c.setStrip(popups: v) : null),
+                const SizedBox(height: 8),
+                Text(context.tr('fans_show_comments'), style: T.title),
+                const SizedBox(height: 8),
+                Segmented(
+                  options: [context.tr('fans_comments_all'), context.tr('fans_comments_picked'), context.tr('fans_comments_off')],
+                  index: switch (c.fanSettings.comments) { 'all' => 0, 'off' => 2, _ => 1 },
+                  onChanged: (i) => c.setFans(comments: const ['all', 'picked', 'off'][i]),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                    context.tr(switch (c.fanSettings.comments) {
+                      'all' => 'fans_comments_all_help',
+                      'off' => 'fans_comments_off_help',
+                      _ => 'fans_comments_picked_help',
+                    }),
+                    style: T.help),
+                const SizedBox(height: 20),
+                SectionLabel(context.tr('fans_latest')),
+                const SizedBox(height: 8),
+                _Comments(controller: c, fans: fans),
+                const SizedBox(height: 20),
+                SectionLabel(context.tr('fans_poll')),
+                const SizedBox(height: 8),
+                _Poll(controller: c, fans: fans, presets: widget.polls),
+              ],
+            ),
+    );
+  }
+
+  Widget _switch(String label, bool value, ValueChanged<bool>? onChanged) => SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(label),
+        value: value,
+        onChanged: onChanged,
+      );
+}
+
+final _count = NumberFormat('#,##0', 'en');
+
+/// Watching now, reactions and comments, as Facebook last said.
+class _Counts extends StatelessWidget {
+  final LiveFans? fans;
+  const _Counts({required this.fans});
+
+  @override
+  Widget build(BuildContext context) {
+    final f = fans;
+    Widget stat(String value, String label) => Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(value, style: T.grotesk(24, 700, C.ink)),
+            const SizedBox(height: 2),
+            Text(label, style: T.sub),
+          ]),
+        );
+    String n(int? v) => v == null ? '–' : _count.format(v);
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          stat(n(f?.viewers), context.tr('fans_watching_now')),
+          stat(n(f?.reactions), context.tr('fans_reactions')),
+          stat(n(f?.comments), context.tr('fans_comments')),
+        ]),
+        if (f?.peak != null && (f!.peak ?? 0) > (f.viewers ?? 0)) ...[
+          const SizedBox(height: 8),
+          Text(context.trr('fans_peak', {'n': _count.format(f.peak)}), style: T.help),
+        ],
+        if (f == null || !f.hasNumbers) ...[
+          const SizedBox(height: 10),
+          Text(context.tr('fans_wait'), style: T.help),
+        ],
+        if (f != null && f.error.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Text(f.error, style: T.err),
+        ],
+      ]),
+    );
+  }
+}
+
+/// The latest comments, each with a button that puts it on the video.
+class _Comments extends StatelessWidget {
+  final CameraLinkController controller;
+  final LiveFans? fans;
+  const _Comments({required this.controller, required this.fans});
+
+  @override
+  Widget build(BuildContext context) {
+    final list = fans?.latest ?? const <FanComment>[];
+    if (list.isEmpty) {
+      return AppCard(child: Text(context.tr('fans_no_comments'), style: T.sub));
+    }
+    final showing = controller.shout;
+    return ListGroup(children: [
+      for (final cm in list.take(20))
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+          child: Row(children: [
+            Avatar(_initials(cm.who), size: 34),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(cm.who, style: T.inter(13, 600, C.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(cm.text, style: T.inter(14, 400, C.ink), maxLines: 3, overflow: TextOverflow.ellipsis),
+              ]),
+            ),
+            const SizedBox(width: 6),
+            if (showing != null && showing.id == cm.id && showing.text == cm.text)
+              TextButton(onPressed: controller.hideComment, child: Text(context.tr('fans_on_video_now')))
+            else
+              OutlinedButton(onPressed: () => controller.showComment(cm), child: Text(context.tr('fans_show'))),
+          ]),
+        ),
+    ]);
+  }
+}
+
+String _initials(String name) {
+  final p = name.trim().split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+  if (p.isEmpty) return '?';
+  if (p.length == 1) return p[0].substring(0, p[0].length < 2 ? p[0].length : 2).toUpperCase();
+  return (p[0][0] + p[1][0]).toUpperCase();
+}
+
+/// The poll running now with its votes, or the ones to start.
+class _Poll extends StatelessWidget {
+  final CameraLinkController controller;
+  final LiveFans? fans;
+  final List<FanPoll> Function() presets;
+  const _Poll({required this.controller, required this.fans, required this.presets});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = controller.poll;
+    final counts = fans?.pollCounts ?? const <int>[];
+    final votes = fans?.pollVotes ?? 0;
+    final children = <Widget>[];
+    if (p != null) {
+      children.add(AppCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Text(p.question, style: T.h2)),
+            StatusBadge(context.tr(p.open ? 'fans_poll_open' : 'fans_poll_closed'), p.open ? BadgeKind.live : BadgeKind.voided),
+          ]),
+          const SizedBox(height: 4),
+          Text(p.hint, style: T.help),
+          const SizedBox(height: 12),
+          for (var i = 0; i < p.options.length; i++) ...[
+            Row(children: [
+              Expanded(child: Text('${i + 1}. ${p.options[i]}', style: T.inter(14, 600, C.ink))),
+              Text('${pollPercent(i < counts.length ? counts[i] : 0, votes)}%', style: T.num),
+            ]),
+            const SizedBox(height: 4),
+            ProgressBar(votes == 0 ? 0 : (i < counts.length ? counts[i] : 0) / votes),
+            const SizedBox(height: 10),
+          ],
+          Text(context.trr('fans_votes', {'n': '$votes'}), style: T.help),
+          const SizedBox(height: 12),
+          if (p.open)
+            FilledButton.icon(
+              onPressed: controller.endPoll,
+              icon: const Icon(Icons.stop_circle_outlined),
+              label: Text(context.tr('fans_end_poll')),
+            )
+          else
+            OutlinedButton.icon(
+              onPressed: controller.clearPoll,
+              icon: const Icon(Icons.close),
+              label: Text(context.tr('fans_remove_poll')),
+            ),
+        ]),
+      ));
+    }
+    if (p == null || !p.open) {
+      if (children.isNotEmpty) children.add(const SizedBox(height: 12));
+      children.add(Text(context.tr('fans_poll_help'), style: T.sub));
+      children.add(const SizedBox(height: 8));
+      for (final preset in presets()) {
+        children.add(Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: AppCard(
+            padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+            onTap: () => controller.startPoll(preset),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(preset.question, style: T.title),
+                  Text(preset.options.join(' · '), style: T.sub, maxLines: 2, overflow: TextOverflow.ellipsis),
+                ]),
+              ),
+              TextButton(onPressed: () => controller.startPoll(preset), child: Text(context.tr('fans_start'))),
+            ]),
+          ),
+        ));
+      }
+      children.add(OutlinedButton.icon(
+        onPressed: () => _custom(context),
+        icon: const Icon(Icons.edit_outlined),
+        label: Text(context.tr('fans_own_poll')),
+      ));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+  }
+
+  Future<void> _custom(BuildContext context) async {
+    final p = await showDialog<FanPoll>(context: context, builder: (_) => const _PollDialog());
+    if (p != null) controller.startPoll(p);
+  }
+}
+
+/// Write a poll: a question and two to four answers.
+class _PollDialog extends StatefulWidget {
+  const _PollDialog();
+  @override
+  State<_PollDialog> createState() => _PollDialogState();
+}
+
+class _PollDialogState extends State<_PollDialog> {
+  final _q = TextEditingController();
+  final _o = [for (var i = 0; i < 4; i++) TextEditingController()];
+
+  @override
+  void dispose() {
+    _q.dispose();
+    for (final o in _o) {
+      o.dispose();
+    }
+    super.dispose();
+  }
+
+  List<String> get _options => [for (final o in _o) if (o.text.trim().isNotEmpty) o.text.trim()];
+  bool get _ok => _q.text.trim().isNotEmpty && _options.length >= 2;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(context.tr('fans_own_poll')),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: _q,
+              maxLength: 60,
+              decoration: InputDecoration(labelText: context.tr('fans_question')),
+              onChanged: (_) => setState(() {}),
+            ),
+            for (var i = 0; i < _o.length; i++)
+              TextField(
+                controller: _o[i],
+                maxLength: 24,
+                decoration: InputDecoration(labelText: context.trr('fans_answer', {'n': '${i + 1}'})),
+                onChanged: (_) => setState(() {}),
+              ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('cancel'))),
+          FilledButton(
+            onPressed: _ok ? () => Navigator.pop(context, FanPoll(_q.text.trim(), _options)) : null,
+            child: Text(context.tr('fans_start')),
+          ),
+        ],
+      );
+}
