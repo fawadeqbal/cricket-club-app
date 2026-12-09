@@ -51,6 +51,25 @@ Future<void> _goLiveNow(BuildContext context, CameraLinkController c) async {
   }
 }
 
+/// Makes this phone the director after the scorer agrees.
+Future<void> _takeOver(BuildContext context, CameraLinkController c) async {
+  final name = c.active?.directorName ?? '';
+  final yes = await confirmDialog(
+    context,
+    icon: Icons.swap_horiz_rounded,
+    title: context.tr('cam_take_over_q'),
+    body: context.trr('cam_take_over_body', {'name': name}),
+    yes: context.tr('cam_take_over'),
+  );
+  if (!yes || !context.mounted) return;
+  try {
+    await c.takeOver();
+    if (context.mounted) toast(context, context.tr('cam_took_over'));
+  } catch (_) {
+    if (context.mounted) toast(context, context.tr('cam_take_over_failed'));
+  }
+}
+
 /// What viewers see, as the studio reports it.
 String _showing(BuildContext context, CameraLink l) => context.tr(switch (l.studioBackground) {
       'camera' => 'cam_show_camera',
@@ -213,6 +232,29 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
     }
 
     final st = l.status(now);
+    // Another scorer's phone runs the live: this one only watches.
+    if (st != CameraStatus.ended && l.director != null && c.deviceId != null && l.director != c.deviceId) {
+      final quiet = l.directorQuiet(now);
+      final name = l.directorName ?? '';
+      if (quiet || c.viewOnly) {
+        return _bar(
+          bg: quiet ? const Color(0xFFFFF1D6) : C.g50,
+          lead: small ? null : Icon(quiet ? Icons.phonelink_erase_rounded : Icons.visibility_outlined,
+              color: quiet ? const Color(0xFF8A5200) : C.g700),
+          title: context.trr(quiet ? 'cam_director_quiet' : 'cam_view_only', {'name': name}),
+          sub: small ? null : context.tr(quiet ? 'cam_director_quiet_sub' : 'cam_view_only_sub'),
+          fg: quiet ? const Color(0xFF5C3600) : C.ink,
+          subFg: quiet ? const Color(0xFF8A5200) : C.muted,
+          onTap: widget.onManage,
+          leadSaysIt: false,
+          action: FilledButton(
+            style: tight(quiet ? const Color(0xFF8A5200) : C.g700, Colors.white),
+            onPressed: () => _takeOver(context, c),
+            child: Text(context.tr('cam_take_over')),
+          ),
+        );
+      }
+    }
     // The studio holds the live: it goes on while the camera is away.
     if (c.studioOn && st != CameraStatus.live && l.studioLive(now)) {
       final away = l.liveSince != null || l.seenAt != null;
@@ -527,8 +569,11 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
     };
     final heard = l.seenAt != null && (st != CameraStatus.waiting || now.difference(l.seenAt!).inSeconds <= 10);
     final b = l.battery;
+    final otherPhone = l.director != null && c.deviceId != null && l.director != c.deviceId;
     final rows = <(String, String)>[
       if (studioLive) (context.tr('cam_now_showing'), _showing(context, l)),
+      if (l.director != null)
+        (context.tr('cam_directing'), otherPhone ? (l.directorName ?? '') : context.tr('cam_this_phone')),
       if (heard) (context.tr('cam_device'), [_device(context, l), if (l.lens.isNotEmpty) l.lens].join(' · ')),
       if (heard)
         (
@@ -582,6 +627,14 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
                 ),
             ]),
           ),
+        if (otherPhone) ...[
+          const SizedBox(height: 12),
+          FilledButton.tonalIcon(
+            onPressed: () => _takeOver(context, c),
+            icon: const Icon(Icons.swap_horiz_rounded),
+            label: Text(context.tr('cam_take_over')),
+          ),
+        ],
         if (c.studioOn && l.onAirAt == null && l.liveSince == null) ...[
           const SizedBox(height: 12),
           FilledButton.icon(
@@ -614,6 +667,8 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
           ),
           const SizedBox(height: 6),
           Text(context.tr('cam_bg_${l.background}_sub'), style: T.sub),
+          const SizedBox(height: 16),
+          _NoteField(controller: c, link: l),
         ],
         const SizedBox(height: 8),
         SwitchListTile(
@@ -651,5 +706,73 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
         ),
       ]),
     );
+  }
+}
+
+/// The scorer's one line for viewers, on the score screen.
+class _NoteField extends StatefulWidget {
+  final CameraLinkController controller;
+  final CameraLink link;
+  const _NoteField({required this.controller, required this.link});
+  @override
+  State<_NoteField> createState() => _NoteFieldState();
+}
+
+class _NoteFieldState extends State<_NoteField> {
+  late final TextEditingController _text = TextEditingController(text: widget.link.note);
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    try {
+      await widget.controller.setNote(_text.text);
+      if (mounted) {
+        FocusScope.of(context).unfocus();
+        toast(context, context.tr('cam_note_saved'));
+      }
+    } catch (_) {
+      if (mounted) toast(context, context.tr('cam_note_failed'));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final changed = _text.text.trim() != widget.link.note;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(context.tr('cam_note'), style: T.inter(14, 700, C.ink)),
+      const SizedBox(height: 8),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+          child: TextField(
+            controller: _text,
+            maxLength: 80,
+            textInputAction: TextInputAction.done,
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _save(),
+            decoration: InputDecoration(
+              hintText: context.tr('cam_note_hint'),
+              isDense: true,
+              counterText: '',
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        FilledButton(
+          onPressed: _saving || !changed ? null : _save,
+          child: Text(context.tr('cam_note_save')),
+        ),
+      ]),
+      const SizedBox(height: 4),
+      Text(context.tr('cam_note_sub'), style: T.sub),
+    ]);
   }
 }

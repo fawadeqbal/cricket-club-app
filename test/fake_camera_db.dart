@@ -88,6 +88,37 @@ class FakeCameraDb extends LocalRepository {
   @override
   Future<Map<String, dynamic>?> cameraLinkStatus(String id) async => rows[id] == null ? null : Map.of(rows[id]!);
 
+  /// camera_direct() as the database runs it: one director at a time, a
+  /// quiet minute frees the link, the newest strip wins.
+  @override
+  Future<Map<String, dynamic>?> cameraDirect(String id, String device,
+      {Map<String, dynamic>? overlay, int? seq, bool take = false}) async {
+    if (offline) throw StateError('offline');
+    final r = rows[id]!;
+    final now = DateTime.now().toUtc();
+    var fresh = false;
+    if (r['director'] != device) {
+      final seen = DateTime.tryParse('${r['director_seen_at']}');
+      final quiet = seen == null || now.difference(seen).inSeconds > 60;
+      if (r['director'] != null && !take && !quiet) {
+        return {'ok': false, 'director_name': r['director_name'], 'director_seen_at': r['director_seen_at'], 'seq': r['overlay_seq']};
+      }
+      fresh = true;
+      r['director'] = device;
+      r['director_name'] = 'Scorer $device';
+    }
+    r['director_seen_at'] = now.toIso8601String();
+    final have = (r['overlay_seq'] as int?) ?? 0;
+    if (overlay != null && (fresh || (seq ?? 0) > have)) {
+      r['overlay'] = overlay;
+      r['overlay_seq'] = fresh ? have + 1 : seq;
+    }
+    directs.add({'device': device, 'overlay': ?overlay, 'take': take});
+    return {'ok': true, 'director_name': r['director_name'], 'seq': r['overlay_seq']};
+  }
+
+  final directs = <Map<String, dynamic>>[];
+
   @override
   Future<void> updateCameraLink(String id, Map<String, dynamic> fields) async {
     if (offline) throw StateError('offline');

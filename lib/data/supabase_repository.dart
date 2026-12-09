@@ -404,7 +404,7 @@ class SupabaseRepository extends Repository {
   static const _cameraCols =
       'id, token, match_id, destination_id, title, state, camera, camera_seen_at, relay, live_since, '
       'stop_requested, ended_at, created_at, overlay_seq, show_strip, show_popups, auto, end_at, fans, '
-      'on_air_at, background, studio, poll:overlay->poll';
+      'on_air_at, background, studio, note, director, director_name, director_seen_at, poll:overlay->poll';
 
   @override
   bool get supportsCameraLinks => true;
@@ -433,6 +433,19 @@ class SupabaseRepository extends Repository {
   @override
   Future<void> updateCameraLink(String id, Map<String, dynamic> fields) =>
       db.from('live_cameras').update(fields).eq('id', id);
+
+  @override
+  Future<Map<String, dynamic>?> cameraDirect(String id, String device,
+      {Map<String, dynamic>? overlay, int? seq, bool take = false}) async {
+    final r = await db.rpc('camera_direct', params: {
+      'p_id': id,
+      'p_device': device,
+      'p_overlay': overlay,
+      'p_seq': seq,
+      'p_take': take,
+    });
+    return r is Map ? Map<String, dynamic>.from(r) : null;
+  }
 
   @override
   Future<bool> cameraStudio() async => await db.rpc('camera_studio') == true;

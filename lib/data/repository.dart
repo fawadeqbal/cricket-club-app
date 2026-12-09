@@ -118,6 +118,15 @@ abstract class Repository {
   Future<Map<String, dynamic>?> cameraLinkStatus(String id) async => null;
   Future<void> updateCameraLink(String id, Map<String, dynamic> fields) async {}
 
+  /// Writes the strip through the director channel (camera_direct): only
+  /// one scorer's phone at a time. Returns {ok, seq, director_name}. Here,
+  /// with no server, every phone directs.
+  Future<Map<String, dynamic>?> cameraDirect(String id, String device,
+      {Map<String, dynamic>? overlay, int? seq, bool take = false}) async {
+    if (overlay != null) await updateCameraLink(id, {'overlay': overlay, 'overlay_seq': ?seq});
+    return {'ok': true, 'seq': ?seq};
+  }
+
   /// Whether the relay's studio holds the streams (relay_private.config.studio).
   Future<bool> cameraStudio() async => false;
 

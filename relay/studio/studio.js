@@ -46,7 +46,7 @@ const KEYINT_S = +(process.env.KEYINT_S || 2);
 const HOLD_MS = +(process.env.HOLD_MS || 15000); // last picture held this long, then the score screen
 const STALL_MS = +(process.env.STALL_MS || 1500); // no new camera frame this long = camera dropped
 const STABLE_MS = +(process.env.STABLE_MS || 20000); // after flapping, camera must be steady this long
-const FEED_MS = +(process.env.FEED_MS || 1000);
+const FEED_MS = +(process.env.FEED_MS || 500);
 // For tests: send to this address instead of asking Supabase, and use this
 // fixed feed instead of studio_feed().
 const TARGET_OVERRIDE = process.env.TARGET_OVERRIDE || '';
@@ -245,6 +245,9 @@ class Encoder {
 // ------------------------------------------------------------------ studio
 
 const SILENCE = Buffer.alloc(AUDIO_FRAME);
+// The camera's corner during the innings break and result card: clear of
+// the LIVE chips (top left) and the fans card (right), above the card.
+const PIP = { x: 32, y: 84, w: 512, h: 288 };
 
 class Studio {
   constructor(token) {
@@ -351,14 +354,29 @@ class Studio {
     c.globalAlpha = 1;
     let scoreScreen = false;
     if (this.bg === 'camera') {
-      c.putImageData(new ImageData(new Uint8ClampedArray(this.camera.frame.buffer, this.camera.frame.byteOffset, FRAME), W, H), 0, 0);
-      this.heldCtx.drawImage(this.canvas, 0, 0); this.hasHeld = true;
-      // Coming back from the score screen: the picture fades in over 1 s.
-      const fade = (now - this.backAt) / 1000;
-      if (this.backAt && fade < 1) {
-        c.save(); c.globalAlpha = 1 - fade;
-        Strip.background(c); if (d) Strip.scoreScreen(c, d);
+      this.heldCtx.putImageData(new ImageData(new Uint8ClampedArray(this.camera.frame.buffer, this.camera.frame.byteOffset, FRAME), W, H), 0, 0);
+      this.hasHeld = true;
+      if (d && d.card) {
+        // Innings break or result: the card takes the screen and the
+        // camera goes small, top left, above the card.
+        Strip.background(c);
+        c.save();
+        c.shadowColor = 'rgba(0,0,0,0.45)'; c.shadowBlur = 24; c.shadowOffsetY = 6;
+        c.beginPath(); c.roundRect(PIP.x, PIP.y, PIP.w, PIP.h, 12);
+        c.fillStyle = '#000'; c.fill();
         c.restore();
+        c.save(); c.beginPath(); c.roundRect(PIP.x, PIP.y, PIP.w, PIP.h, 12); c.clip();
+        c.drawImage(this.held, PIP.x, PIP.y, PIP.w, PIP.h);
+        c.restore();
+      } else {
+        c.drawImage(this.held, 0, 0);
+        // Coming back from the score screen: the picture fades in over 1 s.
+        const fade = (now - this.backAt) / 1000;
+        if (this.backAt && fade < 1) {
+          c.save(); c.globalAlpha = 1 - fade;
+          Strip.background(c); if (d) Strip.scoreScreen(c, d);
+          c.restore();
+        }
       }
     } else if (this.bg === 'held') {
       c.drawImage(this.held, 0, 0);
@@ -378,8 +396,11 @@ class Studio {
       });
     }
     if (!d) Strip.note(c, 'Starting soon', 'dark');
-    // Status note, top centre.
+    // Status note, top centre: the camera's state first, then the scorer's
+    // note for viewers (rain, drinks), then "pictures back soon".
+    const note = this.feed && typeof this.feed.note === 'string' ? this.feed.note.trim().slice(0, 80) : '';
     if (this.bg === 'held') Strip.note(c, 'Camera reconnecting… score stays live', 'amber');
+    else if (this.bg === 'score' && note) Strip.note(c, note, 'dark');
     else if (this.bg === 'score' && this.mode !== 'score' && this.hasHeld) Strip.note(c, 'Pictures back soon · live score continues', 'dark');
     else if (this.bg === 'camera' && this.backAt && now - this.backAt < 3000) {
       Strip.note(c, '✓ Pictures back', 'green', Math.min(1, (3000 - (now - this.backAt)) / 500));

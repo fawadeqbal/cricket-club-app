@@ -55,4 +55,29 @@ void main() {
     c.dispose();
     await t.pumpWidget(const SizedBox());
   });
+
+  testWidgets('another phone directing: view only, with Take over', (t) async {
+    final c = await setUp(t);
+    c.active!.update({'director': 'phoneB-000000', 'director_name': 'Bilal', 'director_seen_at': ago(5)});
+    await t.pumpWidget(host(CameraLinkBar(controller: c, onCreate: () {}, onManage: () {}, onResend: () {})));
+    expect(find.text('Bilal is running the live'), findsOneWidget);
+    expect(find.text('Take over'), findsOneWidget);
+
+    c.active!.update({'director_seen_at': ago(90)});
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text("Bilal's phone went quiet"), findsOneWidget);
+
+    await t.tap(find.text('Take over'));
+    await t.pumpAndSettle();
+    expect(find.text('Take over the live?'), findsOneWidget);
+    await t.runAsync(() async {
+      await t.tap(find.text('Take over').last);
+      await t.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await t.pump();
+    expect(c.directing, isTrue);
+    c.dispose();
+    await t.pumpWidget(const SizedBox());
+  });
 }
