@@ -23,10 +23,11 @@ class LiveDestination {
   String kind; // page, profile, group
   String key; // stream key, or a full rtmp(s):// URL
   String? fbPageId; // connected with Facebook Login
+  String audience; // who can watch a connected one: public, friends, only_me
   bool pending; // changed on this phone, not yet saved to the club's database
 
   LiveDestination(
-      {required this.id, this.name = '', this.kind = 'page', this.key = '', this.fbPageId, this.pending = false});
+      {required this.id, this.name = '', this.kind = 'page', this.key = '', this.fbPageId, this.audience = 'public', this.pending = false});
 
   /// Goes live by itself, with no Go live button in Facebook.
   bool get connected => (fbPageId ?? '').isNotEmpty;
@@ -46,25 +47,28 @@ class LiveDestination {
   }
 
   Map<String, dynamic> toJson() =>
-      {'id': id, 'name': name, 'kind': kind, 'key': key, if (connected) 'fbPageId': fbPageId, 'pending': pending};
+      {'id': id, 'name': name, 'kind': kind, 'key': key, if (connected) 'fbPageId': fbPageId, 'audience': audience, 'pending': pending};
   factory LiveDestination.fromJson(Map<String, dynamic> j) => LiveDestination(
         id: j['id'] as String? ?? newId(),
         name: j['name'] as String? ?? '',
         kind: j['kind'] as String? ?? 'page',
         key: j['key'] as String? ?? '',
         fbPageId: j['fbPageId'] as String?,
+        audience: j['audience'] as String? ?? 'public',
         pending: j['pending'] as bool? ?? false,
       );
 
   /// A row of the club's live_destinations table.
   Map<String, dynamic> toRow() =>
-      {'id': id, 'name': name, 'kind': kind, 'stream_key': key.trim(), if (connected) 'fb_page_id': fbPageId};
+      {'id': id, 'name': name, 'kind': kind, 'stream_key': key.trim(),
+        if (connected) 'fb_page_id': fbPageId, if (connected) 'audience': audience};
   factory LiveDestination.fromRow(Map<String, dynamic> r) => LiveDestination(
         id: r['id'] as String,
         name: r['name'] as String? ?? '',
         kind: r['kind'] as String? ?? 'page',
         key: r['stream_key'] as String? ?? '',
         fbPageId: r['fb_page_id'] as String?,
+        audience: r['audience'] as String? ?? 'public',
       );
 }
 

@@ -220,7 +220,12 @@ void main() {
     final d = LiveDestination.fromRow({'id': 'a', 'name': 'Lions CC', 'kind': 'page', 'stream_key': '', 'fb_page_id': '1047'});
     expect(d.connected, isTrue);
     expect(d.usable, isTrue);
-    expect(d.toRow(), {'id': 'a', 'name': 'Lions CC', 'kind': 'page', 'stream_key': '', 'fb_page_id': '1047'});
+    expect(d.toRow(),
+        {'id': 'a', 'name': 'Lions CC', 'kind': 'page', 'stream_key': '', 'fb_page_id': '1047', 'audience': 'public'});
+    // Who can watch is kept for the club and on the phone.
+    final f = LiveDestination.fromRow({'id': 'f', 'kind': 'profile', 'stream_key': '', 'fb_page_id': '9', 'audience': 'friends'});
+    expect(f.toRow()['audience'], 'friends');
+    expect(LiveDestination.fromJson(f.toJson()).audience, 'friends');
     expect(LiveDestination.fromJson(d.toJson()).fbPageId, '1047');
 
     // A connected profile is the same, with kind 'profile'.

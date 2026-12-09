@@ -22,7 +22,10 @@ in April 2024.
    `/{user-id}/live_videos` with `status=LIVE_NOW` and
    `privacy={"value":"EVERYONE"}`. It is public as soon as the camera's video
    arrives.
-4. About every 60 days Facebook asks the person to log in again. The app shows
+4. **Who can watch** (in the page's or profile's menu, and on the new match
+   screen) picks the audience: Public, Friends or Only me for a profile;
+   Public or Only page admins (unpublished) for a page.
+5. About every 60 days Facebook asks the person to log in again. The app shows
    "The Facebook login has expired. Connect it again" and **Connect again** in
    the profile's menu.
 

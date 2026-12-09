@@ -17,6 +17,62 @@ String _kindLabel(BuildContext context, String kind) => context.tr('dest_$kind')
 String destinationTitle(BuildContext context, LiveDestination d) =>
     d.name.trim().isEmpty ? _kindLabel(context, d.kind) : d.name.trim();
 
+/// Who can watch a connected page's or profile's video. A page has no
+/// friends, and its "only me" is only the page's admins.
+List<String> audiencesFor(LiveDestination d) =>
+    d.kind == 'profile' ? const ['public', 'friends', 'only_me'] : const ['public', 'only_me'];
+
+String audienceLabel(BuildContext context, LiveDestination d, [String? a]) {
+  final x = a ?? d.audience;
+  return context.tr(x == 'only_me' && d.kind != 'profile' ? 'fbl_aud_admins' : 'fbl_aud_$x');
+}
+
+IconData _audienceIcon(String a) => switch (a) {
+      'friends' => Icons.people_outline,
+      'only_me' => Icons.lock_outline,
+      _ => Icons.public,
+    };
+
+/// Asks who can watch, and saves it for the club. True when it changed.
+Future<bool> pickAudience(BuildContext context, LiveSettings settings, LiveDestination d) async {
+  final picked = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+          child: Text(ctx.tr('fbl_audience'), style: T.title),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+          child: Text(destinationTitle(ctx, d), style: T.sub),
+        ),
+        for (final a in audiencesFor(d))
+          ListTile(
+            leading: Icon(_audienceIcon(a), color: C.g700),
+            title: Text(audienceLabel(ctx, d, a), style: T.inter(15, 600, C.ink)),
+            subtitle: Text(
+                ctx.tr(a == 'only_me' && d.kind != 'profile' ? 'fbl_aud_admins_sub' : 'fbl_aud_${a}_sub'),
+                style: T.inter(12, 400, C.muted)),
+            trailing: a == d.audience ? const Icon(Icons.check, color: C.g700) : null,
+            onTap: () => Navigator.pop(ctx, a),
+          ),
+        const SizedBox(height: 8),
+      ]),
+    ),
+  );
+  if (picked == null || picked == d.audience) return false;
+  d.audience = picked;
+  try {
+    // Offline, it stays on this phone and is saved for the club later.
+    await settings.saveDestination(d);
+  } catch (_) {
+    if (context.mounted) toast(context, context.tr('fbl_save_failed'));
+  }
+  return true;
+}
+
 IconData _kindIcon(String kind) => switch (kind) {
       'profile' => Icons.person_outline,
       'group' => Icons.groups_outlined,
@@ -76,7 +132,9 @@ class _DestinationListState extends State<DestinationList> {
                 Flexible(child: Text(destinationTitle(context, d), style: T.title, overflow: TextOverflow.ellipsis)),
               ]),
               subtitle: Text(
-                  d.connected ? context.tr('fbl_connected_sub') : '${_kindLabel(context, d.kind)} · ${d.masked}',
+                  d.connected
+                      ? context.tr('fbl_connected_aud', {'aud': audienceLabel(context, d)})
+                      : '${_kindLabel(context, d.kind)} · ${d.masked}',
                   style: T.sub),
               // A connected page is managed in More › Facebook live.
               trailing: d.connected

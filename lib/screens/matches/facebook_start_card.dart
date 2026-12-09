@@ -15,7 +15,7 @@ import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
 import '../more/facebook_live_screen.dart' show fbBlue;
-import 'live_destinations.dart' show destinationTitle;
+import 'live_destinations.dart' show audienceLabel, destinationTitle, pickAudience;
 
 /// What the scorer chose on the Start match screen: go live on Facebook,
 /// and on which page.
@@ -69,6 +69,7 @@ class FacebookStartCard extends StatefulWidget {
 
 class _FacebookStartCardState extends State<FacebookStartCard> {
   Timer? _poll;
+  LiveSettings? _settings;
   FbStartChoice get ch => widget.choice;
 
   @override
@@ -95,6 +96,7 @@ class _FacebookStartCardState extends State<FacebookStartCard> {
     if (repo == null || !repo.supportsCameraLinks) return;
     try {
       final settings = await LiveSettings.load(repo: repo);
+      _settings = settings;
       final row = await repo.loadClubLive();
       final pages = settings.destinations.where((d) => d.hasDbId && !d.pending && d.usable).toList();
       if (row == null || pages.isEmpty) return;
@@ -200,6 +202,27 @@ class _FacebookStartCardState extends State<FacebookStartCard> {
                     OutlinedButton(onPressed: _pickPage, child: Text(context.tr('fbl_change'))),
                 ]),
               ),
+              // Who can watch a connected page or profile; a stream key's
+              // audience is set in Facebook.
+              if (d.connected && _settings != null)
+                Container(
+                  decoration: BoxDecoration(border: Border(top: divider)),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                  child: Row(children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(context.tr('fbl_audience'), style: T.help),
+                        Text(audienceLabel(context, d), style: T.inter(15, 600, C.ink)),
+                      ]),
+                    ),
+                    OutlinedButton(
+                      onPressed: () async {
+                        if (await pickAudience(context, _settings!, d)) ch.changed();
+                      },
+                      child: Text(context.tr('fbl_change')),
+                    ),
+                  ]),
+                ),
               if (c.cameraOpen())
                 Container(
                   decoration: BoxDecoration(color: C.g50, border: Border(top: divider)),

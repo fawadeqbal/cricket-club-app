@@ -152,7 +152,7 @@ class SupabaseRepository extends Repository {
   Future<List<Map<String, dynamic>>?> loadLiveDestinations() async {
     final rows = await db
         .from('live_destinations')
-        .select('id, name, kind, stream_key, fb_page_id')
+        .select('id, name, kind, stream_key, fb_page_id, audience')
         .eq('club_id', clubId)
         .order('created_at');
     return [for (final r in rows) Map<String, dynamic>.from(r)];
