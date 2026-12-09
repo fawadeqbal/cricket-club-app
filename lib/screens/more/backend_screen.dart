@@ -31,19 +31,13 @@ class _BackendScreenState extends State<BackendScreen> {
     await _restartDialog();
   }
 
-  Future<void> _restartDialog() => showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => AlertDialog(
-          title: Text(context.tr('backend')),
-          content: const Text('Saved. Close and reopen the app to apply.'),
-          actions: [
-            FilledButton(
-              onPressed: () => SystemNavigator.pop(),
-              child: Text(context.tr('close')),
-            ),
-          ],
-        ),
+  Future<void> _restartDialog() => showAppDialog<void>(
+        context,
+        dismissible: false,
+        icon: Icons.check_circle_outline,
+        title: context.tr('backend'),
+        body: 'Saved. Close and reopen the app to apply.',
+        actions: [DialogAction(context.tr('close'), onPressed: () => SystemNavigator.pop())],
       );
 
   @override

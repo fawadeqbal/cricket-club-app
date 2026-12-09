@@ -890,3 +890,198 @@ class AppMenuButton<V> extends StatelessWidget {
     );
   }
 }
+
+// ------------------------------------------------------------------ dialogs
+
+/// How a dialog's main button looks: the one to press, a second choice,
+/// or a quiet way out.
+enum DialogButton { primary, secondary, quiet }
+
+/// One button of an [AppDialog]. Pressing it closes the dialog with
+/// [value], unless [onPressed] is given (for forms that check first).
+class DialogAction<V> {
+  final String label;
+  final V? value;
+  final DialogButton kind;
+  /// Red: the action can't be undone easily (delete, end, void).
+  final bool danger;
+  final VoidCallback? onPressed;
+  final bool enabled;
+  const DialogAction(this.label,
+      {this.value, this.kind = DialogButton.primary, this.danger = false, this.onPressed, this.enabled = true});
+}
+
+/// The one dialog design for the whole app: an optional icon in a tinted
+/// circle, a title, a line or two of text or a small form, and the buttons
+/// as full-width 48dp rows. Two short buttons sit side by side with the
+/// main one on the right; three or more stack, main one first.
+class AppDialog<V> extends StatelessWidget {
+  final IconData? icon;
+  final bool danger;
+  final String title;
+  final String? body;
+  final Widget? content;
+  final List<DialogAction<V>> actions;
+  const AppDialog({
+    super.key,
+    this.icon,
+    this.danger = false,
+    required this.title,
+    this.body,
+    this.content,
+    required this.actions,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = danger ? C.overBg : C.g100;
+    final ink = danger ? C.danger : C.g700;
+    return Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            if (icon != null) ...[
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
+                  child: Icon(icon, color: ink, size: 22),
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
+            Semantics(header: true, child: Text(title, style: T.grotesk(21, 700, C.ink))),
+            if (body != null) ...[
+              const SizedBox(height: 8),
+              Text(body!, style: T.inter(15, 400, C.muted).copyWith(height: 1.45)),
+            ],
+            if (content != null) ...[
+              const SizedBox(height: 14),
+              DefaultTextStyle.merge(style: T.inter(15, 400, C.ink), child: content!),
+            ],
+            const SizedBox(height: 20),
+            _buttons(context),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _buttons(BuildContext context) {
+    final sorted = [
+      ...actions.where((a) => a.kind == DialogButton.primary),
+      ...actions.where((a) => a.kind == DialogButton.secondary),
+      ...actions.where((a) => a.kind == DialogButton.quiet),
+    ];
+    final side = sorted.length == 2 && sorted.every((a) => a.label.length <= 14);
+    if (side) {
+      // Way out on the left, main action on the right.
+      return Row(children: [
+        Expanded(child: _button(context, sorted[1], forceOutline: true)),
+        const SizedBox(width: 10),
+        Expanded(child: _button(context, sorted[0])),
+      ]);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final (i, a) in sorted.indexed) ...[
+        if (i > 0) const SizedBox(height: 8),
+        _button(context, a),
+      ],
+    ]);
+  }
+
+  Widget _button(BuildContext context, DialogAction<V> a, {bool forceOutline = false}) {
+    final onPressed = !a.enabled ? null : a.onPressed ?? () => Navigator.pop(context, a.value);
+    const size = Size.fromHeight(48);
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
+    final label = Text(a.label, textAlign: TextAlign.center, maxLines: 2);
+    final kind = forceOutline && a.kind == DialogButton.quiet ? DialogButton.secondary : a.kind;
+    switch (kind) {
+      case DialogButton.primary:
+        return FilledButton(
+          style: FilledButton.styleFrom(
+            minimumSize: size,
+            shape: shape,
+            backgroundColor: a.danger ? C.danger : C.g700,
+            textStyle: T.inter(15, 600),
+          ),
+          onPressed: onPressed,
+          child: label,
+        );
+      case DialogButton.secondary:
+        return OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            minimumSize: size,
+            shape: shape,
+            foregroundColor: a.danger ? C.danger : C.g700,
+            side: BorderSide(color: a.danger ? C.danger : C.line, width: 1.5),
+            textStyle: T.inter(15, 600),
+          ),
+          onPressed: onPressed,
+          child: label,
+        );
+      case DialogButton.quiet:
+        return TextButton(
+          style: TextButton.styleFrom(
+            minimumSize: size,
+            shape: shape,
+            foregroundColor: a.danger ? C.danger : C.muted,
+            textStyle: T.inter(15, 600),
+          ),
+          onPressed: onPressed,
+          child: label,
+        );
+    }
+  }
+}
+
+/// Shows an [AppDialog] and gives back the value of the button pressed.
+Future<V?> showAppDialog<V>(
+  BuildContext context, {
+  IconData? icon,
+  bool danger = false,
+  required String title,
+  String? body,
+  Widget? content,
+  required List<DialogAction<V>> actions,
+  bool dismissible = true,
+}) =>
+    showDialog<V>(
+      context: context,
+      barrierDismissible: dismissible,
+      builder: (_) =>
+          AppDialog<V>(icon: icon, danger: danger, title: title, body: body, content: content, actions: actions),
+    );
+
+/// Asks yes or no. [danger] makes the yes button red.
+Future<bool> confirmDialog(
+  BuildContext context, {
+  required String title,
+  String? body,
+  Widget? content,
+  required String yes,
+  String? no,
+  bool danger = false,
+  IconData? icon,
+}) async =>
+    await showAppDialog<bool>(
+      context,
+      icon: icon ?? (danger ? Icons.warning_amber_rounded : null),
+      danger: danger,
+      title: title,
+      body: body,
+      content: content,
+      actions: [
+        DialogAction(yes, value: true, danger: danger),
+        DialogAction(no ?? context.tr('cancel'), value: false, kind: DialogButton.secondary),
+      ],
+    ) ==
+    true;

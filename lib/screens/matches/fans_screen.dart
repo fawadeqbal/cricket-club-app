@@ -296,10 +296,10 @@ class _PollDialogState extends State<_PollDialog> {
   bool get _ok => _q.text.trim().isNotEmpty && _options.length >= 2;
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: Text(context.tr('fans_own_poll')),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+  Widget build(BuildContext context) => AppDialog<FanPoll>(
+        icon: Icons.poll_outlined,
+        title: context.tr('fans_own_poll'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
             TextField(
               controller: _q,
               maxLength: 60,
@@ -314,13 +314,13 @@ class _PollDialogState extends State<_PollDialog> {
                 onChanged: (_) => setState(() {}),
               ),
           ]),
-        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('cancel'))),
-          FilledButton(
-            onPressed: _ok ? () => Navigator.pop(context, FanPoll(_q.text.trim(), _options)) : null,
-            child: Text(context.tr('fans_start')),
+          DialogAction(
+            context.tr('fans_start'),
+            enabled: _ok,
+            onPressed: () => Navigator.pop(context, FanPoll(_q.text.trim(), _options)),
           ),
+          DialogAction(context.tr('cancel'), kind: DialogButton.secondary),
         ],
       );
 }

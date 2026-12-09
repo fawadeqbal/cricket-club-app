@@ -252,22 +252,15 @@ class _ScoringScreenState extends State<ScoringScreen> {
   }
 
   Future<void> _endStream() async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(context.tr('end_stream_q')),
-        content: Text(context.tr('end_stream_body')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: C.danger),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.tr('end_stream')),
-          ),
-        ],
-      ),
+    final yes = await confirmDialog(
+      context,
+      icon: Icons.stop_circle_outlined,
+      danger: true,
+      title: context.tr('end_stream_q'),
+      body: context.tr('end_stream_body'),
+      yes: context.tr('end_stream'),
     );
-    if (yes == true) await live.close();
+    if (yes) await live.close();
   }
 
   String get _camTitle => '${m.teamA} ${context.tr('vs')} ${m.teamB}';
@@ -698,27 +691,19 @@ class _ScoringScreenState extends State<ScoringScreen> {
     if (m.winnerSide == 'tie') {
       final again = m.superOvers > 0;
       final last = m.inningsAt(n);
-      final choice = await showDialog<String>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => AlertDialog(
-          title: Text(context.tr(again ? 'so_tied' : 'match_tied')),
-          content: Text(
-            again
-                ? context.tr('so_tied_body', {'score': last.score})
-                : context.tr('tied_body', {'score': last.score, 'team': m.team(m.battingSide(n + 1))}),
-            style: T.body,
-          ),
-          actionsOverflowDirection: VerticalDirection.up,
-          actionsOverflowButtonSpacing: 4,
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, 'undo'), child: Text(context.tr('undo'))),
-            TextButton(onPressed: () => Navigator.pop(context, 'finish'), child: Text(context.tr('finish_tied'))),
-            FilledButton(
-                onPressed: () => Navigator.pop(context, 'so'),
-                child: Text(context.tr(again ? 'play_another_so' : 'play_super_over'))),
-          ],
-        ),
+      final choice = await showAppDialog<String>(
+        context,
+        dismissible: false,
+        icon: Icons.balance,
+        title: context.tr(again ? 'so_tied' : 'match_tied'),
+        body: again
+            ? context.tr('so_tied_body', {'score': last.score})
+            : context.tr('tied_body', {'score': last.score, 'team': m.team(m.battingSide(n + 1))}),
+        actions: [
+          DialogAction(context.tr(again ? 'play_another_so' : 'play_super_over'), value: 'so'),
+          DialogAction(context.tr('finish_tied'), value: 'finish', kind: DialogButton.secondary),
+          DialogAction(context.tr('undo_last_ball'), value: 'undo', kind: DialogButton.quiet),
+        ],
       );
       if (choice == 'so') {
         _nextInnings();
@@ -902,20 +887,27 @@ class _ScoringScreenState extends State<ScoringScreen> {
           _add(NonBallDismissal(who, choice == 'retired_hurt' ? Dismissal.retiredHurt : Dismissal.retiredOut));
         }
       case 'penalty':
-        final toBat = await showDialog<bool>(
-          context: context,
-          builder: (_) => SimpleDialog(title: Text(context.tr('penalty')), children: [
-            SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text('${context.tr('penalty_bat')} (${m.team(batSide)})')),
-            SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text('${context.tr('penalty_field')} (${m.team(bowlSide)})')),
-          ]),
+        final toBat = await showAppDialog<bool>(
+          context,
+          icon: Icons.gavel,
+          title: context.tr('penalty'),
+          actions: [
+            DialogAction('${context.tr('penalty_bat')} (${m.team(batSide)})', value: true, kind: DialogButton.secondary),
+            DialogAction('${context.tr('penalty_field')} (${m.team(bowlSide)})', value: false, kind: DialogButton.secondary),
+            DialogAction(context.tr('cancel'), kind: DialogButton.quiet),
+          ],
         );
         if (toBat != null) _add(PenaltyRuns(5, toBatting: toBat));
       case 'end_innings':
-        _add(const EndInnings());
+        final ok = await confirmDialog(
+          context,
+          icon: Icons.flag_outlined,
+          danger: true,
+          title: context.tr('end_innings_q'),
+          body: context.tr('end_innings_body', {'s': '${inn.score}/${inn.wickets}', 'o': inn.oversText}),
+          yes: context.tr('end_innings'),
+        );
+        if (ok) _add(const EndInnings());
     }
   }
 
@@ -1018,22 +1010,15 @@ class _ScoringScreenState extends State<ScoringScreen> {
                   MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id, initialTab: 2)));
             } else if (v == 'end') {
               // Ending an innings early is big: ask first, say what happens.
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (d) => AlertDialog(
-                  title: Text(context.tr('end_innings_q')),
-                  content: Text(context.tr('end_innings_body', {'s': '${inn.score}/${inn.wickets}', 'o': inn.oversText})),
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(d, false), child: Text(context.tr('cancel'))),
-                    FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: C.danger),
-                      onPressed: () => Navigator.pop(d, true),
-                      child: Text(context.tr('end_innings')),
-                    ),
-                  ],
-                ),
+              final ok = await confirmDialog(
+                context,
+                icon: Icons.flag_outlined,
+                danger: true,
+                title: context.tr('end_innings_q'),
+                body: context.tr('end_innings_body', {'s': '${inn.score}/${inn.wickets}', 'o': inn.oversText}),
+                yes: context.tr('end_innings'),
               );
-              if (ok == true) _add(const EndInnings());
+              if (ok) _add(const EndInnings());
             } else if (v == 'camera') {
               _cameraLink();
             } else if (v == 'shots') {

@@ -154,13 +154,12 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
     }
   }
 
-  void _say(String msg) => showDialog<void>(
-        context: context,
-        builder: (_) => AlertDialog(
-          title: Text(context.tr('fbl_title')),
-          content: Text(msg, style: T.body),
-          actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('close')))],
-        ),
+  void _say(String msg) => showAppDialog<void>(
+        context,
+        icon: Icons.info_outline,
+        title: context.tr('fbl_title'),
+        body: msg,
+        actions: [DialogAction(context.tr('close'), kind: DialogButton.secondary)],
       );
 
   Future<void> _save(Map<String, dynamic> fields) async {
@@ -223,34 +222,20 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
     }
   }
 
-  Future<bool?> _confirm(String title, String body, String yes) => showDialog<bool>(
-        context: context,
-        builder: (_) => AlertDialog(
-          title: Text(title),
-          content: Text(body),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: C.danger),
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(yes),
-            ),
-          ],
-        ),
-      );
+  Future<bool?> _confirm(String title, String body, String yes) =>
+      confirmDialog(context, title: title, body: body, yes: yes, danger: true);
 
   Future<String?> _askName(LiveDestination d) {
     final c = TextEditingController(text: d.name);
-    return showDialog<String>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(context.tr('fbl_rename')),
-        content: TextField(controller: c, autofocus: true, textCapitalization: TextCapitalization.words),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(context, c.text.trim()), child: Text(context.tr('save'))),
-        ],
-      ),
+    return showAppDialog<String>(
+      context,
+      icon: Icons.edit_outlined,
+      title: context.tr('fbl_rename'),
+      content: TextField(controller: c, autofocus: true, textCapitalization: TextCapitalization.words),
+      actions: [
+        DialogAction(context.tr('save'), onPressed: () => Navigator.pop(context, c.text.trim())),
+        DialogAction(context.tr('cancel'), kind: DialogButton.secondary),
+      ],
     );
   }
 

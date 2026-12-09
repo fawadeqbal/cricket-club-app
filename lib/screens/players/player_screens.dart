@@ -274,26 +274,19 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
         await ExportService.whatsapp(msg, phone: cp.phone ?? s.member(cp.memberId)?.phone);
       case 'member':
         final phone = TextEditingController(text: cp.phone ?? '');
-        final ok = await showDialog<bool>(
-          context: context,
-          builder: (_) => AlertDialog(
-            title: Text(context.tr('make_member')),
-            content: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(context.tr('make_member_sub'), style: T.sub),
-              const SizedBox(height: 12),
-              TextField(
-                controller: phone,
-                keyboardType: TextInputType.phone,
-                decoration: InputDecoration(labelText: context.tr('phone')),
-              ),
-            ]),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
-              FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.tr('make_member'))),
-            ],
+        final ok = await confirmDialog(
+          context,
+          icon: Icons.badge_outlined,
+          title: context.tr('make_member'),
+          body: context.tr('make_member_sub'),
+          content: TextField(
+            controller: phone,
+            keyboardType: TextInputType.phone,
+            decoration: InputDecoration(labelText: context.tr('phone')),
           ),
+          yes: context.tr('make_member'),
         );
-        if (ok == true && cp.memberId == null) {
+        if (ok && cp.memberId == null) {
           final m = Member(id: newId(), name: cp.name, phone: phone.text.trim(), joinedOn: DateTime.now());
           cp
             ..memberId = m.id

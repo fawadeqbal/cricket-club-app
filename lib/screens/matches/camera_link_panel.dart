@@ -431,22 +431,15 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
   }
 
   Future<void> _end() async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(context.tr('end_stream_q')),
-        content: Text(context.tr('cam_end_body')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: C.danger),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.tr('end_stream')),
-          ),
-        ],
-      ),
+    final yes = await confirmDialog(
+      context,
+      icon: Icons.stop_circle_outlined,
+      danger: true,
+      title: context.tr('end_stream_q'),
+      body: context.tr('cam_end_body'),
+      yes: context.tr('end_stream'),
     );
-    if (yes != true || !mounted) return;
+    if (!yes || !mounted) return;
     try {
       await widget.controller.end();
       if (mounted) Navigator.pop(context);

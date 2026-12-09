@@ -54,30 +54,18 @@ class EntryDetailScreen extends StatelessWidget {
             label: Text(context.tr('void')),
             onPressed: () async {
               final reason = TextEditingController();
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (_) => AlertDialog(
-                  title: Text(context.tr('void_entry')),
-                  content: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text(context.tr('void_body'), style: T.sub),
-                    const SizedBox(height: 12),
-                    TextField(
-                        controller: reason,
-                        decoration: InputDecoration(hintText: context.tr('void_reason'))),
-                  ]),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(context, false),
-                        child: Text(context.tr('cancel'))),
-                    FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: C.danger),
-                      onPressed: () => Navigator.pop(context, true),
-                      child: Text(context.tr('void')),
-                    ),
-                  ],
-                ),
+              final ok = await confirmDialog(
+                context,
+                icon: Icons.block,
+                danger: true,
+                title: context.tr('void_entry'),
+                body: context.tr('void_body'),
+                content: TextField(
+                    controller: reason,
+                    decoration: InputDecoration(hintText: context.tr('void_reason'))),
+                yes: context.tr('void'),
               );
-              if (ok == true) await s.voidEntry(e, reason.text.trim());
+              if (ok) await s.voidEntry(e, reason.text.trim());
             },
           ),
       ]),

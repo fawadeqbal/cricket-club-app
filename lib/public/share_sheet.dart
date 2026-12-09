@@ -260,19 +260,17 @@ class _RoundAction extends StatelessWidget {
 }
 
 void _showQr(BuildContext context, String link, String title) {
-  showDialog<void>(
-    context: context,
-    builder: (_) => AlertDialog(
-      title: Text(title, style: T.h2, textAlign: TextAlign.center),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        SizedBox(width: 240, height: 240, child: CustomPaint(painter: QrPainter(link))),
-        const SizedBox(height: 12),
-        Text(context.tr('scan_to_watch'), style: T.title),
-        const SizedBox(height: 4),
-        Text(link.replaceFirst(RegExp(r'^https?://'), ''), style: T.sub, textAlign: TextAlign.center, textDirection: TextDirection.ltr),
-      ]),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('close')))],
-    ),
+  showAppDialog<void>(
+    context,
+    icon: Icons.qr_code_2,
+    title: title,
+    body: context.tr('scan_to_watch'),
+    content: Column(mainAxisSize: MainAxisSize.min, children: [
+      Center(child: SizedBox(width: 240, height: 240, child: CustomPaint(painter: QrPainter(link)))),
+      const SizedBox(height: 8),
+      Text(link.replaceFirst(RegExp(r'^https?://'), ''), style: T.sub, textAlign: TextAlign.center, textDirection: TextDirection.ltr),
+    ]),
+    actions: [DialogAction(context.tr('close'), kind: DialogButton.secondary)],
   );
 }
 
