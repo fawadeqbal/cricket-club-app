@@ -118,6 +118,9 @@ abstract class Repository {
   Future<Map<String, dynamic>?> cameraLinkStatus(String id) async => null;
   Future<void> updateCameraLink(String id, Map<String, dynamic> fields) async {}
 
+  /// Whether the relay's studio holds the streams (relay_private.config.studio).
+  Future<bool> cameraStudio() async => false;
+
   /// The club's Facebook live setup (club_live): default page, what happens
   /// when a match starts and ends, and the club camera link. Null when none
   /// is saved yet, or this storage can't hold it.

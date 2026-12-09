@@ -31,6 +31,11 @@ class FakeCameraDb extends LocalRepository {
   @override
   bool get supportsCameraLinks => true;
 
+  bool studio = false;
+
+  @override
+  Future<bool> cameraStudio() async => studio;
+
   // Facebook Login: what the server keeps aside for the owner to pick from.
   Map<String, dynamic> fbOptions = {
     'state': 'ok',

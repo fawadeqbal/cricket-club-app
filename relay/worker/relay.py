@@ -274,8 +274,30 @@ def kick(item):
             log("kick failed:", e)
 
 
+_studio = [False, 0.0]  # on, checked at
+
+
+def studio_on():
+    """With the studio (relay/studio) on, it sends to Facebook and this worker
+    only answers MediaMTX's auth calls. Supabase's camera_studio() says."""
+    if time.time() - _studio[1] > 30:
+        try:
+            _studio[0] = rpc("camera_studio", {}) is True
+        except Exception as e:
+            log("camera_studio failed:", e)
+        _studio[1] = time.time()
+    return _studio[0]
+
+
 def supervise():
     while True:
+        if studio_on():
+            with streams_lock:
+                for name in list(streams):
+                    s = streams.pop(name)
+                    s.stop()
+            time.sleep(5)
+            continue
         try:
             items = api_get("/v3/paths/list?itemsPerPage=200").get("items") or []
         except Exception as e:
@@ -319,7 +341,7 @@ def main():
         sys.exit(1)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     threading.Thread(target=supervise, daemon=True).start()
-    log(f"relay worker on :{PORT}, video {VIDEO_MODE}/{X264_PRESET} {VIDEO_KBPS}k")
+    log(f"relay worker on :{PORT}, video {VIDEO_MODE}/{X264_PRESET} {VIDEO_KBPS}k (off while the studio is on)")
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 
 

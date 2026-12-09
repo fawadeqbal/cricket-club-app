@@ -40,6 +40,24 @@ IconData _batteryIcon(CameraLink l) {
 
 /// The filming phone's battery as a small icon and percent. Null when its
 /// browser doesn't tell.
+/// Starts the live video before the camera joins (the studio shows the
+/// score until then).
+Future<void> _goLiveNow(BuildContext context, CameraLinkController c) async {
+  HapticFeedback.mediumImpact();
+  try {
+    await c.goLive();
+  } catch (_) {
+    if (context.mounted) toast(context, context.tr('cam_go_live_failed'));
+  }
+}
+
+/// What viewers see, as the studio reports it.
+String _showing(BuildContext context, CameraLink l) => context.tr(switch (l.studioBackground) {
+      'camera' => 'cam_show_camera',
+      'held' => 'cam_show_held',
+      _ => 'cam_show_score',
+    });
+
 Widget? _batteryBadge(CameraLink l, Color fg, Color low) {
   final b = l.battery;
   if (b == null) return null;
@@ -194,7 +212,38 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
       );
     }
 
-    switch (l.status(now)) {
+    final st = l.status(now);
+    // The studio holds the live: it goes on while the camera is away.
+    if (c.studioOn && st != CameraStatus.live && l.studioLive(now)) {
+      final away = l.liveSince != null || l.seenAt != null;
+      return _bar(
+        bg: C.g900,
+        lead: _pill('● ${context.tr('cam_on_air')} ${_clock(now.difference(l.onAirSince ?? now))}', C.danger, Colors.white),
+        title: _showing(context, l),
+        sub: context.tr(away ? 'cam_studio_away' : 'cam_studio_wait'),
+        fg: Colors.white,
+        subFg: C.gold,
+        onTap: widget.onManage,
+        action: FilledButton(
+            style: tight(const Color(0x33FFFFFF), Colors.white), onPressed: widget.onManage, child: Text(context.tr('cam_manage'))),
+      );
+    }
+    if (c.studioOn && st == CameraStatus.waiting && l.onAirAt != null) {
+      return _bar(
+        bg: C.g900,
+        lead: const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
+        title: context.tr('cam_starting'),
+        sub: context.tr('cam_studio_wait'),
+        fg: Colors.white,
+        subFg: const Color(0xFFCFE7DC),
+        onTap: widget.onManage,
+        leadSaysIt: false,
+        action: FilledButton(
+            style: tight(const Color(0x33FFFFFF), Colors.white), onPressed: widget.onManage, child: Text(context.tr('cam_manage'))),
+      );
+    }
+
+    switch (st) {
       case CameraStatus.live:
         final onAir = now.difference(l.liveSince ?? now);
         final warn = l.relayState == 'retrying' || l.batteryLow;
@@ -220,7 +269,7 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
         );
       case CameraStatus.reconnecting:
       case CameraStatus.lost:
-        final lost = l.status(now) == CameraStatus.lost;
+        final lost = st == CameraStatus.lost;
         final ago = l.seenAt == null ? '' : _clock(now.difference(l.seenAt!));
         return _bar(
           bg: const Color(0xFFFFF1D6),
@@ -252,7 +301,14 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
           badge: open ? _batteryBadge(l, C.ink, C.danger) : null,
           onTap: widget.onManage,
           leadSaysIt: false, // the lead is only a dot
-          action: TextButton(style: textTight, onPressed: widget.onResend, child: Text(context.tr('cam_send_again'))),
+          action: c.studioOn
+              ? FilledButton.icon(
+                  style: tight(C.danger, Colors.white),
+                  onPressed: () => _goLiveNow(context, c),
+                  icon: const Icon(Icons.sensors, size: 18),
+                  label: Text(context.tr('cam_go_live')),
+                )
+              : TextButton(style: textTight, onPressed: widget.onResend, child: Text(context.tr('cam_send_again'))),
         );
       case CameraStatus.ended:
         return const SizedBox.shrink();
@@ -459,7 +515,11 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
     }
     final now = DateTime.now();
     final st = l.status(now);
+    final c = widget.controller;
+    final studioLive = c.studioOn && l.studioLive(now);
     final (String head, Color color) = switch (st) {
+      _ when studioLive && st != CameraStatus.live =>
+        ('● ${context.tr('cam_on_air')} ${_clock(now.difference(l.onAirSince ?? now))}', C.danger),
       CameraStatus.live => ('● ${context.tr('cam_on_air')} ${_clock(now.difference(l.liveSince ?? now))}', C.danger),
       CameraStatus.reconnecting => (context.trr('cam_reconnecting', {'n': '${l.attempt < 1 ? 1 : l.attempt}'}), const Color(0xFF8A5200)),
       CameraStatus.lost => (context.tr('cam_lost'), const Color(0xFF8A5200)),
@@ -468,6 +528,7 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
     final heard = l.seenAt != null && (st != CameraStatus.waiting || now.difference(l.seenAt!).inSeconds <= 10);
     final b = l.battery;
     final rows = <(String, String)>[
+      if (studioLive) (context.tr('cam_now_showing'), _showing(context, l)),
       if (heard) (context.tr('cam_device'), [_device(context, l), if (l.lens.isNotEmpty) l.lens].join(' · ')),
       if (heard)
         (
@@ -521,6 +582,39 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
                 ),
             ]),
           ),
+        if (c.studioOn && l.onAirAt == null && l.liveSince == null) ...[
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: C.danger),
+            onPressed: () => _goLiveNow(context, c),
+            icon: const Icon(Icons.sensors),
+            label: Text(context.tr('cam_go_live')),
+          ),
+          const SizedBox(height: 4),
+          Text(context.tr('cam_go_live_sub'), style: T.sub, textAlign: TextAlign.center),
+        ],
+        if (c.studioOn) ...[
+          const SizedBox(height: 16),
+          Text(context.tr('cam_viewers_see'), style: T.inter(14, 700, C.ink)),
+          const SizedBox(height: 8),
+          SegmentedButton<String>(
+            showSelectedIcon: false,
+            segments: [
+              for (final m in const ['auto', 'camera', 'score'])
+                ButtonSegment(value: m, label: Text(context.tr('cam_bg_$m'), maxLines: 1)),
+            ],
+            selected: {l.background},
+            onSelectionChanged: (v) async {
+              try {
+                await c.setBackground(v.first);
+              } catch (_) {
+                if (context.mounted) toast(context, context.tr('cam_bg_failed'));
+              }
+            },
+          ),
+          const SizedBox(height: 6),
+          Text(context.tr('cam_bg_${l.background}_sub'), style: T.sub),
+        ],
         const SizedBox(height: 8),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,

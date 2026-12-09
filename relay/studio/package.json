@@ -1,0 +1,9 @@
+{
+  "name": "cricket-relay-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Always-on live studio: mixes the camera, score strip and cards, and keeps one stream going to Facebook.",
+  "main": "studio.js",
+  "scripts": { "start": "node studio.js" },
+  "dependencies": { "@napi-rs/canvas": "1.2.1" }
+}

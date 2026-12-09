@@ -30,6 +30,23 @@ services:
     mem_limit: 512m
     logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
 
+  # The always-on studio: mixes the camera, strip and cards and keeps one
+  # stream going to Facebook through camera drops (studio/studio.js).
+  # Streams only while relay_private.config.studio is on; the worker then
+  # stops sending itself.
+  studio:
+    build: ./studio
+    image: cricket-relay-studio:latest
+    container_name: cricket-relay-studio
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MEDIAMTX_API: http://cricket-relay-mediamtx:9997
+      MEDIAMTX_RTSP: rtsp://cricket-relay-mediamtx:8554
+    networks: [relay]
+    mem_limit: 1536m
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
 networks:
   global-proxy:
     external: true

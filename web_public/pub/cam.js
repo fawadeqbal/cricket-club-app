@@ -145,8 +145,13 @@
     } else {
       ctx.fillStyle = '#0B1A14'; ctx.fillRect(0, 0, 1280, 720);
     }
-    ctx.drawImage(ovl, 0, 0);
+    // With the relay's studio on, the strip, cards and moments are added
+    // there: this page sends only the picture.
+    if (!S.studio) ctx.drawImage(ovl, 0, 0);
   }
+
+  S.studio = false;
+  rpc('camera_studio', {}).then(function (on) { S.studio = on === true; }).catch(function () {});
 
   // 30 frames a second while the page is showing. A hidden page keeps
   // drawing about once a second, so the stream doesn't stop dead.

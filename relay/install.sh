@@ -15,9 +15,11 @@ random_hex() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 
 sudo mkdir -p "$DIR"
 sudo chown "$(id -u):$(id -g)" "$DIR"
-mkdir -p "$DIR/worker"
+mkdir -p "$DIR/worker" "$DIR/studio"
 cp "$here/docker-compose.yml" "$DIR/"
 cp "$here/worker/Dockerfile" "$here/worker/relay.py" "$DIR/worker/"
+cp "$here/studio/Dockerfile" "$here/studio/package.json" "$here/studio/studio.js" "$DIR/studio/"
+cp "$here/../web_public/pub/strip.js" "$DIR/studio/"
 sed "s/__PUBLIC_IP__/$PUBLIC_IP/" "$here/mediamtx.yml" > "$DIR/mediamtx.yml"
 cd "$DIR"
 if [ ! -f .env ]; then

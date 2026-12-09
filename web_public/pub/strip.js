@@ -1604,7 +1604,9 @@
       graphic(c, d.graphic, st ? st.anim('graphic', now) : STILL);
     } else {
       fanLayer(c, d, opt);
-      strip(c, d, st ? { ball: now - st.ballAt, score: now - st.scoreAt } : null);
+      // On the studio's score screen the big board carries the score, so
+      // the strip stays off until a card needs it.
+      if (!opt.noStrip) strip(c, d, st ? { ball: now - st.ballAt, score: now - st.scoreAt } : null);
       // The over summary sits on the right; the pop-up or milestone on the
       // left keeps clear of it.
       var maxRight = d.overSummary && opt.popups !== false ? 1248 - OVER_W - 16 : 1248;
@@ -1632,8 +1634,98 @@
     }
   }
 
+  // ---------------------------------------------------------------- studio
+  // The relay's studio draws these when there is no camera picture: the
+  // club background, a big clean scoreboard, and a small status note at the
+  // top centre ("Camera reconnecting", "Pictures back").
+  function background(c) {
+    var g = c.createRadialGradient(W * 0.75, 0, 40, W * 0.75, 0, W);
+    g.addColorStop(0, '#16694F'); g.addColorStop(0.3, K.g700); g.addColorStop(0.7, K.g900); g.addColorStop(1, '#082A20');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    c.save(); c.globalAlpha = 0.05; c.strokeStyle = K.white; c.lineWidth = 2;
+    for (var x = -H; x < W; x += 26) { c.beginPath(); c.moveTo(x, H); c.lineTo(x + H, 0); c.stroke(); }
+    c.restore();
+    c.save(); c.globalAlpha = 0.04; c.strokeStyle = K.white; c.lineWidth = 60;
+    c.beginPath(); c.arc(W + 140, -140, 290, 0, Math.PI * 2); c.stroke(); c.restore();
+  }
+
+  var GLASS_LIGHT = 'rgba(255,255,255,0.08)';
+  function box(c, x, y, w, h, label) {
+    rect(c, x, y, w, h, GLASS_LIGHT, 12);
+    if (label) text(c, label, inter(13, 700), '#9CC8B6', x + 22, y + 16, w - 40, 1.3);
+  }
+
+  function scoreScreen(c, d) {
+    // Centred between the top badges and the ticker.
+    var w = W - 240, h = 350, x = 120, y = Math.round((H - 84 - 70 - h) / 2) + 70;
+    rect(c, x, y, w, h, 'rgba(255,255,255,0.06)', 18);
+    rr(c, x + 0.5, y + 0.5, w - 1, h - 1, 18); c.strokeStyle = 'rgba(255,255,255,0.12)'; c.lineWidth = 1; c.stroke();
+    var px = x + 40, py = y + 34;
+    circle(c, px + 32, py + 62, 32, K.white);
+    textM(c, d.teamShort || initials(d.team), inter(22, 800), K.g700, px + 32, py + 62);
+    text(c, (String(d.team || '').toUpperCase() + (d.innings ? ' · ' + d.innings : '')), inter(18, 700), 'rgba(255,255,255,0.85)', px + 84, py + 4, 620, 1.4);
+    var sc = (d.score || 0) + '/' + (d.wickets || 0);
+    var sw = text(c, sc, grot(110, 700), K.white, px + 80, py + 24);
+    text(c, (d.overs || '0') + ' ov', inter(26, 500), 'rgba(255,255,255,0.8)', px + 80 + sw + 12, py + 86, 260);
+    var rx = x + w - 40;
+    if (d.equation) { var ew = measure(c, d.equation, grot(26, 700)); text(c, d.equation, grot(26, 700), K.gold, rx - ew, py + 40, 560); }
+    if (d.rates) { var tw = measure(c, d.rates, inter(16, 500)); text(c, d.rates, inter(16, 500), 'rgba(255,255,255,0.8)', rx - Math.min(tw, 560), py + 76, 560); }
+    var by = py + 170, bh = 120, gap = 20, cw = (w - 80 - 2 * gap);
+    var w1 = cw * 0.4, w2 = cw * 0.3, w3 = cw * 0.3;
+    // batting
+    box(c, px, by, w1, bh, 'BATTING');
+    function bat(b, on, yy) {
+      if (!b) return;
+      var name = (on ? '▶ ' : '') + b.name;
+      var runs = String(b.runs || 0), balls = '(' + (b.balls || 0) + ')';
+      var bw2 = measure(c, balls, inter(15, 500));
+      text(c, balls, inter(15, 500), 'rgba(255,255,255,0.7)', px + w1 - 22 - bw2, yy + 6);
+      var rw = measure(c, runs, grot(24, 700));
+      text(c, runs, grot(24, 700), K.white, px + w1 - 28 - bw2 - rw, yy);
+      text(c, name, inter(22, on ? 600 : 400), K.white, px + 22, yy + 2, w1 - 80 - bw2 - rw);
+    }
+    bat(d.striker, true, by + 44); bat(d.nonStriker, false, by + 80);
+    // bowling
+    var bx = px + w1 + gap;
+    box(c, bx, by, w2, bh, 'BOWLING');
+    text(c, d.bowlerName || '', inter(22, 500), K.white, bx + 22, by + 46, w2 - 120);
+    if (d.bowlerFigures) { var fw = measure(c, d.bowlerFigures, grot(24, 700)); text(c, d.bowlerFigures, grot(24, 700), K.white, bx + w2 - 22 - fw, by + 44); }
+    if (d.bowlerOvers) text(c, d.bowlerOvers + ' overs', inter(15, 500), 'rgba(255,255,255,0.7)', bx + 22, by + 84, w2 - 44);
+    // this over
+    var ox = bx + w2 + gap;
+    box(c, ox, by, w3, bh, 'THIS OVER');
+    var all = (d.thisOver || []).map(String);
+    var legal = all.filter(function (l) { return l.indexOf('wd') < 0 && l.indexOf('nb') < 0; }).length;
+    var row = ballRow(c, all, ox + 22, by + 76, w3 - 44, 8, null), cx = row.x, s2 = row.s;
+    for (var j = legal; j < (d.ballsPerOver || 6) && cx + 34 * s2 <= ox + w3 - 16; j++) {
+      c.beginPath(); c.arc(cx + 14 * s2, by + 76, 13.5 * s2, 0, Math.PI * 2);
+      c.strokeStyle = 'rgba(255,255,255,0.4)'; c.lineWidth = 1.5; c.stroke();
+      cx += 34 * s2;
+    }
+    // ticker
+    var ty = H - 24 - 36;
+    rect(c, x, ty, w, 36, K.night, 8);
+    var brand = 'Scored live with Club Manager', bw3 = measure(c, brand, inter(15, 500));
+    textC(c, brand, inter(15, 500), K.grey, x + w - 16 - bw3, ty + 18);
+    textC(c, d.ticker || 'Live score from the scorer’s phone', inter(15, 600), K.gold, x + 16, ty + 18, w - 64 - bw3);
+  }
+
+  // kind: 'amber' | 'dark' | 'green'
+  function note(c, t, kind, alpha) {
+    if (!t) return;
+    var font = inter(16, 600), tw = measure(c, t, font), w = tw + 40, h = 38, x = (W - w) / 2, y = 22;
+    var bg = kind === 'amber' ? '#FFF3D6' : kind === 'green' ? '#E3F4EA' : 'rgba(11,26,20,0.82)';
+    var fg = kind === 'amber' ? '#6B4300' : kind === 'green' ? '#0B5C34' : K.white;
+    c.save(); c.globalAlpha = alpha == null ? 1 : alpha;
+    shadowed(c, x, y, w, h, 19);
+    rect(c, x, y, w, h, bg, 19);
+    textC(c, t, font, fg, x + 20, y + h / 2);
+    c.restore();
+  }
+
   var Strip = {
     W: W, H: H, draw: draw, initials: initials, countdown: countdown, fmt: fmt,
+    background: background, scoreScreen: scoreScreen, note: note,
     stage: function () { return new Stage(); }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Strip;

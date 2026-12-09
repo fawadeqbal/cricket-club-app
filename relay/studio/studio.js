@@ -1,0 +1,524 @@
+'use strict';
+/*
+ * Cricket live studio.
+ *
+ * One Studio per camera link that is on air. It owns the stream to Facebook
+ * from the first time the camera goes live until the link ends, whatever
+ * the camera does in between:
+ *
+ *   camera page ──WebRTC──▶ MediaMTX ──RTSP──▶ camera decoder (ffmpeg, restartable)
+ *                                                    │ raw frames + sound
+ *                                                    ▼
+ *   Supabase studio_feed() ─ score, cards ─▶ compositor (30 fps, this file)
+ *                                                    │ raw frames + sound, never stops
+ *                                                    ▼
+ *                                             encoder (ffmpeg) ──RTMPS──▶ Facebook
+ *
+ * The compositor draws four layers each frame:
+ *   1. background: camera picture, the last picture held (camera dropped,
+ *      up to HOLD_MS), or the club background with a big scoreboard
+ *   2. score: the strip (strip.js, same drawing as the camera page)
+ *   3. cards, 4. moments: also strip.js
+ * plus a small status note at the top centre.
+ *
+ * Camera loss only changes layer 1. The encoder keeps getting frames and
+ * silence, so Facebook keeps the same live video.
+ *
+ * Settings come from the environment (see relay/README.md).
+ */
+
+const { spawn } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const { createCanvas, ImageData, GlobalFonts } = require('@napi-rs/canvas');
+
+const Strip = require(process.env.STRIP_JS || path.join(__dirname, 'strip.js'));
+
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
+const SUPABASE_KEY = process.env.SUPABASE_KEY || '';
+const RELAY_SECRET = process.env.RELAY_SECRET || '';
+const API = (process.env.MEDIAMTX_API || 'http://cricket-relay-mediamtx:9997').replace(/\/$/, '');
+const RTSP = (process.env.MEDIAMTX_RTSP || 'rtsp://cricket-relay-mediamtx:8554').replace(/\/$/, '');
+const FPS = +(process.env.FPS || 30);
+const VIDEO_KBPS = +(process.env.VIDEO_KBPS || 2500);
+const X264_PRESET = process.env.X264_PRESET || 'veryfast';
+const KEYINT_S = +(process.env.KEYINT_S || 2);
+const HOLD_MS = +(process.env.HOLD_MS || 15000); // last picture held this long, then the score screen
+const STALL_MS = +(process.env.STALL_MS || 1500); // no new camera frame this long = camera dropped
+const STABLE_MS = +(process.env.STABLE_MS || 20000); // after flapping, camera must be steady this long
+const FEED_MS = +(process.env.FEED_MS || 1000);
+// For tests: send to this address instead of asking Supabase, and use this
+// fixed feed instead of studio_feed().
+const TARGET_OVERRIDE = process.env.TARGET_OVERRIDE || '';
+const FEED_FILE = process.env.FEED_FILE || '';
+const ONLY_TOKEN = process.env.ONLY_TOKEN || '';
+
+const W = 1280, H = 720, FRAME = W * H * 4;
+const SAMPLES = Math.round(48000 / FPS), AUDIO_FRAME = SAMPLES * 4; // s16le stereo
+
+const NAME = /^cam_([0-9A-Z]{10})$/;
+
+function log(...a) { console.log(new Date().toISOString().slice(11, 19), ...a); }
+function short(t) { return t.slice(0, 3) + '…'; }
+
+// Fonts the strip uses. The Dockerfile puts them in /app/fonts.
+const FONT_DIR = process.env.FONT_DIR || path.join(__dirname, 'fonts');
+try {
+  for (const f of fs.readdirSync(FONT_DIR)) {
+    if (/\.(ttf|otf)$/i.test(f)) GlobalFonts.registerFromPath(path.join(FONT_DIR, f));
+  }
+} catch (e) { log('fonts:', e.message); }
+
+// ------------------------------------------------------------------ Supabase
+
+async function rpc(fn, args, timeoutMs = 8000) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+      method: 'POST', signal: ctl.signal,
+      headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify(args),
+    });
+    const body = await r.text();
+    if (!r.ok) throw new Error(`${fn} ${r.status} ${body.slice(0, 160)}`);
+    return body ? JSON.parse(body) : null;
+  } finally { clearTimeout(t); }
+}
+
+async function mediamtxReady() {
+  const r = await fetch(`${API}/v3/paths/list?itemsPerPage=200`);
+  const j = await r.json();
+  const ready = new Set();
+  for (const it of j.items || []) {
+    const m = NAME.exec(it.name || '');
+    if (m && it.ready) ready.add(m[1]);
+  }
+  return ready;
+}
+
+// ------------------------------------------------------------------ camera
+
+/** Reads one camera from MediaMTX: raw 1280x720 RGBA frames and 48 kHz sound. */
+class CameraIn {
+  constructor(token) {
+    this.token = token;
+    this.proc = null;
+    this.frame = null; // latest full frame (Buffer)
+    this.frameAt = 0;
+    this.audio = []; // queued s16le chunks
+    this.audioBytes = 0;
+    this.startedAt = 0;
+  }
+
+  get running() { return !!this.proc; }
+
+  start() {
+    if (this.proc) return;
+    const args = ['-hide_banner', '-nostdin', '-loglevel', 'error',
+      '-fflags', 'nobuffer', '-flags', 'low_delay',
+      '-rtsp_transport', 'tcp', '-timeout', '5000000',
+      '-i', `${RTSP}/cam_${this.token}`,
+      '-map', '0:v:0', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}`,
+      '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1',
+      '-map', '0:a:0?', '-ar', '48000', '-ac', '2', '-f', 's16le', 'pipe:3'];
+    const p = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
+    this.proc = p; this.startedAt = Date.now();
+    let pending = [], have = 0;
+    p.stdout.on('data', (chunk) => {
+      pending.push(chunk); have += chunk.length;
+      while (have >= FRAME) {
+        const all = pending.length === 1 ? pending[0] : Buffer.concat(pending);
+        this.frame = Buffer.from(all.subarray(0, FRAME));
+        this.frameAt = Date.now();
+        const rest = all.subarray(FRAME);
+        pending = rest.length ? [rest] : []; have = rest.length;
+      }
+    });
+    p.stdio[3].on('data', (chunk) => {
+      this.audio.push(chunk); this.audioBytes += chunk.length;
+      // Never more than half a second behind.
+      while (this.audioBytes > 48000 * 4 / 2) this.audioBytes -= this.audio.shift().length;
+    });
+    p.stderr.on('data', (d) => { const s = String(d).trim(); if (s) log(short(this.token), 'camera:', s.slice(0, 200)); });
+    p.on('exit', (code) => { log(short(this.token), 'camera decoder exited', code); this.proc = null; });
+    log(short(this.token), 'camera decoder started');
+  }
+
+  stop() { if (this.proc) { try { this.proc.kill('SIGKILL'); } catch (e) { /* gone */ } this.proc = null; } }
+
+  /** One frame's worth of sound, or silence. */
+  takeAudio() {
+    if (this.audioBytes < AUDIO_FRAME) return null;
+    const out = Buffer.alloc(AUDIO_FRAME);
+    let off = 0;
+    while (off < AUDIO_FRAME) {
+      const c = this.audio[0];
+      const n = Math.min(c.length, AUDIO_FRAME - off);
+      c.copy(out, off, 0, n); off += n;
+      if (n === c.length) this.audio.shift(); else this.audio[0] = c.subarray(n);
+    }
+    this.audioBytes -= AUDIO_FRAME;
+    return out;
+  }
+}
+
+// ------------------------------------------------------------------ encoder
+
+/** The one ffmpeg that sends to Facebook. Restarted only if it fails itself. */
+class Encoder {
+  constructor(studio) {
+    this.studio = studio;
+    this.proc = null;
+    this.attempts = 0;
+    this.nextTry = 0;
+    this.startedAt = 0;
+    this.tail = [];
+  }
+
+  get up() { return !!this.proc; }
+
+  start(target) {
+    const g = Math.max(1, Math.round(FPS * KEYINT_S));
+    const args = ['-hide_banner', '-nostdin', '-loglevel', 'warning',
+      // Tiny probes: both inputs are raw and fully described here, and a
+      // long probe of one pipe would stall the other.
+      '-probesize', '32', '-analyzeduration', '0', '-thread_queue_size', '64',
+      '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', String(FPS), '-i', 'pipe:0',
+      '-probesize', '32', '-analyzeduration', '0', '-thread_queue_size', '64',
+      '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', 'pipe:3',
+      '-map', '0:v', '-map', '1:a',
+      '-c:v', 'libx264', '-preset', X264_PRESET, '-tune', 'zerolatency', '-profile:v', 'high', '-level', '4.0',
+      '-pix_fmt', 'yuv420p', '-b:v', `${VIDEO_KBPS}k`, '-maxrate', `${VIDEO_KBPS}k`, '-bufsize', `${VIDEO_KBPS}k`,
+      '-g', String(g), '-keyint_min', String(g), '-sc_threshold', '0', '-threads', '2',
+      '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2',
+      '-flvflags', 'no_duration_filesize',
+      '-f', /\.(mp4|mkv|flv)$/.test(target) ? (target.endsWith('.mp4') ? 'mp4' : target.endsWith('.mkv') ? 'matroska' : 'flv') : 'flv',
+      target];
+    const p = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe', 'pipe'] });
+    this.proc = p; this.startedAt = Date.now(); this.tail = [];
+    p.stdin.on('error', () => {});
+    p.stdio[3].on('error', () => {});
+    p.stderr.on('data', (d) => {
+      const s = this.studio.clean(String(d).trim());
+      if (s) { this.tail.push(s); if (this.tail.length > 8) this.tail.shift(); }
+    });
+    p.on('exit', (code) => {
+      if (this.proc !== p && this.proc !== null) return; // replaced on purpose
+      const last = this.tail[this.tail.length - 1] || `encoder stopped (${code})`;
+      log(short(this.studio.token), 'encoder exited', code, '|', this.tail.slice(-3).join(' / '));
+      const wanted = this.stopped === p;
+      this.proc = null;
+      if (!wanted && !this.studio.ended && !stopping) this.fail(last.slice(0, 200));
+    });
+    log(short(this.studio.token), 'encoder started, attempt', this.attempts + 1);
+  }
+
+  fail(note) {
+    this.attempts += 1;
+    // Straight away the first time, then every 2 s, up to 30 s apart.
+    const wait = this.attempts <= 1 ? 0 : Math.min(2000 * (this.attempts - 1), 30000);
+    this.nextTry = Date.now() + wait;
+    this.studio.setOutput('retrying', note);
+  }
+
+  write(video, audio) {
+    const p = this.proc;
+    if (!p) return;
+    // If ffmpeg (or Facebook) can't keep up, drop frames rather than queue them.
+    // Picture and sound are dropped together so they stay in step.
+    if (p.stdin.writableLength > FRAME * 4 || p.stdio[3].writableLength > AUDIO_FRAME * 60) return;
+    p.stdin.write(video);
+    p.stdio[3].write(audio);
+  }
+
+  stop() {
+    const p = this.proc;
+    this.proc = null;
+    if (!p) return;
+    this.stopped = p;
+    try { p.stdin.end(); p.stdio[3].end(); } catch (e) { /* closed */ }
+    setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) { /* gone */ } }, 4000);
+  }
+}
+
+// ------------------------------------------------------------------ studio
+
+const SILENCE = Buffer.alloc(AUDIO_FRAME);
+
+class Studio {
+  constructor(token) {
+    this.token = token;
+    this.ended = false;
+    this.target = null;
+    this.feed = null; // last studio_feed answer
+    this.seq = -1;
+    this.stage = Strip.stage ? Strip.stage() : null;
+    this.camera = new CameraIn(token);
+    this.encoder = new Encoder(this);
+    this.canvas = createCanvas(W, H);
+    this.ctx = this.canvas.getContext('2d');
+    this.held = createCanvas(W, H); // the last good camera picture
+    this.heldCtx = this.held.getContext('2d');
+    this.hasHeld = false;
+    // background: camera | held | score ; mode: auto | camera | score (scorer's choice)
+    this.bg = 'score';
+    this.lostAt = 0; // when the camera picture stopped
+    this.backAt = 0; // when the camera picture came back
+    this.drops = []; // times the camera dropped, for flapping
+    this.cameraReady = false; // MediaMTX has the camera
+    this.output = { state: 'starting', note: '' };
+    this.reported = '';
+    this.frames = 0;
+    this.lastFeedAt = 0;
+    this.started = Date.now();
+    this.targetAt = 0; // when the Facebook address was last asked for
+  }
+
+  clean(line) {
+    if (this.target) line = line.split(this.target).join('rtmps://…/***');
+    return line.replace(/(rtmps?:\/\/[^\s/]+(?::\d+)?\/[^\s/]+\/)\S+/g, '$1***');
+  }
+
+  setOutput(state, note) {
+    if (this.output.state === state && this.output.note === note) return;
+    this.output = { state, note: note || '' };
+    log(short(this.token), 'output', state, note || '');
+    if (!TARGET_OVERRIDE) {
+      rpc('relay_report', { p_token: this.token, p_secret: RELAY_SECRET, p_state: state, p_note: note || '' })
+        .catch((e) => log(short(this.token), 'relay_report failed:', e.message));
+    }
+  }
+
+  async getTarget() {
+    if (TARGET_OVERRIDE) return TARGET_OVERRIDE;
+    return rpc('relay_target', { p_token: this.token, p_secret: RELAY_SECRET }, 25000);
+  }
+
+  async pullFeed() {
+    if (FEED_FILE) {
+      try { this.applyFeed(JSON.parse(fs.readFileSync(FEED_FILE, 'utf8'))); } catch (e) { /* being written */ }
+      return;
+    }
+    try {
+      const f = await rpc('studio_feed', { p_token: this.token, p_secret: RELAY_SECRET });
+      this.lastFeedAt = Date.now();
+      this.applyFeed(f);
+    } catch (e) {
+      log(short(this.token), 'studio_feed failed:', e.message);
+    }
+  }
+
+  applyFeed(f) {
+    if (!f) return;
+    this.feed = f;
+    if (f.stop) this.end('Link ended');
+  }
+
+  get mode() { return (this.feed && this.feed.background) || 'auto'; }
+
+  /** Decides layer 1 from the camera's health and the scorer's choice. */
+  updateBackground(now) {
+    const fresh = this.camera.frame && now - this.camera.frameAt < STALL_MS;
+    if (fresh) {
+      if (this.lostAt) { this.lostAt = 0; }
+    } else if (!this.lostAt && (this.bg === 'camera')) {
+      this.lostAt = now;
+      this.drops.push(now);
+    }
+    this.drops = this.drops.filter((t) => now - t < 120000);
+    const flapping = this.drops.length >= 3;
+    let want;
+    if (this.mode === 'score') want = 'score';
+    else if (fresh) {
+      // After 3 drops in 2 minutes the camera must be steady a while first.
+      const steadyFor = now - Math.max(this.camera.startedAt, this.drops[this.drops.length - 1] || 0);
+      want = flapping && this.bg !== 'camera' && steadyFor < STABLE_MS ? this.bg : 'camera';
+    } else if (this.bg === 'camera' || this.bg === 'held') {
+      want = this.hasHeld && now - this.lostAt < HOLD_MS ? 'held' : 'score';
+    } else want = 'score';
+    if (want !== this.bg) {
+      log(short(this.token), 'background', this.bg, '→', want);
+      if (want === 'camera' && this.bg === 'score' && this.hasHeld) this.backAt = now;
+      if (want === 'camera' && this.bg === 'held') this.backAt = 0;
+      this.bg = want;
+    }
+  }
+
+  drawFrame(now) {
+    const c = this.ctx, d = this.feed && this.feed.overlay;
+    this.updateBackground(now);
+    c.globalAlpha = 1;
+    let scoreScreen = false;
+    if (this.bg === 'camera') {
+      c.putImageData(new ImageData(new Uint8ClampedArray(this.camera.frame.buffer, this.camera.frame.byteOffset, FRAME), W, H), 0, 0);
+      this.heldCtx.drawImage(this.canvas, 0, 0); this.hasHeld = true;
+      // Coming back from the score screen: the picture fades in over 1 s.
+      const fade = (now - this.backAt) / 1000;
+      if (this.backAt && fade < 1) {
+        c.save(); c.globalAlpha = 1 - fade;
+        Strip.background(c); if (d) Strip.scoreScreen(c, d);
+        c.restore();
+      }
+    } else if (this.bg === 'held') {
+      c.drawImage(this.held, 0, 0);
+      c.fillStyle = 'rgba(0,0,0,0.32)'; c.fillRect(0, 0, W, H);
+    } else {
+      Strip.background(c);
+      // The big board, unless a card, the break or result, or starting soon
+      // takes the stage.
+      scoreScreen = !!d && !d.graphic && !d.card && !d.pre;
+      if (scoreScreen) Strip.scoreScreen(c, d);
+    }
+    if (d) {
+      const f = this.feed;
+      Strip.draw(c, d, {
+        strip: f.show_strip !== false, popups: f.show_popups !== false,
+        fans: f.fans || null, now, stage: this.stage, noStrip: scoreScreen,
+      });
+    }
+    if (!d) Strip.note(c, 'Starting soon', 'dark');
+    // Status note, top centre.
+    if (this.bg === 'held') Strip.note(c, 'Camera reconnecting… score stays live', 'amber');
+    else if (this.bg === 'score' && this.mode !== 'score' && this.hasHeld) Strip.note(c, 'Pictures back soon · live score continues', 'dark');
+    else if (this.bg === 'camera' && this.backAt && now - this.backAt < 3000) {
+      Strip.note(c, '✓ Pictures back', 'green', Math.min(1, (3000 - (now - this.backAt)) / 500));
+    }
+    return this.canvas.data();
+  }
+
+  /** Called FPS times a second. */
+  tick(now) {
+    if (this.ended) return;
+    if (!stopping && !this.encoder.up && this.target && now >= this.encoder.nextTry) this.encoder.start(this.target);
+    if (this.encoder.up && this.output.state !== 'sending' && now - this.encoder.startedAt > 8000) {
+      this.encoder.attempts = 0;
+      this.setOutput('sending', '');
+    }
+    if (!this.encoder.up) return;
+    const video = this.drawFrame(now);
+    const audio = (this.bg === 'camera' && this.camera.takeAudio()) || SILENCE;
+    if (this.bg !== 'camera') this.camera.takeAudio(); // keep the queue short
+    this.encoder.write(video, audio);
+    this.frames += 1;
+  }
+
+  /** Every couple of seconds: camera in or out, the feed, the report. */
+  async slow(readySet) {
+    if (this.ended) return;
+    const ready = readySet.has(this.token);
+    if (ready && !this.camera.running) this.camera.start();
+    if (!ready && this.camera.running && Date.now() - this.camera.frameAt > 5000) this.camera.stop();
+    // The Facebook address: at the start, every 30 s (if Facebook ended the
+    // live video itself, relay_target makes a new one and the encoder moves
+    // to it), and before retrying a failing encoder.
+    const due = !this.target || Date.now() - this.targetAt > 30000
+      || (!this.encoder.up && this.encoder.attempts >= 2 && Date.now() - this.targetAt > 10000);
+    if (due && !TARGET_OVERRIDE) {
+      this.targetAt = Date.now();
+      try {
+        const t = await this.getTarget();
+        if (t && t !== this.target) {
+          if (this.target) log(short(this.token), 'Facebook gave a new live video, moving to it');
+          this.target = t;
+          if (this.encoder.up) { this.encoder.stop(); this.encoder.nextTry = 0; }
+        } else if (!t && !this.target) this.encoder.fail('No Facebook destination for this link');
+      } catch (e) {
+        if (!this.target) this.encoder.fail(`Couldn't get the Facebook address (${e.message.slice(0, 120)})`);
+      }
+    } else if (!this.target && TARGET_OVERRIDE) this.target = TARGET_OVERRIDE;
+    this.report();
+  }
+
+  /** Tells the scorer's phone what viewers see: on a change, and every 20 s
+   *  so the phone knows the studio is alive. */
+  report(force = false) {
+    if (TARGET_OVERRIDE) return;
+    const state = JSON.stringify({ bg: this.bg, mode: this.mode, out: this.output.state });
+    if (!force && state === this.reported && Date.now() - (this.reportedAt || 0) < 20000) return;
+    this.reported = state;
+    this.reportedAt = Date.now();
+    rpc('studio_report', {
+      p_token: this.token, p_secret: RELAY_SECRET,
+      p_state: { background: this.bg, mode: this.mode, output: this.output.state, note: this.output.note,
+        lost_at: this.lostAt ? new Date(this.lostAt).toISOString() : null },
+    }).catch((e) => log(short(this.token), 'studio_report failed:', e.message));
+  }
+
+  end(why) {
+    if (this.ended) return;
+    this.ended = true;
+    log(short(this.token), 'studio ending:', why);
+    this.camera.stop();
+    this.encoder.stop();
+    this.setOutput('idle', why);
+    this.report(true);
+  }
+}
+
+// ------------------------------------------------------------------ main loop
+
+const studios = new Map();
+let stopping = false;
+
+async function links() {
+  if (ONLY_TOKEN) return [ONLY_TOKEN];
+  const r = await rpc('studio_links', { p_secret: RELAY_SECRET });
+  return Array.isArray(r) ? r.map((x) => (typeof x === 'string' ? x : x.studio_links || x.token)).filter(Boolean) : [];
+}
+
+async function supervise() {
+  let ready = new Set();
+  try { ready = await mediamtxReady(); } catch (e) { log('mediamtx api:', e.message); }
+  let want = null;
+  try { want = new Set(await links()); } catch (e) { log('studio_links failed:', e.message); }
+  if (want) {
+    for (const t of want) if (!studios.has(t)) { log(short(t), 'studio starting'); studios.set(t, new Studio(t)); }
+    for (const [t, s] of studios) if (!want.has(t)) s.end('Link ended');
+  }
+  for (const [t, s] of studios) {
+    if (s.ended) { studios.delete(t); continue; }
+    await s.slow(ready);
+  }
+}
+
+function frameLoop() {
+  const step = 1000 / FPS;
+  let next = Date.now();
+  const run = () => {
+    const now = Date.now();
+    for (const s of studios.values()) {
+      try { s.tick(now); } catch (e) { log(short(s.token), 'frame error:', e.stack || e.message); }
+    }
+    next += step;
+    // Fell far behind (machine busy): skip ahead rather than rush.
+    if (Date.now() - next > 500) next = Date.now() + step;
+    setTimeout(run, Math.max(0, next - Date.now()));
+  };
+  run();
+}
+
+function main() {
+  const missing = [];
+  if (!TARGET_OVERRIDE) {
+    for (const [k, v] of [['SUPABASE_URL', SUPABASE_URL], ['SUPABASE_KEY', SUPABASE_KEY], ['RELAY_SECRET', RELAY_SECRET]]) if (!v) missing.push(k);
+  }
+  if (missing.length) { log('missing settings:', missing.join(', ')); process.exit(1); }
+  log(`studio: ${W}x${H} ${FPS} fps, ${VIDEO_KBPS}k ${X264_PRESET}, keyframe ${KEYINT_S}s, hold ${HOLD_MS} ms`);
+  frameLoop();
+  const feeds = async () => {
+    await Promise.all([...studios.values()].map((s) => s.pullFeed()));
+    setTimeout(feeds, FEED_MS);
+  };
+  feeds();
+  const sup = async () => {
+    try { await supervise(); } catch (e) { log('supervise:', e.stack || e.message); }
+    setTimeout(sup, 2000);
+  };
+  sup();
+  const bye = () => { stopping = true; for (const s of studios.values()) { s.camera.stop(); s.encoder.stop(); } setTimeout(() => process.exit(0), 300); };
+  process.on('SIGTERM', bye); process.on('SIGINT', bye);
+}
+
+if (require.main === module) main();
+module.exports = { Studio, CameraIn, Encoder };
