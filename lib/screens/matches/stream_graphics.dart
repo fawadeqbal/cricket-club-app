@@ -682,7 +682,22 @@ class LiveInfoPanel extends StatefulWidget {
   final MatchRecord match;
   final int innings;
   final bool showChart;
-  const LiveInfoPanel({super.key, required this.match, required this.innings, this.showChart = true});
+  /// Only the chart card, its plot [chartHeight] tall: the scorer puts it in
+  /// whatever height is left under the rest, so the screen has no empty gap.
+  final bool chartOnly;
+  final double chartHeight;
+  /// Only the two facts that don't fit the main grid (last 5 overs, dot
+  /// balls), for a gap too short for the chart.
+  final bool moreOnly;
+  const LiveInfoPanel({
+    super.key,
+    required this.match,
+    required this.innings,
+    this.showChart = true,
+    this.chartOnly = false,
+    this.chartHeight = 130,
+    this.moreOnly = false,
+  });
 
   @override
   State<LiveInfoPanel> createState() => _LiveInfoPanelState();
@@ -726,12 +741,12 @@ class _LiveInfoPanelState extends State<LiveInfoPanel> {
 
     Widget chart() {
       if (per.isEmpty) {
-        return SizedBox(height: 120, child: Center(child: Text(context.tr('gfx_after_first_over'), style: T.sub)));
+        return SizedBox(height: widget.chartHeight - 10, child: Center(child: Text(context.tr('gfx_after_first_over'), style: T.sub)));
       }
       final overs = limited ? inn.rules.overs : math.max(per.length, 6);
       if (tab == 0) {
         return BarChart(
-          height: 130,
+          height: widget.chartHeight,
           values: [for (final r in per) r.toDouble()],
           labels: [for (var i = 0; i < per.length; i++) '${i + 1}'],
           slots: overs,
@@ -748,7 +763,7 @@ class _LiveInfoPanelState extends State<LiveInfoPanel> {
         }
         final proj = OverlayGraphic.projectAt(inn, inn.runRate);
         return LineChart(
-          height: 130,
+          height: widget.chartHeight,
           dots: false,
           slots: overs + 1,
           maxY: [inn.rules.target!.toDouble(), proj.toDouble(), ...fc].reduce(math.max) * 1.05,
@@ -775,7 +790,7 @@ class _LiveInfoPanelState extends State<LiveInfoPanel> {
               .toDouble());
         }
         return LineChart(
-          height: 130,
+          height: widget.chartHeight,
           dots: false,
           slots: overs,
           maxY: 100,
@@ -788,11 +803,11 @@ class _LiveInfoPanelState extends State<LiveInfoPanel> {
       if (tab == 1) {
         // Run rate after each over.
         final rr = [for (var i = 1; i < cum.length; i++) cum[i] / i];
-        return LineChart(height: 130, slots: overs, series: [LineSeries(rr, C.g700, area: true)]);
+        return LineChart(height: widget.chartHeight, slots: overs, series: [LineSeries(rr, C.g700, area: true)]);
       }
       final now = inn.runRate;
       return LineChart(
-        height: 130,
+        height: widget.chartHeight,
         dots: false,
         slots: overs + 1,
         maxY: OverlayGraphic.projectAt(inn, now + 2) * 1.05,
@@ -836,6 +851,76 @@ class _LiveInfoPanelState extends State<LiveInfoPanel> {
       facts.add((m.playerName(bw.id), '${bw.overs(bpo)}-${bw.maidens}-${bw.runs}-${bw.wickets}'));
     }
 
+    // Two more for a screen with room to spare.
+    final more = <(String, String)>[];
+    if (per.length >= 5) {
+      final last = per.sublist(per.length - 5);
+      final w = [for (var i = per.length - 5; i < per.length; i++) if (wk.contains(i)) i].length;
+      more.add((context.tr('gfx_last5'), context.tr('gfx_last5_val', {'r': last.fold<int>(0, (a, b) => a + b), 'w': w})));
+    }
+    final bowled = [...inn.overs.expand((o) => o), ...inn.thisOver].where((b) => b.legal).toList();
+    if (bowled.isNotEmpty) {
+      final dots = bowled.where((b) => b.total == 0).length;
+      more.add((context.tr('gfx_dots'), '$dots (${(dots * 100 / bowled.length).round()}%)'));
+    }
+
+    Widget grid(List<(String, String)> items) => LayoutBuilder(builder: (context, box) {
+          final w = (box.maxWidth - 8) / 2;
+          return Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final (k, v) in items)
+              Container(
+                width: w,
+                padding: const EdgeInsets.fromLTRB(10, 7, 10, 8),
+                decoration: BoxDecoration(color: C.ground, borderRadius: BorderRadius.circular(8)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(k, style: T.inter(12, 400, C.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 2),
+                  Text(v, style: T.inter(14, 700, C.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
+                ]),
+              ),
+          ]);
+        });
+    if (widget.moreOnly) return more.isEmpty ? const SizedBox.shrink() : grid(more);
+
+    final chartCard = AppCard(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(
+            child: Text(
+              tab == 0 ? context.tr('gfx_runs_per_over') : tabs[tab],
+              style: T.inter(14, 600, C.ink),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(color: C.ground, borderRadius: BorderRadius.circular(8)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              for (final (i, t) in tabs.indexed)
+                GestureDetector(
+                  onTap: () => setState(() => tab = i),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 32),
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: tab == i ? Colors.white : Colors.transparent,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(t, style: T.inter(12, tab == i ? 700 : 500, tab == i ? C.g700 : C.muted)),
+                  ),
+                ),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 6),
+        chart(),
+      ]),
+    );
+    if (widget.chartOnly) return chartCard;
+
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (recent.isNotEmpty)
         Row(children: [
@@ -861,61 +946,10 @@ class _LiveInfoPanelState extends State<LiveInfoPanel> {
         ]),
       if (widget.showChart) ...[
         const SizedBox(height: 10),
-        AppCard(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              Expanded(
-                child: Text(
-                  tab == 0 ? context.tr('gfx_runs_per_over') : tabs[tab],
-                  style: T.inter(14, 600, C.ink),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(color: C.ground, borderRadius: BorderRadius.circular(8)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  for (final (i, t) in tabs.indexed)
-                    GestureDetector(
-                      onTap: () => setState(() => tab = i),
-                      child: Container(
-                        constraints: const BoxConstraints(minHeight: 32),
-                        alignment: Alignment.center,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: BoxDecoration(
-                          color: tab == i ? Colors.white : Colors.transparent,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(t, style: T.inter(12, tab == i ? 700 : 500, tab == i ? C.g700 : C.muted)),
-                      ),
-                    ),
-                ]),
-              ),
-            ]),
-            const SizedBox(height: 6),
-            chart(),
-          ]),
-        ),
+        chartCard,
       ],
       const SizedBox(height: 10),
-      LayoutBuilder(builder: (context, box) {
-        final w = (box.maxWidth - 8) / 2;
-        return Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final (k, v) in facts.take(4))
-            Container(
-              width: w,
-              padding: const EdgeInsets.fromLTRB(10, 7, 10, 8),
-              decoration: BoxDecoration(color: C.ground, borderRadius: BorderRadius.circular(8)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(k, style: T.inter(12, 400, C.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
-                const SizedBox(height: 2),
-                Text(v, style: T.inter(14, 700, C.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
-              ]),
-            ),
-        ]);
-      }),
+      grid(facts.take(4).toList()),
     ]);
   }
 }

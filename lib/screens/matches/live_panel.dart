@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -187,23 +188,50 @@ class RecentOversPanel extends StatelessWidget {
   final String? need; // "Need 35 off 14"
   final String? needSub;
   final String? footer;
-  const RecentOversPanel({super.key, required this.inn, this.need, this.needSub, this.footer});
+  /// With a bounded height, list as many overs as fit (newest first)
+  /// instead of three, so the space is used rather than left empty.
+  final bool fill;
+  const RecentOversPanel({super.key, required this.inn, this.need, this.needSub, this.footer, this.fill = false});
 
   @override
   Widget build(BuildContext context) {
-    final overs = <(int, List<Ball>)>[];
+    // Each over is one fixed-height row, so the count that fits is exact.
+    final rowH = math.max(26.0, MediaQuery.textScalerOf(context).scale(13) * 1.3) + 6;
     final done = inn.overs.length;
-    if (inn.thisOver.isNotEmpty) overs.add((done + 1, inn.thisOver));
-    for (var i = done - 1; i >= 0 && overs.length < 3; i--) {
-      overs.add((i + 1, inn.overs[i]));
+    List<(int, List<Ball>)> latest(int max) {
+      final overs = <(int, List<Ball>)>[];
+      if (inn.thisOver.isNotEmpty) overs.add((done + 1, inn.thisOver));
+      for (var i = done - 1; i >= 0 && overs.length < max; i--) {
+        overs.add((i + 1, inn.overs[i]));
+      }
+      return overs;
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        AppCard(
+
+    Widget list(List<(int, List<Ball>)> overs) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (overs.isEmpty) Text('—', style: T.sub),
+            for (final (n, balls) in overs)
+              SizedBox(
+                height: rowH,
+                child: Row(
+                  children: [
+                    SizedBox(width: 48, child: Text(context.tr('ov_n', {'n': n}), style: T.inter(13, 600, C.ink))),
+                    Expanded(child: OverBalls([for (final b in balls) b.label], size: 26, gap: 4)),
+                    const SizedBox(width: 8),
+                    Text('${balls.fold<int>(0, (s, b) => s + b.total)}', style: T.inter(13, 600, C.muted)),
+                  ],
+                ),
+              ),
+          ],
+        );
+
+    final card = AppCard(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
             children: [
               Row(
                 children: [
@@ -212,26 +240,26 @@ class RecentOversPanel extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
-              if (overs.isEmpty) Text('—', style: T.sub),
-              for (final (n, balls) in overs)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 3),
-                  child: Row(
-                    children: [
-                      SizedBox(width: 48, child: Text(context.tr('ov_n', {'n': n}), style: T.inter(13, 600, C.ink))),
-                      Expanded(child: OverBalls([for (final b in balls) b.label], size: 26, gap: 4)),
-                      const SizedBox(width: 8),
-                      Text('${balls.fold<int>(0, (s, b) => s + b.total)}', style: T.inter(13, 600, C.muted)),
-                    ],
+              if (fill)
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, box) => list(latest(math.max(1, (box.maxHeight / rowH).floor()))),
                   ),
-                ),
+                )
+              else
+                list(latest(3)),
               if (footer != null) ...[
                 const SizedBox(height: 4),
                 Text(footer!, style: T.sub, maxLines: 2, overflow: TextOverflow.ellipsis),
               ],
             ],
           ),
-        ),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
+      children: [
+        if (fill) Expanded(child: card) else card,
         if (need != null) ...[
           const SizedBox(height: 8),
           Container(

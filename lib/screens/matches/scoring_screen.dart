@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -875,6 +876,19 @@ class _ScoringScreenState extends State<ScoringScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // The scorer is a dense control surface: it sizes to the screen, a bit
+    // smaller on a narrow or short phone and a bit bigger on a tablet, and
+    // a large system font is capped so the keypad and score still fit.
+    final mq = MediaQuery.of(context);
+    final k = scorerScale(mq.size);
+    final text = k * math.min(mq.textScaler.scale(14) / 14, 1.0);
+    return MediaQuery(
+      data: mq.copyWith(textScaler: TextScaler.linear(text)),
+      child: _screen(context, k),
+    );
+  }
+
+  Widget _screen(BuildContext context, double k) {
     context.watch<AppState>();
     final bpo = inn.rules.ballsPerOver;
     final striker = inn.striker == null ? null : inn.batters[inn.striker];
@@ -889,7 +903,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Icon(isStriker ? Icons.radio_button_checked : Icons.radio_button_off,
-                  size: 20, color: isStriker ? C.g700 : C.muted),
+                  size: 20 * k, color: isStriker ? C.g700 : C.muted),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(c == null ? '—' : name(c.id),
@@ -983,9 +997,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
       const SizedBox(width: 6),
       Expanded(
         child: lastOver
-            ? Opacity(opacity: .45, child: OverBalls([for (final b in inn.overs.last) b.label]))
+            ? Opacity(opacity: .45, child: OverBalls([for (final b in inn.overs.last) b.label], size: 32 * k))
             : OverBalls(
                 [for (final b in inn.thisOver) b.label],
+                size: 32 * k,
                 slots: inn.rules.ballsPerOver - inn.thisOver.where((b) => b.legal).length,
               ),
       ),
@@ -1022,9 +1037,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
         : null;
 
     /// The space between the score and the keypad when not streaming.
-    Widget gap() {
+    Widget gap({bool fill = false}) {
       return RecentOversPanel(
         inn: inn,
+        fill: fill,
         need: needText,
         needSub: needText == null ? null : rateText,
         footer: land
@@ -1032,6 +1048,44 @@ class _ScoringScreenState extends State<ScoringScreen> {
             : null,
       );
     }
+
+    // The space left above the keypad: the runs chart when it fits, else
+    // two more quick facts when a row fits, so the screen has no empty gap.
+    Widget fillRest() => SliverLayoutBuilder(builder: (context, c) {
+          final scale = MediaQuery.textScalerOf(context).scale(1);
+          final left = c.viewportMainAxisExtent - c.precedingScrollExtent;
+          final plot = math.min(left - 20 - 64 * scale, 480.0);
+          if (plot >= 70) {
+            return SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+              sliver: SliverToBoxAdapter(
+                child: LiveInfoPanel(match: m, innings: n, chartOnly: true, chartHeight: plot),
+              ),
+            );
+          }
+          return SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+            sliver: SliverToBoxAdapter(
+              child: left - 18 >= 52 * scale
+                  ? LiveInfoPanel(match: m, innings: n, moreOnly: true)
+                  : const SizedBox.shrink(),
+            ),
+          );
+        });
+
+    final infoRow = Row(children: [
+      if (inn.runsNeeded != null && inn.ballsLeft != null && !inn.isComplete)
+        _info('${context.tr('need_short')} ', '${inn.runsNeeded} (${inn.ballsLeft})')
+      else
+        _info('${context.tr('extras')} ', '${inn.extras.total}'),
+      const SizedBox(width: 6),
+      if (inn.requiredRate != null)
+        _info('${context.tr('rrr')} ', inn.requiredRate!.toStringAsFixed(2))
+      else
+        _info('${context.tr('crr')} ', inn.runRate.toStringAsFixed(2)),
+      const SizedBox(width: 6),
+      _info('${context.tr('pship')} ', '${p?.runs ?? 0} (${p?.balls ?? 0})'),
+    ]);
 
     final keypad = _Keypad(
       enabled: ready,
@@ -1041,6 +1095,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
       onMore: _moreSheet,
       onUndo: _undo,
       onExtra: _extraSheet,
+      scale: k,
     );
 
     // Stream graphics, in one row over the keypad, while a stream is on.
@@ -1066,7 +1121,11 @@ class _ScoringScreenState extends State<ScoringScreen> {
         Expanded(child: scoreLine),
         const SizedBox(width: 8),
         Flexible(
-          child: Text(needText == null ? rateText : '$needText\n$rateText',
+          // Short: the team is already in the score line beside it.
+          child: Text(
+              needText == null
+                  ? rateText
+                  : '${context.tr('need_short')} ${inn.runsNeeded} (${inn.ballsLeft})\n$rateText',
               textAlign: TextAlign.end,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -1146,20 +1205,27 @@ class _ScoringScreenState extends State<ScoringScreen> {
             ]),
           ),
           Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                scoreLine,
-                if (needText != null) ...[
-                  const SizedBox(height: 2),
-                  Text('$needText · $rateText', style: T.inter(13, 600, C.g700)),
-                ],
-                const SizedBox(height: 8),
-                prompt ?? batterBowler,
-                const SizedBox(height: 8),
-                thisOverRow,
-              ]),
-            ),
+            child: CustomScrollView(slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                sliver: SliverToBoxAdapter(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    scoreLine,
+                    if (needText != null) ...[
+                      const SizedBox(height: 2),
+                      Text('$needText · $rateText', style: T.inter(13, 600, C.g700)),
+                    ],
+                    const SizedBox(height: 8),
+                    prompt ?? batterBowler,
+                    const SizedBox(height: 8),
+                    thisOverRow,
+                    const SizedBox(height: 8),
+                    infoRow,
+                  ]),
+                ),
+              ),
+              fillRest(),
+            ]),
           ),
           if (rail != null)
             DecoratedBox(
@@ -1189,7 +1255,9 @@ class _ScoringScreenState extends State<ScoringScreen> {
                     SizedBox(
                       width: leftW,
                       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        Expanded(child: SingleChildScrollView(child: gap())),
+                        // As many recent overs as the height allows, so the
+                        // column is filled rather than left half empty.
+                        Expanded(child: gap(fill: true)),
                         const SizedBox(height: 8),
                         playersCard,
                       ]),
@@ -1222,10 +1290,12 @@ class _ScoringScreenState extends State<ScoringScreen> {
       body: Column(children: [
         ...banners,
         Expanded(
-          child: LayoutBuilder(builder: (context, box) => Container(
+          child: ColoredBox(
             color: Colors.white,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-            child: SingleChildScrollView(
+            child: CustomScrollView(slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                sliver: SliverToBoxAdapter(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 scoreLine,
                 const SizedBox(height: 10),
@@ -1242,26 +1312,16 @@ class _ScoringScreenState extends State<ScoringScreen> {
                 const SizedBox(height: 10),
                 thisOverRow,
                 const SizedBox(height: 10),
-                Row(children: [
-                  if (inn.runsNeeded != null && inn.ballsLeft != null && !inn.isComplete)
-                    _info('${context.tr('need_short')} ', '${inn.runsNeeded} (${inn.ballsLeft})')
-                  else
-                    _info('${context.tr('extras')} ', '${inn.extras.total}'),
-                  const SizedBox(width: 6),
-                  if (inn.requiredRate != null)
-                    _info('${context.tr('rrr')} ', inn.requiredRate!.toStringAsFixed(2))
-                  else
-                    _info('${context.tr('crr')} ', inn.runRate.toStringAsFixed(2)),
-                  const SizedBox(width: 6),
-                  _info('${context.tr('pship')} ', '${p?.runs ?? 0} (${p?.balls ?? 0})'),
-                ]),
+                infoRow,
                 if (prompt != null) ...[const SizedBox(height: 12), prompt],
                 const SizedBox(height: 10),
-                // The game so far fills the space; the chart only when it fits.
-                LiveInfoPanel(match: m, innings: n, showChart: box.maxHeight >= 620),
+                LiveInfoPanel(match: m, innings: n, showChart: false),
               ]),
-            ),
-          )),
+                ),
+              ),
+              fillRest(),
+            ]),
+          ),
         ),
         if (rail != null)
           DecoratedBox(
@@ -1294,6 +1354,14 @@ class _ScoringScreenState extends State<ScoringScreen> {
       );
 }
 
+/// How big the scorer draws for a screen of [size] (logical pixels): 1 on a
+/// typical 440 × 960 phone, down to 0.78 on a small or short one and up to
+/// 1.2 on a tablet. Works the same turned sideways.
+double scorerScale(Size size) {
+  final short = math.min(size.width, size.height), long = math.max(size.width, size.height);
+  return math.min(short / 440, long / 960).clamp(.78, 1.2).toDouble();
+}
+
 class _Keypad extends StatelessWidget {
   final bool enabled;
   /// Sideways layout: keys stretch to fill the space given.
@@ -1301,9 +1369,12 @@ class _Keypad extends StatelessWidget {
   final ValueChanged<int> onRuns;
   final VoidCallback onWicket, onMore, onUndo;
   final ValueChanged<Extra> onExtra;
+  /// [scorerScale] for this screen: key height and spacing follow it.
+  final double scale;
   const _Keypad({
     required this.enabled,
     this.fill = false,
+    this.scale = 1,
     required this.onRuns,
     required this.onWicket,
     required this.onMore,
@@ -1315,7 +1386,7 @@ class _Keypad extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget key(String label, Color bg, VoidCallback onTap, {double size = 26, bool always = false}) => Expanded(
           child: Padding(
-            padding: EdgeInsets.all(fill ? 3 : 4),
+            padding: EdgeInsets.all(fill ? 3 : 4 * scale),
             child: Material(
               color: (enabled || always) ? bg : bg.withValues(alpha: .45),
               borderRadius: BorderRadius.circular(10),
@@ -1323,7 +1394,7 @@ class _Keypad extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
                 onTap: (enabled || always) ? onTap : null,
                 child: SizedBox(
-                  height: fill ? double.infinity : 68,
+                  height: fill ? double.infinity : 68 * scale,
                   child: Center(
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
