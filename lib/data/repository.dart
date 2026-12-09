@@ -65,6 +65,11 @@ class Snapshot {
 
 /// Storage behind the app. [LocalRepository] keeps everything on the phone;
 /// [SupabaseRepository] keeps a local cache and writes through to Supabase.
+
+/// The Android app's own link scheme: Facebook Login's tab comes back to
+/// that scheme's facebook address and closes.
+const fbReturnScheme = 'com.cricketclubmanager.app';
+
 abstract class Repository {
   String get label;
   bool get isRemote;
@@ -118,13 +123,22 @@ abstract class Repository {
   /// is saved yet, or this storage can't hold it.
   Future<Map<String, dynamic>?> loadClubLive() async => null;
 
-  /// A one-time code for connecting the club's Facebook page, or with
-  /// [profile] the person's own profile (Facebook Login through the fb-oauth
-  /// Edge Function). Null where there is no server.
-  Future<String?> fbConnectStart({bool profile = false}) async => null;
+  /// A one-time code for one Facebook Login that offers the person's profile
+  /// and every page they manage (through the fb-oauth Edge Function). Null
+  /// where there is no server.
+  Future<String?> fbConnectStart() async => null;
 
-  /// The URL that starts Facebook Login for [state].
-  String fbConnectUrl(String state, {bool profile = false}) => '';
+  /// The URL that starts Facebook Login for [state]. When Facebook is done
+  /// the tab goes to [fbReturnScheme]://facebook?choice=... (or ?error=...).
+  String fbConnectUrl(String state) => '';
+
+  /// After the login: the Facebook account and its profile and pages to
+  /// pick from ({state, account: {id, name}, items: [{id, name, kind,
+  /// category, on}]}), without tokens.
+  Future<Map<String, dynamic>?> fbConnectOptions(String choice) async => null;
+
+  /// Keeps the picked ids as places to go live and drops the account's others.
+  Future<Map<String, dynamic>?> fbConnectChoose(String choice, List<String> ids) async => null;
 
   /// A new live video on a connected page, for a phone streaming this match:
   /// the address to send the video to.

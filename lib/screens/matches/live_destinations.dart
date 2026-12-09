@@ -1,16 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:provider/provider.dart';
 
-import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../live/live_stream.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
-import '../../widgets/tap_guard.dart';
-import 'go_live_screen.dart' show StreamKeyHelpScreen;
-
-const _kinds = ['page', 'profile', 'group'];
 
 String _kindLabel(BuildContext context, String kind) => context.tr('dest_$kind');
 
@@ -74,14 +67,72 @@ Future<bool> pickAudience(BuildContext context, LiveSettings settings, LiveDesti
   return true;
 }
 
-IconData _kindIcon(String kind) => switch (kind) {
+IconData kindIcon(String kind) => switch (kind) {
       'profile' => Icons.person_outline,
       'group' => Icons.groups_outlined,
       _ => Icons.flag_outlined,
     };
 
-/// The saved destinations, one picked. Tap the pencil to edit, or add a new
-/// one. Saves to the phone straight away.
+/// One Facebook account and the profile and pages connected with it.
+class FbAccountGroup {
+  final String key;
+  final String name;
+  final List<LiveDestination> items;
+  const FbAccountGroup(this.key, this.name, this.items);
+}
+
+/// Connected pages and profiles listed under the Facebook account each came
+/// from, the profile first. [other] names a group whose account isn't known
+/// (connected before accounts were kept).
+List<FbAccountGroup> groupByAccount(Iterable<LiveDestination> list, {String other = ''}) {
+  final keys = <String>[];
+  final byKey = <String, List<LiveDestination>>{};
+  for (final d in list) {
+    final k = d.accountId ?? (d.accountName == null ? '' : 'name:${d.accountName}');
+    if (!byKey.containsKey(k)) keys.add(k);
+    (byKey[k] ??= []).add(d);
+  }
+  return [
+    for (final k in keys)
+      () {
+        final items = byKey[k]!..sort((a, b) => (a.kind == 'profile' ? 0 : 1).compareTo(b.kind == 'profile' ? 0 : 1));
+        final named = items.map((d) => d.accountName).whereType<String>().where((n) => n.trim().isNotEmpty).firstOrNull;
+        final profile = items.where((d) => d.kind == 'profile').firstOrNull;
+        return FbAccountGroup(k, named ?? (profile == null ? other : profile.name), items);
+      }(),
+  ];
+}
+
+/// A round badge with a person's or page's initials.
+class FbAvatar extends StatelessWidget {
+  final String name;
+  final bool profile;
+  final double size;
+  const FbAvatar(this.name, {super.key, this.profile = false, this.size = 40});
+  @override
+  Widget build(BuildContext context) {
+    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final ini = words.isEmpty
+        ? '?'
+        : words.length == 1
+            ? words.first.substring(0, words.first.length < 2 ? words.first.length : 2).toUpperCase()
+            : (words[0][0] + words[1][0]).toUpperCase();
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: profile ? const Color(0xFFE7F0FE) : C.g50,
+        shape: profile ? BoxShape.circle : BoxShape.rectangle,
+        borderRadius: profile ? null : BorderRadius.circular(size * .28),
+      ),
+      child: Text(ini, style: T.inter(size * .36, 700, profile ? const Color(0xFF1877F2) : C.g700)),
+    );
+  }
+}
+
+/// The connected pages and profiles, grouped under each Facebook account,
+/// one picked. Pages are connected and managed in More › Facebook live.
 class DestinationList extends StatefulWidget {
   final LiveSettings settings;
   final VoidCallback? onChanged;
@@ -93,15 +144,6 @@ class DestinationList extends StatefulWidget {
 class _DestinationListState extends State<DestinationList> {
   LiveSettings get s => widget.settings;
 
-  Future<void> _edit([LiveDestination? d]) async {
-    final changed = await Navigator.push<bool>(
-        context, MaterialPageRoute(builder: (_) => DestinationEditScreen(settings: s, dest: d)));
-    if (changed == true && mounted) {
-      setState(() {});
-      widget.onChanged?.call();
-    }
-  }
-
   Future<void> _pick(LiveDestination d) async {
     setState(() => s.currentId = d.id);
     await s.save();
@@ -111,16 +153,23 @@ class _DestinationListState extends State<DestinationList> {
   @override
   Widget build(BuildContext context) {
     final cur = s.current;
+    final groups = groupByAccount(s.connected, other: context.tr('fbl_account_other'));
+    if (groups.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: C.g50, borderRadius: BorderRadius.circular(12)),
+        child: Text(context.tr('no_destinations'), style: T.sub),
+      );
+    }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (s.destinations.isEmpty)
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: C.g50, borderRadius: BorderRadius.circular(12)),
-          child: Text(context.tr('no_destinations'), style: T.sub),
-        )
-      else
+      for (final g in groups) ...[
+        if (groups.length > 1 || g.name.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+            child: Text(g.name.isEmpty ? context.tr('fbl_account_other') : g.name, style: T.inter(12, 700, C.muted)),
+          ),
         ListGroup(children: [
-          for (final d in s.destinations)
+          for (final d in g.items)
             ListTile(
               onTap: () => _pick(d),
               leading: Icon(
@@ -128,215 +177,17 @@ class _DestinationListState extends State<DestinationList> {
                 color: d.id == cur?.id ? C.g700 : C.muted,
               ),
               title: Row(children: [
-                Icon(_kindIcon(d.kind), size: 18, color: C.g700),
+                Icon(kindIcon(d.kind), size: 18, color: C.g700),
                 const SizedBox(width: 6),
                 Flexible(child: Text(destinationTitle(context, d), style: T.title, overflow: TextOverflow.ellipsis)),
               ]),
               subtitle: Text(
-                  d.connected
-                      ? context.tr('fbl_connected_aud', {'aud': audienceLabel(context, d)})
-                      : '${_kindLabel(context, d.kind)} · ${d.masked}',
+                  '${context.tr(d.kind == 'profile' ? 'fbl_kind_profile' : 'fbl_kind_page')} · ${audienceLabel(context, d)}',
                   style: T.sub),
-              // A connected page is managed in More › Facebook live.
-              trailing: d.connected
-                  ? null
-                  : IconButton(
-                      tooltip: context.tr('edit_destination'),
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: () => _edit(d),
-                    ),
             ),
         ]),
-      const SizedBox(height: 8),
-      Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: TextButton.icon(
-          onPressed: () => _edit(),
-          icon: const Icon(Icons.add),
-          label: Text(context.tr('add_destination')),
-        ),
-      ),
+        const SizedBox(height: 8),
+      ],
     ]);
   }
-}
-
-/// Add or change one destination: name, page/profile/group, stream key.
-/// Pops `true` when something was saved or deleted.
-class DestinationEditScreen extends StatefulWidget {
-  final LiveSettings settings;
-  final LiveDestination? dest;
-  const DestinationEditScreen({super.key, required this.settings, this.dest});
-  @override
-  State<DestinationEditScreen> createState() => _DestinationEditScreenState();
-}
-
-class _DestinationEditScreenState extends State<DestinationEditScreen> {
-  late final name = TextEditingController(text: widget.dest?.name ?? '');
-  late final key = TextEditingController(text: widget.dest?.key ?? '');
-  late String kind = widget.dest?.kind ?? 'page';
-  bool showKey = false;
-  String? err;
-
-  late final String _newId = LiveDestination.newId();
-
-  Future<void> _save() => once(this, _doSave);
-
-  Future<void> _doSave() async {
-    if (key.text.trim().isEmpty) {
-      setState(() => err = context.trr('stream_key_needed'));
-      return;
-    }
-    final d = widget.dest ?? LiveDestination(id: _newId);
-    d
-      ..name = name.text.trim()
-      ..kind = kind
-      ..key = key.text.trim();
-    await widget.settings.saveDestination(d);
-    if (mounted) Navigator.pop(context, true);
-  }
-
-  Future<void> _delete() async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(context.tr('delete_destination_q')),
-        content: Text(context.tr('delete_destination_body')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: C.danger),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.tr('delete_destination')),
-          ),
-        ],
-      ),
-    );
-    if (yes != true) return;
-    await widget.settings.deleteDestination(widget.dest!.id);
-    if (mounted) Navigator.pop(context, true);
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: Text(context.tr(widget.dest == null ? 'add_destination' : 'edit_destination')),
-          actions: [
-            if (widget.dest != null)
-              IconButton(
-                tooltip: context.tr('delete_destination'),
-                icon: const Icon(Icons.delete_outline),
-                onPressed: _delete,
-              ),
-          ],
-        ),
-        body: ListView(padding: const EdgeInsets.all(16), children: [
-          Text(context.tr('post_on').toUpperCase(), style: T.label),
-          const SizedBox(height: 6),
-          Segmented(
-            options: [for (final k in _kinds) _kindLabel(context, k)],
-            index: _kinds.indexOf(kind).clamp(0, 2),
-            onChanged: (i) => setState(() => kind = _kinds[i]),
-          ),
-          const SizedBox(height: 16),
-          FieldBlock(
-            label: context.tr('dest_name'),
-            child: TextField(
-              controller: name,
-              textCapitalization: TextCapitalization.words,
-              decoration: InputDecoration(hintText: context.tr('dest_name_hint')),
-            ),
-          ),
-          const SizedBox(height: 12),
-          FieldBlock(
-            label: context.tr('stream_key'),
-            child: TextField(
-              controller: key,
-              obscureText: !showKey,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: InputDecoration(
-                hintText: context.tr('stream_key_hint'),
-                suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
-                  IconButton(
-                    tooltip: context.tr(showKey ? 'hide_key' : 'show_key'),
-                    icon: Icon(showKey ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-                    onPressed: () => setState(() => showKey = !showKey),
-                  ),
-                  IconButton(
-                    tooltip: context.tr('paste_key'),
-                    icon: const Icon(Icons.content_paste),
-                    onPressed: () async {
-                      final c = await Clipboard.getData('text/plain');
-                      if (c?.text != null) setState(() => key.text = c!.text!.trim());
-                    },
-                  ),
-                ]),
-              ),
-            ),
-          ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton(
-              onPressed: () async {
-                final pasted = await Navigator.push<String>(
-                    context, MaterialPageRoute(builder: (_) => const StreamKeyHelpScreen()));
-                if (pasted != null && pasted.isNotEmpty) setState(() => key.text = pasted);
-              },
-              child: Text(context.tr('stream_key_how')),
-            ),
-          ),
-          Text(context.tr('dest_once_help'), style: T.help),
-          if (err != null) ...[
-            const SizedBox(height: 12),
-            Text(err!, style: T.err),
-          ],
-          const SizedBox(height: 16),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-            onPressed: _save,
-            child: Text(context.tr('save')),
-          ),
-        ]),
-      );
-}
-
-/// From More: manage the saved Facebook destinations outside a match.
-class LiveDestinationsScreen extends StatefulWidget {
-  const LiveDestinationsScreen({super.key});
-  @override
-  State<LiveDestinationsScreen> createState() => _LiveDestinationsScreenState();
-}
-
-class _LiveDestinationsScreenState extends State<LiveDestinationsScreen> {
-  LiveSettings? s;
-
-  @override
-  void initState() {
-    super.initState();
-    LiveSettings.load(repo: context.read<AppState>().repo).then((v) {
-      if (mounted) setState(() => s = v);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(context.tr('fb_destinations'))),
-        body: s == null
-            ? const Center(child: CircularProgressIndicator())
-            : ListView(padding: const EdgeInsets.all(16), children: [
-                Text(context.tr('fb_destinations_sub'), style: T.sub),
-                const SizedBox(height: 12),
-                DestinationList(settings: s!),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(color: C.dueBg, borderRadius: BorderRadius.circular(10)),
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Icon(Icons.lock_outline, size: 18, color: Color(0xFF5C3600)),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(context.tr('key_private'), style: T.inter(13, 500, const Color(0xFF5C3600)))),
-                  ]),
-                ),
-              ]),
-      );
 }

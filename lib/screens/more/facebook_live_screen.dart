@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/app_state.dart';
 import '../../data/repository.dart';
@@ -15,37 +15,40 @@ import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
-import '../matches/live_destinations.dart' show audienceLabel, destinationTitle, pickAudience;
+import '../matches/live_destinations.dart'
+    show FbAccountGroup, FbAvatar, audienceLabel, destinationTitle, groupByAccount, pickAudience;
 
 const fbBlue = Color(0xFF1877F2);
-const _kinds = ['page', 'profile', 'group'];
 
-/// A Facebook key from Live Producer starts with "FB-"; a full RTMP address
-/// works too.
-bool looksLikeFbKey(String k) {
-  final t = k.trim();
-  return RegExp(r'^FB-[0-9A-Za-z_-]{6,}$').hasMatch(t) || t.startsWith('rtmp://') || t.startsWith('rtmps://');
-}
+/// Opens Facebook Login for [url] in a tab inside the app and returns the
+/// address the server sent the tab back to. [fresh] starts without the
+/// browser's Facebook sign-in, to log in as someone else. Throws
+/// [PlatformException] 'CANCELED' when the tab is closed.
+typedef FbLogin = Future<String> Function(String url, {bool fresh});
 
-String _last4(String k) {
-  final t = k.trim();
-  return t.length <= 4 ? t : t.substring(t.length - 4);
-}
+Future<String> _webLogin(String url, {bool fresh = false}) => FlutterWebAuth2.authenticate(
+      url: url,
+      callbackUrlScheme: fbReturnScheme,
+      options: FlutterWebAuth2Options(preferEphemeral: fresh),
+    );
 
-/// More › Facebook live: set up once (key, default page, club camera link),
-/// then change it later.
+/// More › Facebook live: connect Facebook accounts once, pick their pages
+/// and profiles, then change it later.
 class FacebookLiveScreen extends StatefulWidget {
   const FacebookLiveScreen({super.key});
+
+  /// Tests swap the browser tab for a canned answer.
+  static FbLogin login = _webLogin;
+
   @override
   State<FacebookLiveScreen> createState() => _FacebookLiveScreenState();
 }
 
-class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBindingObserver {
+class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
   LiveSettings? s;
   ClubLive? cl;
   bool failed = false;
-  bool _connecting = false; // Facebook Login is open in the browser
-  bool _connectingProfile = false; // ...for the person's own profile
+  bool _busy = false; // Facebook Login is open, or the picks are saving
   Timer? _poll;
 
   Repository? get repo => context.read<AppState>().repo;
@@ -53,7 +56,6 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _load();
     // The camera line shows when the filming phone has the link open.
     _poll = Timer.periodic(const Duration(seconds: 10), (_) => _refreshCamera());
@@ -61,24 +63,8 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     super.dispose();
-  }
-
-  /// Back from Facebook Login in the browser: show the connected page.
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _connecting) {
-      _connecting = false;
-      final before = s?.destinations.where((d) => d.connected).length ?? 0;
-      _load().then((_) {
-        final after = s?.destinations.where((d) => d.connected).length ?? 0;
-        if (mounted && after > before) {
-          toast(context, context.tr(_connectingProfile ? 'fbl_profile_toast' : 'fbl_connected_toast'));
-        }
-      });
-    }
   }
 
   Future<void> _load() async {
@@ -91,8 +77,9 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
       final settings = await LiveSettings.load(repo: r);
       var row = await r.loadClubLive();
       // Pages saved before this screen: the first one becomes the default.
-      if (row == null && settings.destinations.any((d) => d.hasDbId && !d.pending)) {
-        row = await r.saveClubLive({'destination_id': settings.destinations.firstWhere((d) => d.hasDbId).id});
+      final first = settings.connected.where((d) => d.hasDbId && !d.pending).firstOrNull;
+      if (row == null && first != null) {
+        row = await r.saveClubLive({'destination_id': first.id});
       }
       if (!mounted) return;
       setState(() {
@@ -115,40 +102,66 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
     } catch (_) {}
   }
 
-  /// The default page: the saved one, else the first.
-  LiveDestination? get _default {
-    final list = s?.destinations ?? const <LiveDestination>[];
-    return list.where((d) => d.id == cl?.destinationId).firstOrNull ?? list.firstOrNull;
-  }
+  List<LiveDestination> get _pages => s?.connected ?? const [];
 
-  /// Facebook Login in the browser: the server keeps the page's token (or,
-  /// with [profile], the person's own login) and starts each match's live
-  /// video on it, public straight away.
-  Future<void> _connect({bool profile = false}) async {
+  /// The default page: the saved one, else the first.
+  LiveDestination? get _default => _pages.where((d) => d.id == cl?.destinationId).firstOrNull ?? _pages.firstOrNull;
+
+  /// One Facebook Login for the person's profile and every page they manage,
+  /// in a tab that closes by itself; then they tick what to use. [fresh] logs
+  /// in as someone else (another Facebook account).
+  Future<void> _connect({bool fresh = false}) async {
     final r = repo;
-    if (r == null || !await requirePro(context)) return;
+    if (r == null || _busy || !await requirePro(context)) return;
+    setState(() => _busy = true);
     try {
-      final state = await r.fbConnectStart(profile: profile);
+      final state = await r.fbConnectStart();
       if (state == null || state.isEmpty) throw StateError('no code');
-      _connecting = true;
-      _connectingProfile = profile;
-      final ok = await launchUrl(Uri.parse(r.fbConnectUrl(state, profile: profile)),
-          mode: LaunchMode.externalApplication);
-      if (!ok) throw StateError('no browser');
+      final String back;
+      try {
+        back = await FacebookLiveScreen.login(r.fbConnectUrl(state), fresh: fresh);
+      } on PlatformException catch (e) {
+        if (e.code == 'CANCELED') return; // closed the tab
+        rethrow;
+      }
+      final q = Uri.parse(back).queryParameters;
+      final err = q['error'];
+      if (err != null) {
+        if (err != 'cancelled' && mounted) _say(context.tr('fbl_login_failed', {'reason': err}));
+        return;
+      }
+      final choice = q['choice'] ?? '';
+      final opts = await r.fbConnectOptions(choice);
+      if (!mounted) return;
+      if (opts == null || opts['state'] != 'ok') {
+        _say(context.tr('fbl_login_expired'));
+        return;
+      }
+      final ids = await showAppSheet<List<String>>(context, FbChooseSheet(options: opts));
+      if (ids == null) return; // closed: nothing changes
+      final done = await r.fbConnectChoose(choice, ids);
+      if (done?['state'] != 'ok') {
+        if (mounted) _say(context.tr('fbl_login_expired'));
+        return;
+      }
+      await _load();
+      if (mounted) toast(context, context.tr('fbl_saved_n', {'n': ids.length}));
     } catch (e) {
-      _connecting = false;
       debugPrint('facebook connect failed: $e');
       if (mounted) toast(context, context.tr('fbl_connect_failed'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _addPage() async {
-    if (!await requirePro(context)) return;
-    if (!mounted) return;
-    final saved = await Navigator.push<bool>(
-        context, MaterialPageRoute(builder: (_) => FbKeyGuideScreen(settings: s!, firstTime: s!.destinations.isEmpty)));
-    if (saved == true) await _load();
-  }
+  void _say(String msg) => showDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: Text(context.tr('fbl_title')),
+          content: Text(msg, style: T.body),
+          actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('close')))],
+        ),
+      );
 
   Future<void> _save(Map<String, dynamic> fields) async {
     try {
@@ -159,6 +172,13 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
     }
   }
 
+  /// After removing the default, the first one left takes over.
+  Future<void> _fixDefault() async {
+    if (_pages.any((x) => x.id == cl?.destinationId)) return;
+    final next = _pages.where((x) => x.hasDbId).firstOrNull;
+    await _save({'destination_id': next?.id});
+  }
+
   Future<void> _page(LiveDestination d) async {
     final isDefault = d.id == _default?.id;
     final act = await showAppSheet<String>(context, FbPageSheet(dest: d, isDefault: isDefault));
@@ -167,11 +187,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
       case 'audience':
         if (await pickAudience(context, s!, d) && mounted) setState(() {});
       case 'reconnect':
-        await _connect(profile: d.kind == 'profile');
-      case 'key':
-        final ok = await Navigator.push<bool>(
-            context, MaterialPageRoute(builder: (_) => FbKeyPasteScreen(settings: s!, dest: d)));
-        if (ok == true) await _load();
+        await _connect();
       case 'rename':
         final name = await _askName(d);
         if (name == null) return;
@@ -181,30 +197,47 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
       case 'default':
         await _save({'destination_id': d.id});
       case 'remove':
-        final yes = await showDialog<bool>(
-          context: context,
-          builder: (_) => AlertDialog(
-            title: Text(context.tr('fbl_remove_q')),
-            content: Text(context.tr('fbl_remove_body')),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: C.danger),
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(context.tr('fbl_remove')),
-              ),
-            ],
-          ),
-        );
+        final yes = await _confirm(context.tr('fbl_remove_q'), context.tr('fbl_remove_body'), context.tr('fbl_remove_short'));
         if (yes != true) return;
         await s!.deleteDestination(d.id);
-        if (isDefault) {
-          final next = s!.destinations.where((x) => x.hasDbId).firstOrNull;
-          await _save({'destination_id': next?.id});
-        }
+        await _fixDefault();
         if (mounted) setState(() {});
     }
   }
+
+  /// The menu on an account: log in again to add or drop its pages, or stop
+  /// using all of them.
+  Future<void> _account(FbAccountGroup g, String act) async {
+    switch (act) {
+      case 'change':
+        await _connect();
+      case 'remove':
+        final yes = await _confirm(context.tr('fbl_remove_account_q', {'name': g.name}),
+            context.tr('fbl_remove_account_body'), context.tr('fbl_remove_short'));
+        if (yes != true) return;
+        for (final d in g.items) {
+          await s!.deleteDestination(d.id);
+        }
+        await _fixDefault();
+        if (mounted) setState(() {});
+    }
+  }
+
+  Future<bool?> _confirm(String title, String body, String yes) => showDialog<bool>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: Text(title),
+          content: Text(body),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('cancel'))),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: C.danger),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(yes),
+            ),
+          ],
+        ),
+      );
 
   Future<String?> _askName(LiveDestination d) {
     final c = TextEditingController(text: d.name);
@@ -236,7 +269,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
       );
     } else if (s == null) {
       body = const Center(child: CircularProgressIndicator());
-    } else if (s!.destinations.isEmpty) {
+    } else if (_pages.isEmpty) {
       body = _intro();
     } else {
       body = _settings();
@@ -245,95 +278,125 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
   }
 
   Widget _intro() {
-    Widget row(int n, IconData icon, String t, String sub) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Widget row(int n, String t, String sub) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           _NumDot(n),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(t, style: T.title),
+              const SizedBox(height: 2),
               Text(sub, style: T.sub),
             ]),
           ),
-          const SizedBox(width: 8),
-          Icon(icon, size: 22, color: C.g700),
         ]);
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      const SizedBox(height: 8),
+    return ListView(padding: const EdgeInsets.fromLTRB(20, 24, 20, 24), children: [
       Center(
         child: Container(
-          width: 80,
-          height: 80,
+          width: 72,
+          height: 72,
           decoration: const BoxDecoration(color: Color(0xFFE7F0FE), shape: BoxShape.circle),
           child: const Icon(Icons.facebook, size: 40, color: fbBlue),
         ),
       ),
-      const SizedBox(height: 12),
-      Text(context.tr('fbl_hero'), style: T.grotesk(22, 600, C.ink), textAlign: TextAlign.center),
-      const SizedBox(height: 6),
-      Text(context.tr('fbl_hero_sub'), style: T.inter(15, 400, C.muted).copyWith(height: 1.45), textAlign: TextAlign.center),
       const SizedBox(height: 16),
+      Text(context.tr('fbl_hero'), style: T.grotesk(24, 600, C.ink), textAlign: TextAlign.center),
+      const SizedBox(height: 8),
+      Text(context.tr('fbl_hero_sub'), style: T.inter(15, 400, C.muted).copyWith(height: 1.45), textAlign: TextAlign.center),
+      const SizedBox(height: 24),
       AppCard(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(context.tr('fbl_two').toUpperCase(), style: T.label),
+          Text(context.tr('fbl_how').toUpperCase(), style: T.label),
           const SizedBox(height: 14),
-          row(1, Icons.link, context.tr('fbl_c1'), context.tr('fbl_c1_sub')),
+          row(1, context.tr('fbl_s1'), context.tr('fbl_s1_sub')),
           const SizedBox(height: 14),
-          row(2, Icons.videocam_outlined, context.tr('fbl_t3'), context.tr('fbl_t3_sub')),
+          row(2, context.tr('fbl_s2'), context.tr('fbl_s2_sub')),
+          const SizedBox(height: 14),
+          row(3, context.tr('fbl_t3'), context.tr('fbl_t3_sub')),
         ]),
       ),
-      const SizedBox(height: 14),
-      _lockLine(context.tr('fbl_connect_safe')),
+      const SizedBox(height: 24),
+      _continueButton(),
+      const SizedBox(height: 10),
+      Text(context.tr('fbl_one_login'), style: T.help, textAlign: TextAlign.center),
       const SizedBox(height: 20),
-      _connectButton(),
-      const SizedBox(height: 8),
-      _profileButton(),
-      const SizedBox(height: 4),
-      Text(context.tr('fbl_connect_profile_sub'), style: T.help, textAlign: TextAlign.center),
-      const SizedBox(height: 4),
-      TextButton(onPressed: _addPage, child: Text(context.tr('fbl_use_key'))),
-      Text(context.tr('fbl_use_key_sub'), style: T.help, textAlign: TextAlign.center),
+      _lockLine(context.tr('fbl_connect_safe')),
     ]);
   }
 
-  Widget _connectButton() => FilledButton.icon(
-        style: FilledButton.styleFrom(backgroundColor: fbBlue, minimumSize: const Size.fromHeight(48)),
-        onPressed: _connect,
+  Widget _continueButton() => FilledButton.icon(
+        style: FilledButton.styleFrom(backgroundColor: fbBlue, minimumSize: const Size.fromHeight(50)),
+        onPressed: _busy ? null : () => _connect(),
         icon: const Icon(Icons.facebook, size: 22),
-        label: Text(context.tr('fbl_connect')),
+        label: Text(context.tr('fbl_continue')),
       );
 
-  /// Connects the person's own Facebook profile instead of a page.
-  Widget _profileButton() => OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(
-            foregroundColor: fbBlue, side: const BorderSide(color: fbBlue), minimumSize: const Size.fromHeight(48)),
-        onPressed: () => _connect(profile: true),
-        icon: const Icon(Icons.person_outline, size: 22),
-        label: Text(context.tr('fbl_connect_profile')),
-      );
-
-  /// A page with a stream key: Facebook holds the video until someone
-  /// presses Go live. Connecting it makes it go live by itself.
-  Widget _keyNote() => AppCard(
-        color: const Color(0xFFFFF8E8),
-        borderColor: const Color(0xFFF0DDAE),
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Icon(Icons.touch_app_outlined, color: Color(0xFF8A5200), size: 20),
-            const SizedBox(width: 10),
+  /// One card per Facebook account: the account on top, then its profile
+  /// and pages.
+  Widget _accountCard(FbAccountGroup g, LiveDestination? def) {
+    final known = g.key.isNotEmpty;
+    return AppCard(
+      padding: EdgeInsets.zero,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
+          child: Row(children: [
+            FbAvatar(g.name.isEmpty ? '?' : g.name, profile: true, size: 40),
+            const SizedBox(width: 12),
             Expanded(
-              child: Text(context.tr('fbl_key_note'), style: T.inter(13, 500, const Color(0xFF5C3600)).copyWith(height: 1.4)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(g.name.isEmpty ? context.tr('fbl_account_other') : g.name,
+                    style: T.inter(15, 700, C.ink), overflow: TextOverflow.ellipsis),
+                Text(context.tr('fbl_account_sub', {'n': g.items.length}), style: T.sub),
+              ]),
+            ),
+            PopupMenuButton<String>(
+              tooltip: context.tr('more_options'),
+              icon: const Icon(Icons.more_vert, color: C.muted),
+              onSelected: (a) => _account(g, a),
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'change', child: Text(context.tr('fbl_change_pages'))),
+                PopupMenuItem(
+                    value: 'remove',
+                    child: Text(context.tr(known ? 'fbl_remove_account' : 'fbl_remove_all'), style: T.inter(14, 500, C.danger))),
+              ],
             ),
           ]),
-          const SizedBox(height: 10),
-          _connectButton(),
-        ]),
-      );
+        ),
+        const Divider(height: 1, color: C.line),
+        for (final (i, x) in g.items.indexed) ...[
+          if (i > 0) const Divider(height: 1, indent: 66, color: C.line),
+          InkWell(
+            onTap: () => _page(x),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+              child: Row(children: [
+                FbAvatar(destinationTitle(context, x), profile: x.kind == 'profile', size: 40),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(destinationTitle(context, x), style: T.inter(15, 600, C.ink), overflow: TextOverflow.ellipsis),
+                    Text(
+                        '${context.tr(x.kind == 'profile' ? 'fbl_kind_profile' : 'fbl_kind_page')} · ${audienceLabel(context, x)}',
+                        style: T.sub),
+                  ]),
+                ),
+                if (x.id == def?.id) StatusBadge(context.tr('fbl_default'), BadgeKind.paid),
+                const SizedBox(width: 2),
+                const Icon(Icons.chevron_right, color: C.muted),
+              ]),
+            ),
+          ),
+        ],
+      ]),
+    );
+  }
 
   Widget _settings() {
     final d = _default;
     final c = cl;
     final club = context.read<AppState>().club.name;
+    final groups = groupByAccount(_pages);
     return ListView(padding: const EdgeInsets.all(16), children: [
       if (d != null)
         ClipRRect(
@@ -345,36 +408,21 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
             kind: BannerKind.ok,
           ),
         ),
-      if (d != null && !d.connected) ...[const SizedBox(height: 10), _keyNote()],
-      const SizedBox(height: 14),
-      SectionLabel(context.tr('fbl_posts_on')),
+      const SizedBox(height: 16),
+      SectionLabel(context.tr('fbl_accounts')),
       const SizedBox(height: 6),
-      ListGroup(children: [
-        for (final x in s!.destinations)
-          ListRow(
-            leading: Icon(x.kind == 'profile' ? Icons.account_circle : Icons.facebook, color: fbBlue, size: 24),
-            title: destinationTitle(context, x),
-            subtitle: _pageLine(context, x),
-            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (x.id == d?.id) StatusBadge(context.tr('fbl_default'), BadgeKind.paid),
-              const SizedBox(width: 4),
-              const Icon(Icons.chevron_right, color: C.muted),
-            ]),
-            onTap: () => _page(x),
-          ),
-      ]),
-      Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: Wrap(spacing: 4, children: [
-          TextButton.icon(onPressed: _connect, icon: const Icon(Icons.add), label: Text(context.tr('fbl_add_page'))),
-          if (!s!.destinations.any((x) => x.connected && x.kind == 'profile'))
-            TextButton.icon(
-              onPressed: () => _connect(profile: true),
-              icon: const Icon(Icons.person_outline),
-              label: Text(context.tr('fbl_connect_profile')),
-            ),
-        ]),
+      for (final g in groups) ...[
+        _accountCard(g, d),
+        const SizedBox(height: 10),
+      ],
+      OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+            foregroundColor: fbBlue, side: const BorderSide(color: Color(0xFFBFD5FB)), minimumSize: const Size.fromHeight(46)),
+        onPressed: _busy ? null : () => _connect(fresh: true),
+        icon: const Icon(Icons.person_add_alt_1_outlined, size: 20),
+        label: Text(context.tr('fbl_add_account')),
       ),
+      const SizedBox(height: 10),
       if (c != null && c.cameraToken.isNotEmpty) ...[
         const SizedBox(height: 6),
         SectionLabel(context.tr('fbl_camera')),
@@ -454,7 +502,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
         ]),
       ],
       const SizedBox(height: 14),
-      _lockLine(context.tr(d?.connected == true ? 'fbl_connect_safe' : 'fbl_key_safe')),
+      _lockLine(context.tr('fbl_connect_safe')),
     ]);
   }
 
@@ -466,10 +514,9 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> with WidgetsBin
       );
 }
 
-/// "Connected · goes live by itself", or the kind and the key's last four.
-String _pageLine(BuildContext context, LiveDestination d) => d.connected
-    ? context.tr(d.kind == 'profile' ? 'fbl_conn_profile_aud' : 'fbl_conn_page_aud', {'aud': audienceLabel(context, d)})
-    : context.tr('fbl_key_ends', {'kind': context.tr('dest_${d.kind}'), 'k': _last4(d.key)});
+/// "Page · Public" or "Profile · Friends".
+String _pageLine(BuildContext context, LiveDestination d) =>
+    '${context.tr(d.kind == 'profile' ? 'fbl_kind_profile' : 'fbl_kind_page')} · ${audienceLabel(context, d)}';
 
 Widget _lockLine(String text) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Icon(Icons.lock_outline, size: 16, color: C.muted),
@@ -501,320 +548,110 @@ class _Dot extends StatelessWidget {
       );
 }
 
-/// Step 1 of 2: where to find the permanent key on Facebook, with plain
-/// drawings of what to look for.
-class FbKeyGuideScreen extends StatelessWidget {
-  final LiveSettings settings;
-  final bool firstTime;
-  const FbKeyGuideScreen({super.key, required this.settings, this.firstTime = false});
-
+/// After Facebook Login: the account's profile and pages with tick boxes.
+/// Pops the ticked ids (an empty list stops using all of them), or null.
+class FbChooseSheet extends StatefulWidget {
+  final Map<String, dynamic> options;
+  const FbChooseSheet({super.key, required this.options});
   @override
-  Widget build(BuildContext context) {
-    Widget sketch(Widget child) => Container(
-          height: 46,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF7F9F8),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: C.inputBorder),
-          ),
-          child: child,
-        );
-    Widget tile(String t, bool on) => Expanded(
-          child: Container(
-            height: 30,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: on ? fbBlue : C.line, width: on ? 2 : 1),
-            ),
-            child: Text(t, style: T.inter(12, on ? 600 : 500, on ? fbBlue : C.muted), maxLines: 1),
-          ),
-        );
-    Widget step(int n, String t, String sub, Widget below) => AppCard(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _NumDot(n),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(t, style: T.title),
-                  Text(sub, style: T.sub),
-                ]),
-              ),
-            ]),
-            const SizedBox(height: 8),
-            below,
-          ]),
-        );
-    return Scaffold(
-      appBar: AppBar(title: Text(context.tr('fbl_setup'))),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 16), children: [
-        const StepBar(steps: 2, current: 0),
-        const SizedBox(height: 10),
-        Text(context.tr('fbl_step_of', {'n': 1}).toUpperCase(), style: T.label),
-        Text(context.tr('fbl_get_key'), style: T.grotesk(20, 600, C.ink)),
-        const SizedBox(height: 10),
-        step(
-          1,
-          context.tr('fbl_g1'),
-          context.tr('fbl_g1_sub'),
-          OutlinedButton.icon(
-            onPressed: () => launchUrl(Uri.parse('https://www.facebook.com/live/producer'),
-                mode: LaunchMode.externalApplication),
-            icon: const Icon(Icons.open_in_new, size: 18),
-            label: Text(context.tr('fbl_open_producer')),
-          ),
-        ),
-        const SizedBox(height: 10),
-        step(
-          2,
-          context.tr('fbl_g2'),
-          context.tr('fbl_g2_sub'),
-          sketch(Row(children: [
-            tile(context.tr('fbl_sk_webcam'), false),
-            const SizedBox(width: 8),
-            tile(context.tr('fbl_sk_software'), true),
-          ])),
-        ),
-        const SizedBox(height: 10),
-        step(
-          3,
-          context.tr('fbl_g3'),
-          context.tr('fbl_g3_sub'),
-          sketch(Row(children: [
-            Expanded(child: Text(context.tr('fbl_sk_persistent'), style: T.inter(12, 500, C.ink))),
-            Container(
-              width: 34,
-              height: 20,
-              padding: const EdgeInsets.all(3),
-              alignment: AlignmentDirectional.centerEnd,
-              decoration: BoxDecoration(color: fbBlue, borderRadius: BorderRadius.circular(10)),
-              child: Container(width: 14, height: 14, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
-            ),
-          ])),
-        ),
-        const SizedBox(height: 10),
-        step(
-          4,
-          context.tr('fbl_g4'),
-          context.tr('fbl_g4_sub'),
-          sketch(Row(children: [
-            Text(context.tr('fbl_sk_key'), style: T.inter(12, 600, C.ink)),
-            const SizedBox(width: 8),
-            Expanded(child: Text('••••••••••••', style: T.inter(12, 500, C.muted).copyWith(letterSpacing: 2))),
-            Container(
-              height: 26,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: fbBlue, borderRadius: BorderRadius.circular(6)),
-              child: Text(context.tr('fbl_sk_copy'), style: T.inter(12, 600, Colors.white)),
-            ),
-          ])),
-        ),
-        const SizedBox(height: 16),
-        FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          onPressed: () async {
-            final ok = await Navigator.push<bool>(context,
-                MaterialPageRoute(builder: (_) => FbKeyPasteScreen(settings: settings, firstTime: firstTime)));
-            if (ok == true && context.mounted) Navigator.pop(context, true);
-          },
-          child: Text(context.tr('fbl_copied')),
-        ),
-      ]),
+  State<FbChooseSheet> createState() => _FbChooseSheetState();
+}
+
+class _FbChooseSheetState extends State<FbChooseSheet> {
+  late final List<Map<String, dynamic>> items = [
+    for (final i in widget.options['items'] as List? ?? const []) Map<String, dynamic>.from(i as Map),
+  ];
+  late final Set<String> on = () {
+    final already = {for (final i in items) if (i['on'] == true) i['id'] as String};
+    // A new account: everything ticked to start with.
+    return already.isEmpty ? {for (final i in items) i['id'] as String} : already;
+  }();
+
+  Widget _tick(Map<String, dynamic> i, String sub) {
+    final id = i['id'] as String, name = i['name'] as String? ?? '';
+    final profile = i['kind'] == 'profile';
+    return CheckboxListTile(
+      value: on.contains(id),
+      onChanged: (v) => setState(() => v == true ? on.add(id) : on.remove(id)),
+      controlAffinity: ListTileControlAffinity.trailing,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+      secondary: FbAvatar(name, profile: profile, size: 40),
+      title: Text(name, style: T.inter(15, 600, C.ink), overflow: TextOverflow.ellipsis),
+      subtitle: Text(sub, style: T.sub),
     );
   }
-}
-
-/// Step 2 of 2: paste the key, say where it posts, name it. With [dest] it
-/// changes that page's key instead.
-class FbKeyPasteScreen extends StatefulWidget {
-  final LiveSettings settings;
-  final LiveDestination? dest;
-  final bool firstTime;
-  const FbKeyPasteScreen({super.key, required this.settings, this.dest, this.firstTime = false});
-  @override
-  State<FbKeyPasteScreen> createState() => _FbKeyPasteScreenState();
-}
-
-class _FbKeyPasteScreenState extends State<FbKeyPasteScreen> {
-  late final key = TextEditingController();
-  late final name = TextEditingController(text: widget.dest?.name ?? '');
-  late String kind = widget.dest?.kind ?? 'page';
-  bool auto = true, showKey = false, busy = false;
-  String? err;
-
-  bool get _changing => widget.dest != null;
-
-  @override
-  void initState() {
-    super.initState();
-    if (!_changing && name.text.isEmpty) {
-      final club = context.read<AppState>().club.name;
-      if (club.isNotEmpty) name.text = '$club page';
-    }
-    _paste(quiet: true);
-    key.addListener(() => setState(() => err = null));
-  }
-
-  /// Takes the key from the clipboard. Quietly on open: only a Facebook key.
-  Future<void> _paste({bool quiet = false}) async {
-    try {
-      final c = await Clipboard.getData('text/plain');
-      final t = c?.text?.trim() ?? '';
-      if (t.isEmpty || (quiet && !looksLikeFbKey(t))) return;
-      if (mounted) setState(() => key.text = t);
-    } catch (_) {}
-  }
-
-  /// A new destination keeps its id if Save is tapped again (after an error).
-  late final String _newId = LiveDestination.newId();
-
-  Future<void> _save() async {
-    if (busy) return;
-    final k = key.text.trim();
-    if (k.isEmpty) {
-      setState(() => err = context.trr('stream_key_needed'));
-      return;
-    }
-    setState(() => busy = true);
-    final repo = context.read<AppState>().repo;
-    final d = widget.dest ?? LiveDestination(id: _newId);
-    d
-      ..name = name.text.trim()
-      ..kind = kind
-      ..key = k;
-    try {
-      await widget.settings.saveDestination(d);
-      if (d.pending) throw StateError('offline');
-      if (!_changing && repo != null) {
-        final row = await repo.loadClubLive();
-        final first = row == null || row['destination_id'] == null;
-        if (first) await repo.saveClubLive({'destination_id': d.id, 'auto_start': auto});
-      }
-      if (mounted) Navigator.pop(context, true);
-    } catch (e) {
-      debugPrint('facebook key save failed: $e');
-      if (mounted) setState(() => err = context.trr('fbl_save_failed'));
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
-    final k = key.text.trim();
-    return Scaffold(
-      appBar: AppBar(title: Text(context.tr(_changing ? 'fbl_change_key' : 'fbl_setup'))),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 16), children: [
-        if (!_changing) ...[
-          const StepBar(steps: 2, current: 1),
-          const SizedBox(height: 10),
-          Text(context.tr('fbl_step_of', {'n': 2}).toUpperCase(), style: T.label),
-          Text(context.tr('fbl_paste_here'), style: T.grotesk(20, 600, C.ink)),
-          const SizedBox(height: 14),
-        ] else ...[
-          Row(children: [
-            const Icon(Icons.facebook, color: fbBlue),
-            const SizedBox(width: 8),
-            Expanded(child: Text(destinationTitle(context, widget.dest!), style: T.h2)),
-          ]),
-          const SizedBox(height: 6),
-          Text(context.tr('fbl_change_key_sub'), style: T.sub),
-          const SizedBox(height: 14),
-        ],
-        FieldBlock(
-          label: context.tr('fbl_key_label'),
-          child: TextField(
-            controller: key,
-            obscureText: !showKey,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: InputDecoration(
-              hintText: context.tr('fbl_key_hint'),
-              suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
-                IconButton(
-                  tooltip: context.tr(showKey ? 'hide_key' : 'show_key'),
-                  icon: Icon(showKey ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-                  onPressed: () => setState(() => showKey = !showKey),
+    final account = Map<String, dynamic>.from(widget.options['account'] as Map? ?? const {});
+    final profile = items.where((i) => i['kind'] == 'profile').toList();
+    final pages = items.where((i) => i['kind'] != 'profile').toList();
+    final n = on.length;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .85),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(context.tr('fbl_choose_title'), style: T.h2),
+              const SizedBox(height: 4),
+              Text(context.tr('fbl_choose_sub'), style: T.sub),
+              const SizedBox(height: 14),
+              Row(children: [
+                FbAvatar(account['name'] as String? ?? '', profile: true, size: 32),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(account['name'] as String? ?? '',
+                      style: T.inter(14, 700, C.ink), overflow: TextOverflow.ellipsis),
                 ),
-                IconButton(
-                  tooltip: context.tr('fbl_paste'),
-                  icon: const Icon(Icons.content_paste),
-                  onPressed: _paste,
-                ),
+                Text(context.tr('fbl_fb_account'), style: T.inter(12, 500, C.muted)),
               ]),
+              const SizedBox(height: 10),
+            ]),
+          ),
+          Flexible(
+            child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), children: [
+              if (profile.isNotEmpty) ...[
+                SectionLabel(context.tr('fbl_profile_h')),
+                const SizedBox(height: 6),
+                ListGroup(children: [for (final i in profile) _tick(i, context.tr('fbl_profile_rule'))]),
+                const SizedBox(height: 14),
+              ],
+              SectionLabel(context.tr('fbl_pages_n', {'n': pages.length})),
+              const SizedBox(height: 6),
+              if (pages.isEmpty)
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(color: C.g50, borderRadius: BorderRadius.circular(12)),
+                  child: Text(context.tr('fbl_no_pages'), style: T.sub),
+                )
+              else
+                ListGroup(children: [
+                  for (final i in pages)
+                    _tick(i, [
+                      context.tr('fbl_kind_page'),
+                      if ((i['category'] as String? ?? '').isNotEmpty) i['category'] as String,
+                    ].join(' · ')),
+                ]),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: fbBlue, minimumSize: const Size.fromHeight(48)),
+              onPressed: () => Navigator.pop(context, [for (final i in items) if (on.contains(i['id'])) i['id'] as String]),
+              child: Text(n == 0 ? context.tr('save') : context.tr('fbl_use_n', {'n': n})),
             ),
           ),
-        ),
-        if (k.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Row(children: [
-            Icon(looksLikeFbKey(k) ? Icons.check : Icons.info_outline,
-                size: 16, color: looksLikeFbKey(k) ? C.paidFg : C.warn),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(context.tr(looksLikeFbKey(k) ? 'fbl_key_ok' : 'fbl_key_odd'),
-                  style: T.inter(13, 500, looksLikeFbKey(k) ? C.paidFg : C.warn)),
-            ),
-          ]),
-        ],
-        if (!_changing) ...[
-          const SizedBox(height: 16),
-          FieldBlock(
-            label: context.tr('fbl_where'),
-            child: Segmented(
-              options: [for (final x in _kinds) context.tr('dest_$x')],
-              index: _kinds.indexOf(kind).clamp(0, 2),
-              onChanged: (i) => setState(() => kind = _kinds[i]),
-            ),
-          ),
-          const SizedBox(height: 16),
-          FieldBlock(
-            label: context.tr('fbl_name'),
-            child: TextField(controller: name, textCapitalization: TextCapitalization.words),
-          ),
-          const SizedBox(height: 4),
-          Text(context.tr('fbl_name_help'), style: T.help),
-          if (widget.firstTime) ...[
-            const SizedBox(height: 14),
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(R.card),
-                border: Border.all(color: C.line),
-              ),
-              child: SwitchListTile(
-                value: auto,
-                onChanged: (v) => setState(() => auto = v),
-                title: Text(context.tr('fbl_auto'), style: T.inter(14, 600, C.ink)),
-                subtitle: Text(context.tr('fbl_auto_sub'), style: T.inter(12, 400, C.muted)),
-              ),
-            ),
-          ],
-        ],
-        if (err != null) ...[
-          const SizedBox(height: 12),
-          Text(err!, style: T.err),
-        ],
-        const SizedBox(height: 20),
-        FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          onPressed: busy ? null : _save,
-          child: busy
-              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-              : Text(context.tr('save')),
-        ),
-      ]),
+        ]),
+      ),
     );
   }
 }
 
-/// Tap a page: change its key (or connect it again), rename it, make it the
-/// default, remove it. Pops 'key', 'audience', 'reconnect', 'rename', 'default'
+/// Tap a page or profile: who can watch, log in again, rename, make it the
+/// default, stop using it. Pops 'audience', 'reconnect', 'rename', 'default'
 /// or 'remove'.
 class FbPageSheet extends StatelessWidget {
   final LiveDestination dest;
@@ -844,8 +681,8 @@ class FbPageSheet extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            const Icon(Icons.facebook, color: fbBlue, size: 26),
-            const SizedBox(width: 10),
+            FbAvatar(destinationTitle(context, dest), profile: dest.kind == 'profile', size: 40),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(destinationTitle(context, dest), style: T.h2),
@@ -854,17 +691,13 @@ class FbPageSheet extends StatelessWidget {
             ),
           ]),
           const SizedBox(height: 8),
-          if (dest.connected)
-            act('audience', Icons.visibility_outlined, context.tr('fbl_audience'), sub: audienceLabel(context, dest)),
-          if (dest.connected)
-            act('reconnect', Icons.link, context.tr('fbl_reconnect'),
-                sub: context.tr(dest.kind == 'profile' ? 'fbl_reconnect_profile_sub' : 'fbl_reconnect_sub'))
-          else
-            act('key', Icons.key_outlined, context.tr('fbl_change_key'), sub: context.tr('fbl_change_key_sub')),
+          act('audience', Icons.visibility_outlined, context.tr('fbl_audience'), sub: audienceLabel(context, dest)),
+          act('reconnect', Icons.link, context.tr('fbl_reconnect'),
+              sub: context.tr(dest.kind == 'profile' ? 'fbl_reconnect_profile_sub' : 'fbl_reconnect_sub')),
           act('rename', Icons.edit_outlined, context.tr('fbl_rename')),
           act('default', Icons.star_outline, context.tr('fbl_make_default'),
               sub: isDefault ? context.tr('fbl_is_default') : null, enabled: !isDefault),
-          act('remove', Icons.delete_outline, context.tr('fbl_remove'), danger: true),
+          act('remove', Icons.remove_circle_outline, context.tr(dest.kind == 'profile' ? 'fbl_remove_profile' : 'fbl_remove'), danger: true),
           const SizedBox(height: 4),
           _lockLine(context.tr('fbl_changes_everywhere')),
         ]),

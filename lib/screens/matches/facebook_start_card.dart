@@ -15,7 +15,7 @@ import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
 import '../more/facebook_live_screen.dart' show fbBlue;
-import 'live_destinations.dart' show audienceLabel, destinationTitle, pickAudience;
+import 'live_destinations.dart' show FbAvatar, audienceLabel, destinationTitle, groupByAccount, pickAudience;
 
 /// What the scorer chose on the Start match screen: go live on Facebook,
 /// and on which page.
@@ -98,7 +98,7 @@ class _FacebookStartCardState extends State<FacebookStartCard> {
       final settings = await LiveSettings.load(repo: repo);
       _settings = settings;
       final row = await repo.loadClubLive();
-      final pages = settings.destinations.where((d) => d.hasDbId && !d.pending && d.usable).toList();
+      final pages = settings.connected.where((d) => d.hasDbId && !d.pending).toList();
       if (row == null || pages.isEmpty) return;
       final club = ClubLive.fromRow(row);
       ch
@@ -136,21 +136,32 @@ class _FacebookStartCardState extends State<FacebookStartCard> {
     final picked = await showModalBottomSheet<LiveDestination>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Text(ctx.tr('fbl_pick_page'), style: T.title),
-          ),
-          for (final d in ch.pages)
-            ListTile(
-              leading: const Icon(Icons.facebook, color: fbBlue),
-              title: Text(destinationTitle(ctx, d)),
-              trailing: d.id == ch.dest?.id ? const Icon(Icons.check, color: C.g700) : null,
-              onTap: () => Navigator.pop(ctx, d),
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(ctx.tr('fbl_pick_page'), style: T.title),
             ),
-          const SizedBox(height: 8),
-        ]),
+            // Under each Facebook account, its profile first.
+            for (final g in groupByAccount(ch.pages, other: ctx.tr('fbl_account_other'))) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 2),
+                child: Text(g.name, style: T.inter(12, 700, C.muted)),
+              ),
+              for (final d in g.items)
+                ListTile(
+                  leading: FbAvatar(destinationTitle(ctx, d), profile: d.kind == 'profile', size: 36),
+                  title: Text(destinationTitle(ctx, d)),
+                  subtitle: Text(ctx.tr(d.kind == 'profile' ? 'fbl_kind_profile' : 'fbl_kind_page'), style: T.sub),
+                  trailing: d.id == ch.dest?.id ? const Icon(Icons.check, color: C.g700) : null,
+                  onTap: () => Navigator.pop(ctx, d),
+                ),
+            ],
+            const SizedBox(height: 8),
+          ]),
+        ),
       ),
     );
     if (picked != null) {

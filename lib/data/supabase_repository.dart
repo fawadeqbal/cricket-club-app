@@ -356,19 +356,30 @@ class SupabaseRepository extends Repository {
   Future<List<Map<String, dynamic>>?> loadLiveDestinations() async {
     final rows = await db
         .from('live_destinations')
-        .select('id, name, kind, stream_key, fb_page_id, audience')
+        .select('id, name, kind, stream_key, fb_page_id, audience, fb_account_id, fb_account_name')
         .eq('club_id', clubId)
         .order('created_at');
     return [for (final r in rows) Map<String, dynamic>.from(r)];
   }
 
   @override
-  Future<String?> fbConnectStart({bool profile = false}) async => await db.rpc('fb_connect_start',
-      params: {'p_club_id': clubId, if (profile) 'p_kind': 'profile'}) as String?;
+  Future<String?> fbConnectStart() async =>
+      await db.rpc('fb_connect_start', params: {'p_club_id': clubId, 'p_kind': 'all'}) as String?;
 
   @override
-  String fbConnectUrl(String state, {bool profile = false}) =>
-      '${Env.supabaseUrl}/functions/v1/fb-oauth?state=$state${profile ? '&for=profile' : ''}';
+  String fbConnectUrl(String state) => '${Env.supabaseUrl}/functions/v1/fb-oauth?state=$state.x';
+
+  @override
+  Future<Map<String, dynamic>?> fbConnectOptions(String choice) async {
+    final r = await db.rpc('fb_connect_options', params: {'p_choice': choice});
+    return r == null ? null : Map<String, dynamic>.from(r as Map);
+  }
+
+  @override
+  Future<Map<String, dynamic>?> fbConnectChoose(String choice, List<String> ids) async {
+    final r = await db.rpc('fb_connect_choose', params: {'p_choice': choice, 'p_ids': ids});
+    return r == null ? null : Map<String, dynamic>.from(r as Map);
+  }
 
   @override
   Future<String?> fbStreamUrl(String destinationId, String title, String description) async {

@@ -25,9 +25,19 @@ class LiveDestination {
   String? fbPageId; // connected with Facebook Login
   String audience; // who can watch a connected one: public, friends, only_me
   bool pending; // changed on this phone, not yet saved to the club's database
+  // The Facebook account it was connected with, to list pages under it.
+  String? accountId, accountName;
 
   LiveDestination(
-      {required this.id, this.name = '', this.kind = 'page', this.key = '', this.fbPageId, this.audience = 'public', this.pending = false});
+      {required this.id,
+      this.name = '',
+      this.kind = 'page',
+      this.key = '',
+      this.fbPageId,
+      this.audience = 'public',
+      this.pending = false,
+      this.accountId,
+      this.accountName});
 
   /// Goes live by itself, with no Go live button in Facebook.
   bool get connected => (fbPageId ?? '').isNotEmpty;
@@ -46,8 +56,17 @@ class LiveDestination {
     return k.length <= 4 ? '••••' : '•••• ${k.substring(k.length - 4)}';
   }
 
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'name': name, 'kind': kind, 'key': key, if (connected) 'fbPageId': fbPageId, 'audience': audience, 'pending': pending};
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'kind': kind,
+        'key': key,
+        if (connected) 'fbPageId': fbPageId,
+        'audience': audience,
+        'pending': pending,
+        'accountId': ?accountId,
+        'accountName': ?accountName,
+      };
   factory LiveDestination.fromJson(Map<String, dynamic> j) => LiveDestination(
         id: j['id'] as String? ?? newId(),
         name: j['name'] as String? ?? '',
@@ -56,6 +75,8 @@ class LiveDestination {
         fbPageId: j['fbPageId'] as String?,
         audience: j['audience'] as String? ?? 'public',
         pending: j['pending'] as bool? ?? false,
+        accountId: j['accountId'] as String?,
+        accountName: j['accountName'] as String?,
       );
 
   /// A row of the club's live_destinations table.
@@ -69,6 +90,8 @@ class LiveDestination {
         key: r['stream_key'] as String? ?? '',
         fbPageId: r['fb_page_id'] as String?,
         audience: r['audience'] as String? ?? 'public',
+        accountId: r['fb_account_id'] as String?,
+        accountName: r['fb_account_name'] as String?,
       );
 }
 
@@ -99,11 +122,16 @@ class LiveSettings {
     this.popups = true,
   }) : destinations = destinations ?? [];
 
+  /// Pages and profiles connected with Facebook Login. Stream keys are no
+  /// longer offered; any saved on a phone before are left out.
+  List<LiveDestination> get connected => [for (final d in destinations) if (d.connected) d];
+
   LiveDestination? get current {
-    for (final d in destinations) {
+    final list = connected;
+    for (final d in list) {
       if (d.id == currentId) return d;
     }
-    return destinations.isEmpty ? null : destinations.first;
+    return list.isEmpty ? null : list.first;
   }
 
   String get streamKey => current?.key ?? '';

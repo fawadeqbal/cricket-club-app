@@ -31,6 +31,34 @@ class FakeCameraDb extends LocalRepository {
   @override
   bool get supportsCameraLinks => true;
 
+  // Facebook Login: what the server keeps aside for the owner to pick from.
+  Map<String, dynamic> fbOptions = {
+    'state': 'ok',
+    'account': {'id': '100012345678901', 'name': 'Bilal Ahmed'},
+    'items': [
+      {'id': '100012345678901', 'name': 'Bilal Ahmed', 'kind': 'profile', 'category': '', 'on': false},
+      {'id': '104729388812345', 'name': 'Lions CC', 'kind': 'page', 'category': 'Sports team', 'on': false},
+      {'id': '104729388855555', 'name': 'Lions CC Juniors', 'kind': 'page', 'category': 'Amateur sports team', 'on': false},
+      {'id': '104729388877777', 'name': 'Model Town Ground', 'kind': 'page', 'category': 'Sports venue', 'on': false},
+    ],
+  };
+  List<String>? fbChosen;
+
+  @override
+  Future<String?> fbConnectStart() async => 'state1';
+
+  @override
+  String fbConnectUrl(String state) => 'https://example.org/functions/v1/fb-oauth?state=$state.x';
+
+  @override
+  Future<Map<String, dynamic>?> fbConnectOptions(String choice) async => fbOptions;
+
+  @override
+  Future<Map<String, dynamic>?> fbConnectChoose(String choice, List<String> ids) async {
+    fbChosen = ids;
+    return {'state': 'ok', 'names': ids};
+  }
+
   @override
   Future<Map<String, dynamic>?> createCameraLink(Map<String, dynamic> row) async {
     if (offline) throw StateError('offline');
