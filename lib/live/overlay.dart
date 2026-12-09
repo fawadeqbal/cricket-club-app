@@ -8,6 +8,7 @@ import 'package:qr/qr.dart';
 import '../models/models.dart';
 import '../scoring/engine.dart';
 import 'graphics.dart';
+import 'graphics_painter.dart';
 
 export 'graphics.dart';
 
@@ -30,6 +31,7 @@ class OverlayData {
   final OverlayPopup? popup;
   final OverlayCard? card;
   // Drawn by the camera page only (strip.js), not yet by [OverlayPainter].
+  // ([graphic] is drawn by both.)
   final OverlayPre? pre; // "starting soon" card before the first ball
   final OverlayMoment? moment; // fifty, hundred, 3 wickets ... after the pop-up
   final OverlayOverSummary? overSummary; // end of an over, right of the pop-up
@@ -710,7 +712,12 @@ class OverlayPainter extends CustomPainter {
       _card(canvas, d.card!);
     } else if (showStrip) {
       _strip(canvas);
-      if (showPopups && d.popup != null) _popup(canvas, d.popup!);
+      // A graphic the scorer put on sits above the strip; pop-ups wait.
+      if (d.graphic != null) {
+        GraphicPainter(canvas).draw(d.graphic!.toJson());
+      } else if (showPopups && d.popup != null) {
+        _popup(canvas, d.popup!);
+      }
     }
     canvas.restore();
   }

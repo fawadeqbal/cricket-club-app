@@ -17,7 +17,8 @@
  *     moment: {kind: 'bat'|'bowl'|'pair', word, badge, title, sub} | null,
  *     overSummary: {over, runs, balls: ['1','4','W'], line} | null,
  *     graphic: {kind: 'batting'|'bowling'|'over'|'projected'|'chase'|
- *               'predictor'|'summary', tag, title, score, ...} | null }
+ *               'predictor'|'partnership'|'batter'|'wicket'|'summary',
+ *               tag, title, score, ...} | null }
  *
  * `graphic` is a full card the scorer put on (lib/live/graphics.dart). It
  * sits above the strip, which stays on, and pop-ups wait while it shows.
@@ -927,7 +928,8 @@
   var GX = 150, GW = 980, GBOTTOM = STRIP_TOP - 14;
 
   function gTag(k) {
-    return ({ bowling: [K.red, K.white], predictor: [G.blue, K.white], chase: [G.blue, K.white] })[k] || [K.gold, K.g900];
+    return ({ bowling: [K.red, K.white], wicket: [K.red, K.white], predictor: [G.blue, K.white], chase: [G.blue, K.white],
+      batter: [G.blue, K.white], partnership: ['#7A4FB5', K.white] })[k] || [K.gold, K.g900];
   }
 
   // The dark header: tag, title and the score on the right. Returns its height.
@@ -1333,6 +1335,163 @@
     gFoot(c, x, yy, w, g.foot, '', true);
   }
 
+  // A wagon wheel: the field from behind the batter, a line for each
+  // scoring shot (0° straight back past the bowler, clockwise).
+  function wagon(c, cx, cy, r, shots) {
+    c.save();
+    circle(c, cx, cy, r, '#3E8E4A');
+    circle(c, cx, cy, r * 0.97, '#4C9B57');
+    c.setLineDash([4, 4]); c.strokeStyle = 'rgba(255,255,255,0.5)'; c.lineWidth = 1.2;
+    c.beginPath(); c.arc(cx, cy, r * 0.5, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+    rect(c, cx - 5, cy - r * 0.16, 10, r * 0.2, '#D9C58F', 2);
+    (shots || []).forEach(function (s) {
+      var a = (s[0] - 90) * Math.PI / 180, runs = s[1];
+      var len = runs >= 6 ? r : runs >= 4 ? r * 0.94 : r * (0.3 + 0.12 * runs);
+      c.strokeStyle = runs >= 6 ? '#F29A4A' : runs >= 4 ? '#7FB0FF' : 'rgba(255,255,255,0.85)';
+      c.lineWidth = runs >= 4 ? 2.2 : 1.4;
+      c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len); c.stroke();
+    });
+    circle(c, cx, cy, 4, K.white);
+    c.restore();
+  }
+  function wagonLegend(c, x, y, shots) {
+    var n = [0, 0, 0];
+    (shots || []).forEach(function (s) { n[s[1] >= 6 ? 2 : s[1] >= 4 ? 1 : 0] += s[1]; });
+    [['1s-3s', '#B9C6C0', n[0]], ['Fours', G.blue, n[1]], ['Sixes', K.six, n[2]]].forEach(function (l, i) {
+      circle(c, x + 5, y + 8 + i * 20, 5, l[1]);
+      text(c, l[0] + ' ' + l[2], inter(12, 500), K.muted, x + 16, y + 1 + i * 20);
+    });
+  }
+
+  function statTiles(c, x, y, w, tiles) {
+    var tw = w / tiles.length;
+    tiles.forEach(function (t, i) {
+      rect(c, x + i * tw + (i ? 4 : 0), y, tw - 4, 56, K.g50, 8);
+      text(c, String(t[1]), grot(22, 700), K.ink, x + i * tw + (i ? 4 : 0) + 12, y + 8, tw - 24);
+      text(c, t[0], inter(11, 600), K.muted, x + i * tw + (i ? 4 : 0) + 12, y + 35, tw - 24);
+    });
+  }
+
+  // How the runs came: dots, 1s, 2s, 3s, 4s, 6s as one bar of balls.
+  function mixBar(c, x, y, w, mix) {
+    var cols = ['#C9D6D0', '#7FC2A6', '#3E9B7A', '#157A5C', G.blue, K.six];
+    var names = ['Dots', '1s', '2s', '3s', '4s', '6s'];
+    var total = 0; (mix || []).forEach(function (v) { total += v; });
+    if (!total) return;
+    var bx = x;
+    clip(c, x, y, w, 14, 7);
+    mix.forEach(function (v, i) { var bw = w * v / total; rect(c, bx, y, bw, 14, cols[i]); bx += bw; });
+    c.restore();
+    var lx = x;
+    mix.forEach(function (v, i) {
+      if (!v) return;
+      circle(c, lx + 5, y + 28, 5, cols[i]);
+      lx += 14 + text(c, names[i] + ' ' + v, inter(12, 500), K.muted, lx + 14, y + 21) + 14;
+    });
+  }
+
+  // Each ball faced as a small block, coloured by the runs off it.
+  function ballStrip(c, x, y, w, balls) {
+    balls = balls || [];
+    var n = balls.length; if (!n) return;
+    var bw = Math.max(3, Math.min(12, (w - n * 2) / n));
+    for (var i = 0; i < n && x + i * (bw + 2) + bw <= x + w; i++) {
+      var r = balls[i];
+      var col = r >= 6 ? K.six : r >= 4 ? G.blue : r > 0 ? '#3E9B7A' : '#C9D6D0';
+      var h = r >= 6 ? 26 : r >= 4 ? 22 : r > 0 ? 10 + r * 3 : 6;
+      rect(c, x + i * (bw + 2), y + 26 - h, bw, h, col, 2);
+    }
+  }
+
+  function careerRow(c, x, y, w, k) {
+    rect(c, x, y, w, 1, G.faint);
+    gLab(c, 'For the club', x + 24, y + 12);
+    var items = [['Matches', k.matches], ['Runs', k.runs], ['Average', k.avg], ['Strike rate', k.sr], ['Best', k.best], ['50s / 100s', k.fifties + ' / ' + k.hundreds]];
+    var cw = (w - 48) / items.length;
+    items.forEach(function (t, i) {
+      text(c, String(t[1]), grot(20, 700), K.ink, x + 24 + i * cw, y + 30, cw - 10);
+      text(c, t[0], inter(11, 500), K.muted, x + 24 + i * cw, y + 54, cw - 10);
+    });
+  }
+
+  function gBatter(c, x, w, g, wicket) {
+    var hasWheel = (g.shots || []).length > 0, k = g.career;
+    var bodyH = wicket ? 236 : 236, h = 58 + bodyH + (k ? 76 : 0) + 38;
+    var y = GBOTTOM - h;
+    gPanel(c, x, y, w, h);
+    var yy = y + gHead(c, x, y, w, g);
+    var lw = hasWheel ? w - 300 : w;
+    var ly = yy + 16;
+    if (wicket) {
+      text(c, g.how || '', grot(24, 700), K.red, x + 24, ly, lw - 48);
+      ly += 34;
+      var parts = [g.bowler ? 'Bowler ' + g.bowler : '', g.fow ? 'Fall of wicket ' + g.fow : ''].filter(Boolean).join('   ·   ');
+      text(c, parts, inter(14, 500), K.muted, x + 24, ly, lw - 48);
+      ly += 26;
+    } else {
+      text(c, (g.team || '') + ' · ' + (g.how || ''), inter(14, 500), K.muted, x + 24, ly, lw - 48);
+      ly += 26;
+    }
+    statTiles(c, x + 24, ly, lw - 48, [['Fours', g.fours], ['Sixes', g.sixes], ['Strike rate', g.sr], ['Dot balls', (g.mix || [0])[0]]]);
+    ly += 72;
+    gLab(c, 'How the runs came', x + 24, ly);
+    mixBar(c, x + 24, ly + 18, lw - 48, g.mix);
+    ly += 62;
+    if (!wicket) {
+      gLab(c, 'Ball by ball', x + 24, ly);
+      ballStrip(c, x + 24, ly + 14, lw - 48, g.byBall);
+    } else if (g.broke) {
+      text(c, 'Partnership broken: ' + g.broke, inter(14, 600), K.ink, x + 24, ly + 4, lw - 48);
+    }
+    if (hasWheel) {
+      var wx = x + w - 300;
+      rect(c, wx, yy, 1, bodyH, G.faint);
+      gLab(c, 'Wagon wheel', wx + 20, yy + 14);
+      var r = Math.min(86, (bodyH - 40) / 2);
+      wagon(c, wx + 20 + r, yy + 34 + r, r, g.shots);
+      wagonLegend(c, wx + 40 + 2 * r, yy + 50, g.shots);
+    }
+    yy += bodyH;
+    if (k) { careerRow(c, x, yy, w, k); yy += 76; }
+    gFoot(c, x, yy, w, wicket ? g.teamScore : (g.team || ''), wicket ? '' : 'Runs ' + g.runs + ' · Balls ' + g.balls, wicket);
+  }
+
+  function gPartnership(c, x, w, g) {
+    var list = (g.list || []).slice(0, 10), cur = g.current || {};
+    var bodyH = Math.max(200, 40 + list.length * 26), h = 58 + bodyH + 38;
+    var y = GBOTTOM - h;
+    gPanel(c, x, y, w, h);
+    var yy = y + gHead(c, x, y, w, g);
+    var lw = 440;
+    gLab(c, 'This stand', x + 24, yy + 16);
+    var tot = Math.max(1, (cur.a || {}).runs + (cur.b || {}).runs);
+    [cur.a, cur.b].forEach(function (p, i) {
+      if (!p) return;
+      var py = yy + 42 + i * 62;
+      text(c, p.name, inter(16, 600), K.ink, x + 24, py, 260);
+      var sc = p.runs + ' (' + p.balls + ')', sw = measure(c, sc, grot(18, 700));
+      text(c, sc, grot(18, 700), K.ink, x + lw - 24 - sw, py - 1);
+      rect(c, x + 24, py + 26, lw - 48, 12, K.g50, 6);
+      rect(c, x + 24, py + 26, Math.max(6, (lw - 48) * p.runs / tot), 12, i ? G.blue : '#0F5C46', 6);
+    });
+    text(c, 'Run rate ' + (cur.rate || '-'), inter(14, 500), K.muted, x + 24, yy + 172);
+    var rx = x + lw;
+    rect(c, rx, yy, 1, bodyH, G.faint);
+    gLab(c, 'Every stand this innings', rx + 24, yy + 16);
+    var max = 1; list.forEach(function (p) { max = Math.max(max, p.runs); });
+    var bx = rx + 24 + 200, bw = x + w - 24 - 70 - bx;
+    list.forEach(function (p, i) {
+      var py = yy + 40 + i * 26;
+      if (p.now) rect(c, rx + 8, py - 3, x + w - rx - 16, 24, G.hi, 4);
+      text(c, p.wkt, inter(12, 600), K.muted, rx + 24, py + 2);
+      text(c, p.names, inter(14, p.now ? 700 : 500), K.ink, rx + 64, py, 150);
+      rect(c, bx, py + 4, Math.max(3, bw * p.runs / max), 12, p.now ? K.gold : '#3E9B7A', 3);
+      var t = p.runs + ' (' + p.balls + ')', tw = measure(c, t, inter(13, 700));
+      text(c, t, inter(13, 700), K.ink, x + w - 24 - tw, py + 1);
+    });
+    gFoot(c, x, yy + bodyH, w, g.foot, '', false);
+  }
+
   function gPanel(c, x, y, w, h) {
     c.save();
     c.shadowColor = 'rgba(0,0,0,0.35)'; c.shadowBlur = 36; c.shadowOffsetY = 12;
@@ -1351,7 +1510,8 @@
     c.save();
     c.globalAlpha = p; c.translate(0, (1 - p) * 40);
     var f = { batting: gBatting, bowling: gBowling, over: gOver, projected: gProjected,
-      chase: gChase, predictor: gPredictor, summary: gSummary }[g.kind];
+      chase: gChase, predictor: gPredictor, summary: gSummary, partnership: gPartnership,
+      batter: gBatter, wicket: function (c, x, w, g) { gBatter(c, x, w, g, true); } }[g.kind];
     if (f) { f(c, GX, GW, g); c.restore(); }
     c.restore();
   }

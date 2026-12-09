@@ -723,3 +723,63 @@ class LegendDot extends StatelessWidget {
         Text(label, style: T.inter(11.5, 500, C.muted)),
       ]);
 }
+
+/// A wagon wheel: the field seen from behind the batter, a line for each
+/// scoring shot (degrees clockwise from straight past the bowler, runs).
+/// Singles to threes are short white lines, fours blue, sixes orange.
+class WagonWheel extends StatelessWidget {
+  final List<(int, int)> shots;
+  final double size;
+  const WagonWheel({super.key, required this.shots, this.size = 220});
+
+  @override
+  Widget build(BuildContext context) =>
+      SizedBox(width: size, height: size, child: CustomPaint(painter: WagonPainter(shots)));
+}
+
+class WagonPainter extends CustomPainter {
+  final List<(int, int)> shots;
+  final int? highlight; // degrees of a shot being picked, drawn on top
+  const WagonPainter(this.shots, {this.highlight});
+
+  static const grass = Color(0xFF4C9B57), edge = Color(0xFF3E8E4A);
+  static const pitch = Color(0xFFD9C58F);
+  static const four = Color(0xFF7FB0FF), six = Color(0xFFF29A4A);
+
+  @override
+  void paint(Canvas c, Size s) {
+    final r = math.min(s.width, s.height) / 2, o = Offset(s.width / 2, s.height / 2);
+    c.drawCircle(o, r, Paint()..color = edge);
+    c.drawCircle(o, r * .97, Paint()..color = grass);
+    final ring = Paint()
+      ..color = const Color(0x80FFFFFF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    for (var a = 0.0; a < 2 * math.pi; a += math.pi / 20) {
+      c.drawArc(Rect.fromCircle(center: o, radius: r * .5), a, math.pi / 40, false, ring);
+    }
+    c.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(o.dx - r * .05, o.dy - r * .2, r * .1, r * .24), const Radius.circular(2)),
+        Paint()..color = pitch);
+    for (final (d, runs) in shots) {
+      _shot(c, o, r, d, runs, 1);
+    }
+    if (highlight != null) _shot(c, o, r, highlight!, 4, 2.2, color: Colors.white);
+    c.drawCircle(o, 4, Paint()..color = Colors.white);
+  }
+
+  void _shot(Canvas c, Offset o, double r, int deg, int runs, double scale, {Color? color}) {
+    final a = (deg - 90) * math.pi / 180;
+    final len = runs >= 6 ? r : runs >= 4 ? r * .94 : r * (.3 + .12 * runs);
+    c.drawLine(
+        o,
+        o + Offset(math.cos(a), math.sin(a)) * len,
+        Paint()
+          ..color = color ?? (runs >= 6 ? six : runs >= 4 ? four : const Color(0xD9FFFFFF))
+          ..strokeWidth = (runs >= 4 ? 2.2 : 1.4) * scale
+          ..strokeCap = StrokeCap.round);
+  }
+
+  @override
+  bool shouldRepaint(WagonPainter old) => old.shots != shots || old.highlight != highlight;
+}

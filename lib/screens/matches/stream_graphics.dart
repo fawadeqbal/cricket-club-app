@@ -15,7 +15,7 @@ import '../../widgets/ds.dart';
 // ------------------------------------------------------------------ settings
 
 /// When graphics come on by themselves.
-enum AutoRule { manual, inningsBreak, everyOver, every5Overs }
+enum AutoRule { manual, inningsBreak, everyOver, every5Overs, eachWicket, milestone }
 
 /// The scorer's choices for stream graphics, kept on the phone.
 class GraphicsSettings {
@@ -33,6 +33,9 @@ class GraphicsSettings {
     GraphicKind.chase: AutoRule.every5Overs,
     GraphicKind.predictor: AutoRule.manual,
     GraphicKind.over: AutoRule.manual,
+    GraphicKind.partnership: AutoRule.manual,
+    GraphicKind.batter: AutoRule.milestone,
+    GraphicKind.wicket: AutoRule.eachWicket,
     GraphicKind.summary: AutoRule.manual,
   };
 
@@ -41,7 +44,9 @@ class GraphicsSettings {
         GraphicKind.batting || GraphicKind.bowling => AutoRule.inningsBreak,
         GraphicKind.projected || GraphicKind.chase || GraphicKind.predictor => AutoRule.every5Overs,
         GraphicKind.over => AutoRule.everyOver,
-        GraphicKind.summary => null,
+        GraphicKind.batter => AutoRule.milestone,
+        GraphicKind.wicket => AutoRule.eachWicket,
+        GraphicKind.partnership || GraphicKind.summary => null,
       };
 
   static const _key = 'stream_graphics_v1';
@@ -90,8 +95,11 @@ class GraphicsDirector extends ChangeNotifier {
   bool _loaded = false;
 
   GraphicKind? showing;
+  String? player; // whose batter card is on or up next
   DateTime? until; // null while kept on
   GraphicKind? suggested;
+  String? _suggestedPlayer;
+  final Map<GraphicKind, String> _queuedPlayer = {};
   DateTime? suggestedAt; // when it comes on by itself; null to wait for a tap
   final List<GraphicKind> _queue = [];
   Timer? _tick;
@@ -135,12 +143,17 @@ class GraphicsDirector extends ChangeNotifier {
     return 0;
   }
 
-  void show(GraphicKind k) {
+  /// Puts [k] on now. [player] pins a batter card to one batter.
+  void show(GraphicKind k, {String? player}) {
     _queue.remove(k);
+    var who = player ?? _queuedPlayer.remove(k);
     if (suggested == k) {
+      who ??= _suggestedPlayer;
       suggested = null;
       suggestedAt = null;
+      _suggestedPlayer = null;
     }
+    this.player = who;
     showing = k;
     until = DateTime.now().add(Duration(seconds: settings.seconds));
     _run();
@@ -156,6 +169,7 @@ class GraphicsDirector extends ChangeNotifier {
   void hide() {
     if (showing == null) return;
     showing = null;
+    player = null;
     until = null;
     onAir();
     _next();
@@ -164,6 +178,7 @@ class GraphicsDirector extends ChangeNotifier {
   void skip() {
     suggested = null;
     suggestedAt = null;
+    _suggestedPlayer = null;
     _next();
   }
 
@@ -185,8 +200,26 @@ class GraphicsDirector extends ChangeNotifier {
       }
       if (on(GraphicKind.over, AutoRule.everyOver) && wants.isEmpty) wants.add(GraphicKind.over);
     }
+    // A wicket: the batter who is out. A fifty or hundred: that batter.
+    String? who;
+    if (last != null && !(n == 0 && inn.isComplete)) {
+      final out = last.ball.wicket;
+      if (out != null && out.countsAsWicket && on(GraphicKind.wicket, AutoRule.eachWicket)) {
+        wants.insert(0, GraphicKind.wicket);
+      } else if (settings.auto[GraphicKind.batter] == AutoRule.milestone) {
+        final c = inn.batters[last.striker];
+        final off = last.ball.extra == Extra.none ? last.ball.runs : 0;
+        if (c != null && off > 0 && [50, 100].any((t) => c.runs >= t && c.runs - off < t)) {
+          wants.insert(0, GraphicKind.batter);
+          who = c.id;
+        }
+      }
+    }
     for (final k in wants) {
-      if (k != showing && k != suggested && !_queue.contains(k)) _queue.add(k);
+      if (k != showing && k != suggested && !_queue.contains(k)) {
+        _queue.add(k);
+        if (k == GraphicKind.batter && who != null) _queuedPlayer[k] = who;
+      }
     }
     if (showing == null && suggested == null) _next();
     notifyListeners();
@@ -203,6 +236,8 @@ class GraphicsDirector extends ChangeNotifier {
   /// Takes back anything waiting, after an undo.
   void clearQueue() {
     _queue.clear();
+    _queuedPlayer.clear();
+    _suggestedPlayer = null;
     suggested = null;
     suggestedAt = null;
     notifyListeners();
@@ -214,6 +249,7 @@ class GraphicsDirector extends ChangeNotifier {
       return;
     }
     suggested = _queue.removeAt(0);
+    _suggestedPlayer = _queuedPlayer.remove(suggested);
     suggestedAt = settings.askFirst ? null : DateTime.now().add(suggestDelay);
     _run();
   }
@@ -265,20 +301,50 @@ IconData graphicIcon(GraphicKind k) => switch (k) {
       GraphicKind.projected => Icons.show_chart,
       GraphicKind.chase => Icons.flag_outlined,
       GraphicKind.predictor => Icons.balance,
+      GraphicKind.partnership => Icons.handshake_outlined,
+      GraphicKind.batter => Icons.person_outline,
+      GraphicKind.wicket => Icons.close,
       GraphicKind.summary => Icons.emoji_events_outlined,
     };
 
 Color graphicTint(GraphicKind k) => switch (k) {
       GraphicKind.batting => const Color(0xFFDCEFE6),
       GraphicKind.bowling => const Color(0xFFFDE2E1),
-      GraphicKind.predictor || GraphicKind.chase => const Color(0xFFDDE7FA),
+      GraphicKind.predictor || GraphicKind.chase || GraphicKind.batter => const Color(0xFFDDE7FA),
+      GraphicKind.wicket => const Color(0xFFFDE2E1),
+      GraphicKind.partnership => const Color(0xFFEDE4FA),
       _ => const Color(0xFFFFF1D6),
     };
 
 /// The graphics in the order the scorer sees them for innings [n].
 List<GraphicKind> graphicOrder(int n) => n.isOdd
-    ? [GraphicKind.chase, GraphicKind.predictor, GraphicKind.batting, GraphicKind.bowling, GraphicKind.over, GraphicKind.summary, GraphicKind.projected]
-    : [GraphicKind.batting, GraphicKind.bowling, GraphicKind.projected, GraphicKind.over, GraphicKind.summary, GraphicKind.chase, GraphicKind.predictor];
+    ? const [
+        GraphicKind.chase,
+        GraphicKind.predictor,
+        GraphicKind.batting,
+        GraphicKind.bowling,
+        GraphicKind.partnership,
+        GraphicKind.batter,
+        GraphicKind.wicket,
+        GraphicKind.over,
+        GraphicKind.summary,
+        GraphicKind.projected,
+      ]
+    : const [
+        GraphicKind.batting,
+        GraphicKind.bowling,
+        GraphicKind.projected,
+        GraphicKind.partnership,
+        GraphicKind.batter,
+        GraphicKind.wicket,
+        GraphicKind.over,
+        GraphicKind.summary,
+        GraphicKind.chase,
+        GraphicKind.predictor,
+      ];
+
+/// The batter a card would be about now: the striker.
+String? _striker(MatchRecord m, int n) => m.inningsAt(n).striker;
 
 // ------------------------------------------------------------------ rail
 
@@ -344,7 +410,7 @@ class StreamRail extends StatelessWidget {
                       scrollDirection: Axis.horizontal,
                       child: Row(children: [
                         for (final k in kinds.take(4)) ...[
-                          _chip(context, k, () => d.show(k)),
+                          _chip(context, k, () => d.show(k, player: _striker(match, innings))),
                           const SizedBox(width: 6),
                         ],
                       ]),
@@ -596,7 +662,7 @@ class GraphicsSheet extends StatelessWidget {
             : FilledButton(
                 onPressed: can
                     ? () {
-                        d.show(k);
+                        d.show(k, player: _striker(match, innings));
                         Navigator.pop(context);
                       }
                     : null,

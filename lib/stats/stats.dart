@@ -22,6 +22,8 @@ class PlayerMatch {
   int bowlDots = 0, bowlBoundaries = 0, bowlExtras = 0, bowlSingles = 0;
   final List<int> bowlPhaseRuns = [0, 0, 0], bowlPhaseBalls = [0, 0, 0];
   final Map<Dismissal, int> wicketKinds = {};
+  /// Scoring shots with a recorded direction: (degrees, runs off the bat).
+  final List<(int, int)> shots = [];
   PlayerMatch(this.match, this.side, this.playerId);
 
   bool get bowled => bowlBalls > 0 || bowlRuns > 0;
@@ -107,6 +109,7 @@ List<PlayerMatch> matchLines(MatchRecord m) {
           if (offBat == 2) bat.twos++;
           if (offBat >= 3) bat.threes++;
         }
+        if (offBat > 0 && ball.dir != null) bat.shots.add((ball.dir!, offBat));
         if (ph != null) {
           bat.phaseRuns[ph] += offBat;
           bat.phaseBalls[ph]++;
@@ -249,6 +252,8 @@ class PlayerStats {
   int get threes => _sum((l) => l.threes, _bat);
   int get thirties => _bat.where((l) => l.runs >= 30).length;
   int get twenties => _bat.where((l) => l.runs >= 20).length;
+  /// Every scoring shot with a recorded direction, for the wagon wheel.
+  List<(int, int)> get shots => [for (final l in _bat) ...l.shots];
   List<int> get phaseRuns => [for (var i = 0; i < 3; i++) _sum((l) => l.phaseRuns[i], _bat)];
   List<int> get phaseBalls => [for (var i = 0; i < 3; i++) _sum((l) => l.phaseBalls[i], _bat)];
   int get bowlDots => _sum((l) => l.bowlDots, _bowl);

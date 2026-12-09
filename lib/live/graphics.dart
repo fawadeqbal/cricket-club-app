@@ -9,7 +9,7 @@ import '../scoring/engine.dart';
 ///
 /// Each graphic is plain data ([OverlayGraphic.toJson]) drawn by the camera
 /// page (web_public/pub/strip.js).
-enum GraphicKind { batting, bowling, over, projected, chase, predictor, summary }
+enum GraphicKind { batting, bowling, over, projected, chase, predictor, partnership, batter, wicket, summary }
 
 class OverlayGraphic {
   final GraphicKind kind;
@@ -30,12 +30,18 @@ class OverlayGraphic {
       GraphicKind.projected => limited && inn.rules.target == null && inn.overs.isNotEmpty && !inn.isComplete,
       GraphicKind.chase => limited && inn.rules.target != null,
       GraphicKind.predictor => limited && inn.rules.target != null && !inn.isComplete,
+      GraphicKind.partnership => inn.partnerships.isNotEmpty && inn.log.isNotEmpty,
+      GraphicKind.batter => inn.batters.values.any((c) => c.balls > 0),
+      GraphicKind.wicket => inn.fow.isNotEmpty,
       GraphicKind.summary => m.innings.isNotEmpty && m.inningsAt(0).log.isNotEmpty,
     };
   }
 
-  /// Builds [kind] for innings [n] of [m], or null when there is nothing to show.
-  static OverlayGraphic? build(GraphicKind kind, MatchRecord m, int n) {
+  /// Builds [kind] for innings [n] of [m], or null when there is nothing to
+  /// show. [career] gives a player's club figures for the batter card, by
+  /// player id ([careerFigures]).
+  static OverlayGraphic? build(GraphicKind kind, MatchRecord m, int n,
+      {String? playerId, Map<String, dynamic>? Function(String playerId)? career}) {
     if (!available(kind, m, n)) return null;
     return switch (kind) {
       GraphicKind.batting => batting(m, n),
@@ -44,6 +50,9 @@ class OverlayGraphic {
       GraphicKind.projected => projected(m, n),
       GraphicKind.chase => chase(m, n),
       GraphicKind.predictor => predictor(m, n),
+      GraphicKind.partnership => partnership(m, n),
+      GraphicKind.batter => batter(m, n, playerId: playerId, career: career),
+      GraphicKind.wicket => wicket(m, n),
       GraphicKind.summary => summary(m),
     };
   }
@@ -356,6 +365,145 @@ class OverlayGraphic {
     return (p * 100).round().clamp(1, 99);
   }
 
+  // ------------------------------------------------------------ players
+
+  /// Every partnership of the innings with what each batter made in it.
+  static OverlayGraphic partnership(MatchRecord m, int n) {
+    final inn = m.inningsAt(n);
+    final parts = _partnerParts(inn);
+    final cur = inn.partnerships.last;
+    final curParts = parts.isEmpty ? (0, 0, 0, 0) : parts.last;
+    final best = inn.partnerships.fold<Partnership?>(null, (a, b) => a == null || b.runs > a.runs ? b : a);
+    return OverlayGraphic(GraphicKind.partnership, {
+      'tag': 'PARTNERSHIP',
+      'title': '${m.team(m.battingSide(n))} · ${_nth(inn.partnerships.length)} wicket',
+      'score': '${cur.runs}',
+      'scoreSub': '(${cur.balls} balls)',
+      'current': {
+        'a': {'name': m.playerName(cur.a), 'runs': curParts.$1, 'balls': curParts.$2},
+        'b': {'name': m.playerName(cur.b), 'runs': curParts.$3, 'balls': curParts.$4},
+        'runs': cur.runs,
+        'balls': cur.balls,
+        'rate': cur.balls == 0 ? '-' : (cur.runs * inn.rules.ballsPerOver / cur.balls).toStringAsFixed(2),
+      },
+      'list': [
+        for (final (i, p) in inn.partnerships.indexed)
+          {
+            'wkt': _nth(i + 1),
+            'names': '${_first(m.playerName(p.a))} & ${_first(m.playerName(p.b))}',
+            'runs': p.runs,
+            'balls': p.balls,
+            'now': i == inn.partnerships.length - 1 && !inn.isComplete,
+          }
+      ],
+      'foot': best == null ? '' : 'Best stand: ${best.runs} (${best.balls}) · ${_first(m.playerName(best.a))} & ${_first(m.playerName(best.b))}',
+    });
+  }
+
+  /// The striker (or [playerId]) in this innings, with the club career when known.
+  static OverlayGraphic batter(MatchRecord m, int n,
+      {String? playerId, Map<String, dynamic>? Function(String playerId)? career}) {
+    final inn = m.inningsAt(n);
+    final id = playerId ??
+        (inn.striker != null && inn.batters.containsKey(inn.striker)
+            ? inn.striker!
+            : inn.batters.values.where((c) => c.balls > 0).last.id);
+    return OverlayGraphic(GraphicKind.batter, {
+      'tag': 'BATTER',
+      ..._innings(m, inn, id),
+      'career': career?.call(id),
+    });
+  }
+
+  /// The batter who just got out: the innings, how, and the stand it broke.
+  static OverlayGraphic wicket(MatchRecord m, int n) {
+    final inn = m.inningsAt(n);
+    final f = inn.fow.last;
+    final bpo = inn.rules.ballsPerOver;
+    final c = inn.batters[f.player];
+    final broke = inn.partnerships.length >= f.wicket ? inn.partnerships[f.wicket - 1] : null;
+    final bw = c?.bowler == null ? null : inn.bowlers[c!.bowler];
+    return OverlayGraphic(GraphicKind.wicket, {
+      'tag': 'WICKET',
+      ..._innings(m, inn, f.player),
+      'fow': '${f.wicket}-${f.score} (${_overs(f.legalBalls, bpo)} ov)',
+      'bowler': bw == null ? '' : '${m.playerName(bw.id)} ${bw.wickets}-${bw.runs} (${bw.overs(bpo)})',
+      'broke': broke == null ? '' : '${broke.runs} (${broke.balls}) with ${m.playerName(broke.a == f.player ? broke.b : broke.a)}',
+      'teamScore': '${m.team(m.battingSide(n))} ${inn.score}/${inn.wickets}',
+    });
+  }
+
+  /// One batter's innings: figures, how the runs came and the shots.
+  static Map<String, dynamic> _innings(MatchRecord m, Innings inn, String id) {
+    final c = inn.batters[id]!;
+    var dots = 0, ones = 0, twos = 0, threes = 0;
+    final shots = <List<int>>[];
+    final byBall = <int>[]; // runs off each ball faced, for the innings strip
+    for (final l in inn.log) {
+      if (l.striker != id || l.ball.extra == Extra.wide) continue;
+      final b = l.ball;
+      final off = b.extra == Extra.none || (b.extra == Extra.noBall && b.nbRunsAs == Extra.none) ? b.runs : 0;
+      byBall.add(off);
+      if (off == 0) {
+        dots++;
+      } else if (!b.boundary) {
+        if (off == 1) ones++;
+        if (off == 2) twos++;
+        if (off >= 3) threes++;
+      }
+      if (off > 0 && b.dir != null) shots.add([b.dir!, off]);
+    }
+    final notOut = !c.isOut;
+    return {
+      'title': m.playerName(id),
+      'name': m.playerName(id),
+      'team': m.team(m.sideOf(id) ?? m.battingSide(0)),
+      'score': '${c.runs}${notOut ? '*' : ''}',
+      'scoreSub': '(${c.balls} balls)',
+      'runs': c.runs,
+      'balls': c.balls,
+      'fours': c.fours,
+      'sixes': c.sixes,
+      'sr': c.balls == 0 ? '-' : c.strikeRate.toStringAsFixed(1),
+      'how': c.how == null ? 'not out' : dismissalText(c, m.playerName),
+      'mix': [dots, ones, twos, threes, c.fours, c.sixes],
+      'byBall': byBall,
+      'shots': shots,
+    };
+  }
+
+  /// What each batter made in each partnership: (a runs, a balls, b runs, b balls).
+  static List<(int, int, int, int)> _partnerParts(Innings inn) {
+    final out = [for (final _ in inn.partnerships) (0, 0, 0, 0)];
+    var wk = 0;
+    for (final l in inn.log) {
+      final i = math.min(wk, inn.partnerships.length - 1);
+      wk = l.wickets;
+      if (i < 0 || l.ball.extra == Extra.wide) continue;
+      final p = inn.partnerships[i];
+      final b = l.ball;
+      final off = b.extra == Extra.none || (b.extra == Extra.noBall && b.nbRunsAs == Extra.none) ? b.runs : 0;
+      final o = out[i];
+      if (l.striker == p.a) out[i] = (o.$1 + off, o.$2 + 1, o.$3, o.$4);
+      if (l.striker == p.b) out[i] = (o.$1, o.$2, o.$3 + off, o.$4 + 1);
+    }
+    return out;
+  }
+
+  /// Club figures for the batter card, from a player's stats.
+  static Map<String, dynamic> careerFigures(
+      {required int matches, required int innings, required int runs, required String average, required String strikeRate, required String best, required int fifties, required int hundreds}) =>
+      {
+        'matches': matches,
+        'innings': innings,
+        'runs': runs,
+        'avg': average,
+        'sr': strikeRate,
+        'best': best,
+        'fifties': fifties,
+        'hundreds': hundreds,
+      };
+
   // ------------------------------------------------------------ summary
 
   static OverlayGraphic summary(MatchRecord m) {
@@ -385,7 +533,7 @@ class OverlayGraphic {
       'sub': m.format,
       'innings': rows,
       'pom': pom == null ? '' : m.playerName(pom),
-      'foot': done ? 'Thanks for watching' : 'Live',
+      'foot': done ? 'Thanks for watching' : 'Match in progress',
     });
   }
 
