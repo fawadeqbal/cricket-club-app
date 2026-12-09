@@ -234,14 +234,33 @@ void main() {
   testWidgets('scoring_size_tablet', (t) => camera(t, 'scoring_size_tablet',
       row: camLive, size: const Size(1600, 2560), dpr: 2));
   testWidgets('camera_link_pick', (t) => camera(t, 'camera_link_pick', prefs: savedDests, then: (t) async {
-        await t.tap(find.byType(PopupMenuButton<String>));
+        await t.tap(find.byIcon(Icons.more_vert));
         await t.pumpAndSettle();
         await t.tap(find.text('Live with camera phone'));
       }));
   // The menu offers only the camera phone for going live.
   testWidgets('scoring_menu', (t) => camera(t, 'scoring_menu', then: (t) async {
-        await t.tap(find.byType(PopupMenuButton<String>));
+        await t.tap(find.byIcon(Icons.more_vert));
       }));
+  // Every ⋮ menu: the same design, with icons, on/off for settings, red
+  // for risky options, and feedback after a choice.
+  testWidgets('menu_scoring_live', (t) => camera(t, 'menu_scoring_live', row: camLive, then: (t) async {
+        await t.tap(find.byIcon(Icons.more_vert));
+      }));
+  testWidgets('menu_scoring_shots_on', (t) => camera(t, 'menu_scoring_shots_on', then: (t) async {
+        await t.tap(find.byIcon(Icons.more_vert));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Record where shots go'));
+        await t.pumpAndSettle();
+        await t.tap(find.byIcon(Icons.more_vert));
+      }));
+  testWidgets('menu_scoring_end_confirm', (t) => camera(t, 'menu_scoring_end_confirm', then: (t) async {
+        await t.tap(find.byIcon(Icons.more_vert));
+        await t.pumpAndSettle();
+        await t.tap(find.text('End innings'));
+      }));
+  testWidgets('menu_player', (t) => shot(t, 'menu_player', push: const PlayerProfileScreen(playerId: 'a_m1'),
+      then: (t, s) async => t.tap(find.byIcon(Icons.more_vert))));
   testWidgets('scoring_camera_battery_low', (t) => camera(t, 'scoring_camera_battery_low', row: {
         ...camLive,
         'camera': {'device': 'Android phone', 'height': 720, 'kbps': 2400, 'fps': 30, 'mic': true,
@@ -275,7 +294,7 @@ void main() {
         },
       },
       then: (t) async {
-        await t.tap(find.byType(PopupMenuButton<String>));
+        await t.tap(find.byIcon(Icons.more_vert));
         await t.pumpAndSettle();
         await t.tap(find.text('Fans on the stream'));
       }));

@@ -127,10 +127,27 @@ class AppTheme {
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: Colors.white,
+        // Dialog body text is dark on white everywhere (it was inheriting a
+        // light colour and could vanish).
+        contentTextStyle: T.inter(15, 400, C.ink).copyWith(height: 1.4),
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(R.dialog)),
       ),
       dividerTheme: const DividerThemeData(color: C.line, space: 1),
+      // Every ⋮ menu: a white card with a hairline border, below its button.
+      popupMenuTheme: PopupMenuThemeData(
+        color: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 6,
+        shadowColor: const Color(0x3313201B),
+        position: PopupMenuPosition.under,
+        menuPadding: const EdgeInsets.symmetric(vertical: 6),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: C.line),
+        ),
+        textStyle: T.inter(15, 500, C.ink),
+      ),
       checkboxTheme: CheckboxThemeData(
         fillColor: WidgetStateProperty.resolveWith(
             (s) => s.contains(WidgetState.selected) ? C.g700 : null),

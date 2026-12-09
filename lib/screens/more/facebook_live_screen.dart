@@ -350,15 +350,18 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
                 Text(context.tr('fbl_account_sub', {'n': g.items.length}), style: T.sub),
               ]),
             ),
-            PopupMenuButton<String>(
-              tooltip: context.tr('more_options'),
-              icon: const Icon(Icons.more_vert, color: C.muted),
+            AppMenuButton<String>(
+              color: C.muted,
               onSelected: (a) => _account(g, a),
-              itemBuilder: (_) => [
-                PopupMenuItem(value: 'change', child: Text(context.tr('fbl_change_pages'))),
-                PopupMenuItem(
-                    value: 'remove',
-                    child: Text(context.tr(known ? 'fbl_remove_account' : 'fbl_remove_all'), style: T.inter(14, 500, C.danger))),
+              items: [
+                AppMenuItem(value: 'change', icon: Icons.checklist, label: context.tr('fbl_change_pages')),
+                AppMenuItem(
+                  value: 'remove',
+                  icon: Icons.delete_outline,
+                  label: context.tr(known ? 'fbl_remove_account' : 'fbl_remove_all'),
+                  danger: true,
+                  dividerAbove: true,
+                ),
               ],
             ),
           ]),

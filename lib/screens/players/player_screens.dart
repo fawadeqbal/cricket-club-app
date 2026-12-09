@@ -92,15 +92,22 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
                 context, MaterialPageRoute(builder: (_) => ComparePlayersScreen(a: id))),
           ),
           if (cp != null)
-            PopupMenuButton<String>(
+            AppMenuButton<String>(
               onSelected: (v) => _action(v, cp),
-              itemBuilder: (_) => [
-                PopupMenuItem(value: 'edit', child: Text(context.tr('edit_player'))),
-                if (cp.isGuest) PopupMenuItem(value: 'member', child: Text(context.tr('make_member'))),
-                PopupMenuItem(value: 'invite', child: Text(context.tr('invite_to_app'))),
-                PopupMenuItem(value: 'move', child: Text(context.tr('move_team'))),
-                PopupMenuItem(value: 'merge', child: Text(context.tr('merge_with'))),
-                PopupMenuItem(value: 'active', child: Text(cp.active ? context.tr('mark_inactive') : context.tr('mark_active'))),
+              items: [
+                AppMenuItem(value: 'edit', icon: Icons.edit_outlined, label: context.tr('edit_player')),
+                if (cp.isGuest)
+                  AppMenuItem(value: 'member', icon: Icons.badge_outlined, label: context.tr('make_member')),
+                AppMenuItem(value: 'invite', icon: Icons.person_add_alt, label: context.tr('invite_to_app')),
+                AppMenuItem(value: 'move', icon: Icons.swap_horiz, label: context.tr('move_team')),
+                AppMenuItem(value: 'merge', icon: Icons.merge_type, label: context.tr('merge_with')),
+                AppMenuItem(
+                  value: 'active',
+                  icon: cp.active ? Icons.pause_circle_outline : Icons.play_circle_outline,
+                  label: cp.active ? context.tr('mark_inactive') : context.tr('mark_active'),
+                  danger: cp.active,
+                  dividerAbove: true,
+                ),
               ],
             ),
         ],

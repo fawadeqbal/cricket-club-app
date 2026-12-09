@@ -1011,13 +1011,29 @@ class _ScoringScreenState extends State<ScoringScreen> {
           onPressed: () => Navigator.push(
               context, MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id))),
         ),
-        PopupMenuButton<String>(
-          onSelected: (v) {
+        AppMenuButton<String>(
+          onSelected: (v) async {
             if (v == 'commentary') {
               Navigator.push(context,
                   MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id, initialTab: 2)));
             } else if (v == 'end') {
-              _add(const EndInnings());
+              // Ending an innings early is big: ask first, say what happens.
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (d) => AlertDialog(
+                  title: Text(context.tr('end_innings_q')),
+                  content: Text(context.tr('end_innings_body', {'s': '${inn.score}/${inn.wickets}', 'o': inn.oversText})),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(d, false), child: Text(context.tr('cancel'))),
+                    FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: C.danger),
+                      onPressed: () => Navigator.pop(d, true),
+                      child: Text(context.tr('end_innings')),
+                    ),
+                  ],
+                ),
+              );
+              if (ok == true) _add(const EndInnings());
             } else if (v == 'camera') {
               _cameraLink();
             } else if (v == 'shots') {
@@ -1028,12 +1044,39 @@ class _ScoringScreenState extends State<ScoringScreen> {
               _openFans();
             }
           },
-          itemBuilder: (_) => [
-            PopupMenuItem(value: 'commentary', child: Text(context.tr('commentary'))),
-            if (!streaming && _cam != null) PopupMenuItem(value: 'camera', child: Text(context.tr('cam_menu'))),
-            if (!streaming && _camOn) PopupMenuItem(value: 'fans', child: Text(context.tr('fans_title'))),
-            CheckedPopupMenuItem(value: 'shots', checked: _shotDirs, child: Text(context.tr('shot_record'))),
-            PopupMenuItem(value: 'end', child: Text(context.tr('end_innings'))),
+          items: [
+            AppMenuItem(
+                value: 'commentary', icon: Icons.subject, label: context.tr('commentary'), sub: context.tr('menu_commentary_sub')),
+            if (!streaming && _cam != null)
+              AppMenuItem(
+                value: 'camera',
+                icon: Icons.videocam_outlined,
+                label: context.tr('cam_menu'),
+                sub: context.tr(switch (_cam!.active?.status()) {
+                  null || CameraStatus.ended => 'menu_cam_none',
+                  CameraStatus.waiting => 'menu_cam_waiting',
+                  CameraStatus.live => 'menu_cam_live',
+                  CameraStatus.reconnecting || CameraStatus.lost => 'menu_cam_down',
+                }),
+              ),
+            if (!streaming && _camOn)
+              AppMenuItem(value: 'fans', icon: Icons.forum_outlined, label: context.tr('fans_title')),
+            AppMenuItem(
+              value: 'shots',
+              icon: Icons.explore_outlined,
+              label: context.tr('shot_record'),
+              sub: context.tr('menu_shots_sub'),
+              on: _shotDirs,
+            ),
+            AppMenuItem(
+              value: 'end',
+              icon: Icons.flag_outlined,
+              label: context.tr('end_innings'),
+              sub: inn.isComplete ? context.tr('menu_end_done') : context.tr('menu_end_sub'),
+              danger: true,
+              enabled: !inn.isComplete && inn.log.isNotEmpty,
+              dividerAbove: true,
+            ),
           ],
         ),
       ],

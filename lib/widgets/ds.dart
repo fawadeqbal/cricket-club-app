@@ -785,3 +785,108 @@ class IconCircle extends StatelessWidget {
     child: Icon(icon, color: fg, size: 20),
   );
 }
+
+
+// ------------------------------------------------------------------ menus
+
+/// One row of an [AppMenuButton]: an icon, a name, an optional line under
+/// it (what it does or why it can't now), and for a setting its state.
+class AppMenuItem<V> {
+  final V value;
+  final IconData icon;
+  final String label;
+  final String? sub;
+  /// For a setting: on or off, shown as a switch-like pill.
+  final bool? on;
+  /// Red, for something that can't be undone easily.
+  final bool danger;
+  final bool enabled;
+  /// A thin line above this row, to group it apart.
+  final bool dividerAbove;
+  const AppMenuItem({
+    required this.value,
+    required this.icon,
+    required this.label,
+    this.sub,
+    this.on,
+    this.danger = false,
+    this.enabled = true,
+    this.dividerAbove = false,
+  });
+}
+
+/// The ⋮ menu used everywhere in the app: same look, an icon and name for
+/// every option, settings that show whether they are on, red for risky
+/// ones, a reason under options that can't be used now, and a label for
+/// screen readers. Each option is a full 48dp row.
+class AppMenuButton<V> extends StatelessWidget {
+  final List<AppMenuItem<V>> items;
+  final ValueChanged<V> onSelected;
+  final Color? color;
+  final String? tooltip;
+  const AppMenuButton({super.key, required this.items, required this.onSelected, this.color, this.tooltip});
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<V>(
+      tooltip: tooltip ?? context.tr('more_options'),
+      icon: Icon(Icons.more_vert, color: color),
+      onSelected: onSelected,
+      itemBuilder: (context) => [
+        for (final it in items) ...[
+          if (it.dividerAbove) const PopupMenuDivider(height: 9),
+          PopupMenuItem<V>(
+            value: it.value,
+            enabled: it.enabled,
+            padding: EdgeInsets.zero,
+            height: it.sub == null ? 48 : 64,
+            child: _row(context, it),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _row(BuildContext context, AppMenuItem<V> it) {
+    final fg = !it.enabled
+        ? C.disabledFg
+        : it.danger
+            ? C.danger
+            : C.ink;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 220, maxWidth: 300),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 14, 6),
+        child: Row(children: [
+          Icon(it.icon, size: 20, color: it.danger && it.enabled ? C.danger : it.enabled ? C.g700 : C.disabledFg),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(it.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(15, 500, fg)),
+              if (it.sub != null)
+                Text(it.sub!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: T.inter(12, 400, it.enabled ? C.muted : C.disabledFg)),
+            ]),
+          ),
+          if (it.on != null) ...[
+            const SizedBox(width: 10),
+            Semantics(
+              toggled: it.on,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: it.on! ? C.g700 : C.segBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(context.tr(it.on! ? 'menu_on' : 'menu_off'),
+                    style: T.inter(11.5, 700, it.on! ? Colors.white : C.muted)),
+              ),
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
+}
