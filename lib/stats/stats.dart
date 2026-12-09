@@ -14,6 +14,14 @@ class PlayerMatch {
   int bowlBalls = 0, bowlRuns = 0, wickets = 0, maidens = 0;
   int catches = 0, stumpings = 0, runOuts = 0;
   int bpo = 6;
+
+  // From the ball log. Batting: balls faced by run value, and by phase
+  // (powerplay, middle, death). Bowling: what each delivery went for.
+  int dots = 0, ones = 0, twos = 0, threes = 0;
+  final List<int> phaseRuns = [0, 0, 0], phaseBalls = [0, 0, 0];
+  int bowlDots = 0, bowlBoundaries = 0, bowlExtras = 0, bowlSingles = 0;
+  final List<int> bowlPhaseRuns = [0, 0, 0], bowlPhaseBalls = [0, 0, 0];
+  final Map<Dismissal, int> wicketKinds = {};
   PlayerMatch(this.match, this.side, this.playerId);
 
   bool get bowled => bowlBalls > 0 || bowlRuns > 0;
@@ -82,9 +90,47 @@ List<PlayerMatch> matchLines(MatchRecord m) {
       l.wickets += c.wickets;
       l.maidens += c.maidens;
     });
+    final bpo = inn.rules.ballsPerOver;
     for (final b in inn.log) {
-      final w = b.ball.wicket;
+      final ball = b.ball;
+      final ph = phaseOf(b.legalBallsBefore ~/ bpo, inn.rules.overs);
+      // Batting: every delivery but a wide is a ball faced.
+      if (ball.extra != Extra.wide) {
+        final bat = line(b.striker);
+        final offBat = ball.extra == Extra.none || (ball.extra == Extra.noBall && ball.nbRunsAs == Extra.none)
+            ? ball.runs
+            : 0;
+        if (offBat == 0) {
+          bat.dots++;
+        } else if (!ball.boundary) {
+          if (offBat == 1) bat.ones++;
+          if (offBat == 2) bat.twos++;
+          if (offBat >= 3) bat.threes++;
+        }
+        if (ph != null) {
+          bat.phaseRuns[ph] += offBat;
+          bat.phaseBalls[ph]++;
+        }
+      }
+      // Bowling: runs that count against the bowler.
+      final bw = line(b.bowler);
+      final toBowler = switch (ball.extra) {
+        Extra.none => ball.runs,
+        Extra.wide => 1 + ball.runs,
+        Extra.noBall => 1 + (ball.nbRunsAs == Extra.none ? ball.runs : 0),
+        _ => 0,
+      };
+      if (ball.legal && toBowler == 0) bw.bowlDots++;
+      if (ball.boundary && (ball.extra == Extra.none || ball.extra == Extra.noBall)) bw.bowlBoundaries++;
+      if (!ball.legal) bw.bowlExtras++;
+      if (ball.legal && toBowler > 0 && !ball.boundary) bw.bowlSingles++;
+      if (ph != null) {
+        bw.bowlPhaseRuns[ph] += toBowler;
+        if (ball.legal) bw.bowlPhaseBalls[ph]++;
+      }
+      final w = ball.wicket;
       if (w == null) continue;
+      if (w.bowlerCredit) bw.wicketKinds[w] = (bw.wicketKinds[w] ?? 0) + 1;
       switch (w) {
         case Dismissal.caught:
           line(b.ball.fielder ?? b.bowler).catches++;
@@ -98,6 +144,18 @@ List<PlayerMatch> matchLines(MatchRecord m) {
     }
   }
   return lines.values.toList();
+}
+
+/// Which part of an innings over [over] (from 0) is in: 0 powerplay,
+/// 1 middle, 2 death. Powerplay is the first 30% of the overs (6 of 20),
+/// death the last 20% (4 of 20). Null for unlimited overs.
+int? phaseOf(int over, int overs) {
+  if (overs <= 0) return null;
+  final pp = math.max(1, (overs * 0.3).round());
+  final death = math.max(1, (overs * 0.2).round());
+  if (over < pp) return 0;
+  if (over >= overs - death) return 2;
+  return 1;
 }
 
 /// Players ranked for player of the match, best first.
@@ -183,6 +241,47 @@ class PlayerStats {
       ? null
       : _bowl.reduce((a, c) => c.wickets > a.wickets || (c.wickets == a.wickets && c.bowlRuns < a.bowlRuns) ? c : a);
   String get bestBowling => bestSpell == null ? '-' : '${bestSpell!.wickets}/${bestSpell!.bowlRuns}';
+
+  int _sum(int Function(PlayerMatch) f, [Iterable<PlayerMatch>? of]) => (of ?? lines).fold(0, (s, l) => s + f(l));
+  int get dots => _sum((l) => l.dots, _bat);
+  int get ones => _sum((l) => l.ones, _bat);
+  int get twos => _sum((l) => l.twos, _bat);
+  int get threes => _sum((l) => l.threes, _bat);
+  int get thirties => _bat.where((l) => l.runs >= 30).length;
+  int get twenties => _bat.where((l) => l.runs >= 20).length;
+  List<int> get phaseRuns => [for (var i = 0; i < 3; i++) _sum((l) => l.phaseRuns[i], _bat)];
+  List<int> get phaseBalls => [for (var i = 0; i < 3; i++) _sum((l) => l.phaseBalls[i], _bat)];
+  int get bowlDots => _sum((l) => l.bowlDots, _bowl);
+  int get bowlBoundaries => _sum((l) => l.bowlBoundaries, _bowl);
+  int get bowlExtras => _sum((l) => l.bowlExtras, _bowl);
+  int get bowlSingles => _sum((l) => l.bowlSingles, _bowl);
+  List<int> get bowlPhaseRuns => [for (var i = 0; i < 3; i++) _sum((l) => l.bowlPhaseRuns[i], _bowl)];
+  List<int> get bowlPhaseBalls => [for (var i = 0; i < 3; i++) _sum((l) => l.bowlPhaseBalls[i], _bowl)];
+
+  /// How the player got out, most common first.
+  Map<Dismissal, int> get outs {
+    final m = <Dismissal, int>{};
+    for (final l in _bat) {
+      if (l.out && l.how != null) m[l.how!] = (m[l.how!] ?? 0) + 1;
+    }
+    return m;
+  }
+
+  /// How the player took wickets (bowler's credit only).
+  Map<Dismissal, int> get wicketKinds {
+    final m = <Dismissal, int>{};
+    for (final l in _bowl) {
+      l.wicketKinds.forEach((k, v) => m[k] = (m[k] ?? 0) + v);
+    }
+    return m;
+  }
+
+  /// Wins in matches played, as a share (0 to 1); null before any result.
+  double? get winRate {
+    final decided = {for (final l in lines) if (l.match.winnerSide != null) l.match.id: l.won};
+    if (decided.isEmpty) return null;
+    return decided.values.where((w) => w).length / decided.length;
+  }
 
   int get catches => lines.fold(0, (s, l) => s + l.catches);
   int get stumpings => lines.fold(0, (s, l) => s + l.stumpings);
@@ -273,4 +372,137 @@ List<PlayerMatch> recent(PlayerStats s, int n, {bool bowling = false}) {
   final l = s.lines.where((x) => bowling ? x.bowled : true).toList()
     ..sort((a, b) => b.match.startsAt.compareTo(a.match.startsAt));
   return l.sublist(0, math.min(n, l.length));
+}
+
+/// Six 0-to-1 scores for the player profile radar: where the player ranks
+/// among everyone in [all] who has played (0.5 is the middle of the club).
+///   batting      runs per innings
+///   bowling      wickets per over bowled, less for a high economy
+///   fielding     catches, stumpings and run outs per match
+///   consistency  share of innings of 20 or more
+///   power        strike rate and boundaries per ball
+///   experience   matches played
+class PlayerRatings {
+  final double batting, bowling, fielding, consistency, power, experience;
+  const PlayerRatings(this.batting, this.bowling, this.fielding, this.consistency, this.power, this.experience);
+  List<double> get values => [batting, bowling, fielding, consistency, power, experience];
+}
+
+PlayerRatings ratingsFor(PlayerStats p, Iterable<PlayerStats> all) {
+  final pool = all.where((s) => s.matches > 0).toList();
+  if (pool.isEmpty || p.matches == 0) return const PlayerRatings(0, 0, 0, 0, 0, 0);
+  double bat(PlayerStats s) => s.innings == 0 ? 0 : s.runs / s.innings;
+  double bowl(PlayerStats s) {
+    if (s.bowlBalls == 0) return 0;
+    final wpo = s.wickets * s.bpo / s.bowlBalls;
+    return wpo * 10 + (12 - (s.economy ?? 12)).clamp(0, 12);
+  }
+
+  double field(PlayerStats s) => (s.catches + s.stumpings + s.runOuts) / s.matches;
+  double cons(PlayerStats s) => s.innings == 0 ? 0 : s.twenties / s.innings;
+  double pow(PlayerStats s) => s.balls == 0 ? 0 : s.strikeRate + (s.fours + 2 * s.sixes) * 100 / s.balls;
+  double exp(PlayerStats s) => s.matches.toDouble();
+  // Share of players this one is ahead of (ties count half).
+  double rank(double Function(PlayerStats) f) {
+    final v = f(p);
+    if (v == 0) return 0;
+    var below = 0.0;
+    for (final s in pool) {
+      final o = f(s);
+      if (o < v) below += 1;
+      if (o == v) below += 0.5;
+    }
+    return (below / pool.length).clamp(0.05, 1.0);
+  }
+
+  return PlayerRatings(rank(bat), rank(bowl), rank(field), rank(cons), rank(pow), rank(exp));
+}
+
+/// A team's record over completed matches it played in [scope].
+class TeamStats {
+  final String teamId;
+  final List<(MatchRecord, String)> games = []; // match, the team's side
+  TeamStats(this.teamId);
+
+  int get played => games.length;
+  int get won => games.where((g) => g.$1.winnerSide == g.$2).length;
+  int get lost => games.where((g) => g.$1.winnerSide != null && g.$1.winnerSide != g.$2).length;
+  int get other => played - won - lost;
+  double? get winRate => played == 0 ? null : won / played;
+
+  /// Results newest first: 'W', 'L' or '-'.
+  List<String> get form {
+    final l = [...games]..sort((a, b) => b.$1.startsAt.compareTo(a.$1.startsAt));
+    return [
+      for (final g in l) g.$1.winnerSide == null ? '-' : (g.$1.winnerSide == g.$2 ? 'W' : 'L'),
+    ];
+  }
+
+  /// (won, played) when batting first, and when chasing.
+  (int, int) _split(bool first) {
+    var w = 0, p = 0;
+    for (final (m, side) in games) {
+      if (m.innings.isEmpty) continue;
+      if ((m.battingSide(0) == side) != first) continue;
+      p++;
+      if (m.winnerSide == side) w++;
+    }
+    return (w, p);
+  }
+
+  (int, int) get battingFirst => _split(true);
+  (int, int) get chasing => _split(false);
+
+  /// Runs the team scored in each match (oldest first), with the result.
+  List<(MatchRecord, int, bool)> get totals {
+    final l = [...games]..sort((a, b) => a.$1.startsAt.compareTo(b.$1.startsAt));
+    return [
+      for (final (m, side) in l)
+        if (m.innings.isNotEmpty)
+          (m, [for (var n = 0; n < m.mainInnings; n++) if (m.battingSide(n) == side) m.inningsAt(n).score].fold(0, (a, b) => a + b), m.winnerSide == side),
+    ];
+  }
+
+  /// Highest and lowest completed totals: (score text, opponent).
+  (String, String)? best(bool highest) {
+    (int, int, String)? pick;
+    for (final (m, side) in games) {
+      for (var n = 0; n < m.mainInnings; n++) {
+        if (m.battingSide(n) != side) continue;
+        final inn = m.inningsAt(n);
+        final v = (inn.score, inn.wickets, m.team(m.other(side)));
+        if (pick == null || (highest ? v.$1 > pick.$1 : v.$1 < pick.$1)) pick = v;
+      }
+    }
+    if (pick == null) return null;
+    return ('${pick.$1}${pick.$2 >= 10 ? '' : '/${pick.$2}'}', pick.$3);
+  }
+
+  /// Biggest win by runs, or null.
+  int? get biggestWinByRuns {
+    int? best;
+    for (final (m, side) in games) {
+      if (m.winnerSide != side || m.innings.length < 2) continue;
+      if (m.battingSide(0) != side) continue;
+      final margin = m.inningsAt(0).score - m.inningsAt(1).score;
+      if (best == null || margin > best) best = margin;
+    }
+    return best;
+  }
+}
+
+/// Team record for [teamId] (matched by the team's name on each side).
+TeamStats teamStats(Iterable<MatchRecord> matches, String teamId, String teamName,
+    {StatsScope scope = const StatsScope.all()}) {
+  final t = TeamStats(teamId);
+  for (final m in matches) {
+    if (m.status != MatchStatus.completed || m.innings.isEmpty || !scope.includes(m)) continue;
+    final side = m.teamAId == teamId || m.teamA == teamName
+        ? 'A'
+        : m.teamBId == teamId || m.teamB == teamName
+            ? 'B'
+            : null;
+    if (side != null) t.games.add((m, side));
+  }
+  return t;
 }
