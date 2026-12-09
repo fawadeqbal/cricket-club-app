@@ -33,7 +33,9 @@
     phone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
     rotate: '<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M8 3h8M12 3v2"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/>',
-    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+    unfull: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>'
   };
   function icon(n, cls) { return '<svg class="i ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '</svg>'; }
   function clock(ms) {
@@ -65,6 +67,7 @@
   };
   var S = {
     token: token(),
+    full: false,        // picture fills the screen
     screen: 'loading',  // loading | missing | ended | unsupported | setup | live | done
     info: null,         // camera_join answer
     overlay: null, seq: -1, overlayAt: 0,
@@ -480,6 +483,7 @@
     else if (a === 'retry-now') { if (S.screen === 'live') connect(); }
     else if (a === 'reload') location.reload();
     else if (a === 'wake') wake();
+    else if (a === 'fs') setFull(!S.full);
   });
   app.addEventListener('change', function (e) {
     var t = e.target;
@@ -572,10 +576,93 @@
     clubPoll();
   }
 
+  // ------------------------------------------------------------- full screen
+  // The picture fills the screen and the side panel goes. Where the browser
+  // allows it (Android, iPad, laptops) the page also goes into real browser
+  // full screen and turns sideways; iPhone Safari can't, so there the page
+  // only fills the window. The controls fade after 3 s; a tap brings them back.
+  var root = document.documentElement;
+  var canNative = !!(root.requestFullscreen || root.webkitRequestFullscreen) && !/iPhone|iPod/.test(navigator.userAgent);
+  function nativeEl() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function setFull(on) {
+    if (on === S.full) return;
+    S.full = on;
+    if (canNative) {
+      try {
+        if (on && !nativeEl()) {
+          var p = (root.requestFullscreen || root.webkitRequestFullscreen).call(root, { navigationUI: 'hide' });
+          if (p && p.then) {
+            p.then(function () {
+              if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function () {});
+            }).catch(function () {});
+          }
+        } else if (!on && nativeEl()) {
+          if (screen.orientation && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch (e) {} }
+          (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+        }
+      } catch (e) { /* the page still fills the window */ }
+    }
+    poke();
+    render();
+  }
+  function onNativeChange() { if (!nativeEl() && S.full) { S.full = false; render(); } }
+  document.addEventListener('fullscreenchange', onNativeChange);
+  document.addEventListener('webkitfullscreenchange', onNativeChange);
+  document.addEventListener('keydown', function (e) {
+    if (e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+    if (S.screen !== 'setup' && S.screen !== 'ready' && S.screen !== 'live') return;
+    if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); setFull(!S.full); }
+    else if (e.key === 'Escape' && S.full && !nativeEl()) setFull(false);
+  });
+  var idleTimer = null;
+  function poke() {
+    if (shell) shell.classList.remove('idle');
+    clearTimeout(idleTimer);
+    if (S.full) idleTimer = setTimeout(function () { if (shell && S.full) shell.classList.add('idle'); }, 3000);
+  }
+  window.addEventListener('resize', function () { if (S.full) render(); });
+  ['pointerdown', 'pointermove', 'keydown'].forEach(function (t) {
+    document.addEventListener(t, function () { if (S.full) poke(); }, { passive: true });
+  });
+
+  function hud() {
+    if (!S.full) return '';
+    var h = '<div class="hud-top">';
+    if (S.screen === 'live') {
+      if (S.phase === 'live') {
+        var k = S.stats.kbps;
+        h += '<span class="badge onair">● LIVE <span class="num">' + clock(onAirMs()) + '</span></span>';
+        if (k) h += '<span class="pill"><span class="dot ' + (k >= 1500 ? 'ok' : k >= 700 ? 'mid' : 'wait') + '"></span>' +
+          (k >= 1500 ? 'Good' : k >= 700 ? 'Fair' : 'Weak') + ' · ' + (k / 1000).toFixed(1) + ' Mbps</span>';
+        var r = S.relay || {};
+        if (r.state === 'sending') h += '<span class="pill">' + icon('fb', 's fb') + 'On Facebook</span>';
+      } else if (S.phase === 'reconnecting') {
+        h += '<span class="badge warn keep">Reconnecting · ' + esc(retryText()) + '</span>';
+      } else {
+        h += '<span class="badge wait">Connecting…</span>';
+      }
+    } else if (S.screen === 'ready') {
+      h += '<span class="pill">' + (camStream ? 'Ready · goes live when the match starts' : 'Allow the camera') + '</span>';
+    } else {
+      h += '<span class="pill">Not live yet</span>';
+    }
+    h += '</div><div class="hud-btns">';
+    if (S.screen === 'live') {
+      h += '<button type="button" class="rb" data-act="mic" aria-label="' + (S.mic ? 'Mute microphone' : 'Turn microphone on') + '">' + icon(S.mic ? 'mic' : 'micOff') + '</button>' +
+        '<button type="button" class="rb" data-act="flip" aria-label="Switch camera">' + icon('flip') + '</button>' +
+        '<button type="button" class="btn danger end" data-act="end">' + icon('stop', 's') + 'End stream</button>';
+    } else if (S.screen === 'setup') {
+      var ready = !!camStream && !!(S.info && S.info.relay);
+      h += '<button type="button" class="btn danger end" data-act="live"' + (ready ? '' : ' disabled') + '>● Go live</button>';
+    }
+    return h + '</div>';
+  }
+
   // ------------------------------------------------------------- views
-  var shell = null, side = null, stageMsg = null;
+  var shell = null, side = null, stageMsg = null, fsBtn = null, hudEl = null;
   function show(screen) {
     S.screen = screen;
+    if (S.full && screen !== 'setup' && screen !== 'ready' && screen !== 'live') setFull(false);
     shell = null;
     render(true);
   }
@@ -599,7 +686,7 @@
       '<div class="sub">' + icon('fb', 'fb') + 'Posts on <b>' + esc(dest()) + '</b></div>' +
       (i.subtitle ? '<div class="sub">' + esc(i.subtitle) + '</div>' : '') + '</div>';
     if (S.camErr) h += '<div class="note bad">' + icon('info') + '<span>' + esc(S.camErr) + '</span></div>';
-    h += '<div class="note hint">' + icon('rotate') + '<span>Turn the phone sideways: the picture fills the whole video. Upright works too, cropped.</span></div>';
+    h += '<div class="note hint">' + icon('rotate') + '<span>Turn the phone sideways, then tap Full screen for the biggest picture. Upright works too, cropped.</span></div>';
     if (!i.relay) h += '<div class="note bad">' + icon('info') + '<span>Streaming from a web page isn\'t set up for this club yet.</span></div>';
     h += pickers();
     h += '<button type="button" class="tgl" data-act="mic" aria-pressed="' + S.mic + '"><span>Microphone</span><i class="sw' + (S.mic ? ' on' : '') + '"></i></button>';
@@ -640,7 +727,7 @@
     h += '<div class="ready' + (ok ? '' : ' off') + '"><span class="pulse"></span><div><b>' +
       (S.joining ? 'Starting the match…' : ok ? 'Ready' : 'Not ready yet') + '</b><div>' +
       (ok ? 'Goes live by itself when the scorer starts a match.' : 'Allow the camera, then keep this page open.') + '</div></div></div>';
-    h += '<div class="note hint">' + icon('rotate') + '<span>Turn the phone sideways: the picture fills the whole video.</span></div>';
+    h += '<div class="note hint">' + icon('rotate') + '<span>Turn the phone sideways, then tap Full screen for the biggest picture.</span></div>';
     if (S.soundOff) h += '<button type="button" class="btn primary block" data-act="wake">' + icon('mic', 's') + 'Tap once to turn the sound on</button>';
     if (S.last) {
       h += '<div class="note last">' + icon('check', 's') + '<span>Last match ended' + (S.last.score ? ': ' + esc(S.last.score) : '') +
@@ -724,13 +811,26 @@
     }
     // setup and live share the picture and a side panel.
     if (!shell || force) {
-      app.innerHTML = '<div class="cam"><div class="stage"><div class="frame"></div><div class="stage-msg"></div></div><aside class="side"></aside></div>';
+      app.innerHTML = '<div class="cam"><div class="stage"><div class="frame"></div><div class="stage-msg"></div>' +
+        '<div class="hud"></div><button type="button" class="fsb" data-act="fs"></button></div><aside class="side"></aside></div>';
       shell = app.querySelector('.cam');
+      fsBtn = shell.querySelector('.fsb');
+      hudEl = shell.querySelector('.hud');
       shell.querySelector('.frame').appendChild(out);
       side = shell.querySelector('.side');
       stageMsg = shell.querySelector('.stage-msg');
     }
     shell.classList.toggle('is-live', S.screen === 'live');
+    shell.classList.toggle('full', S.full);
+    if (!S.full) shell.classList.remove('idle');
+    document.body.classList.toggle('is-full', S.full);
+    var fl = S.full ? 'Exit full screen' : 'Full screen';
+    if (fsBtn.__l !== fl) {
+      fsBtn.innerHTML = icon(S.full ? 'unfull' : 'full') + '<span>' + fl + '</span>';
+      fsBtn.setAttribute('aria-label', fl); fsBtn.title = fl + ' (F)'; fsBtn.__l = fl;
+    }
+    var hh = hud();
+    if (hudEl.__html !== hh) { hudEl.innerHTML = hh; hudEl.__html = hh; }
     var html = S.screen === 'live' ? liveSide() : S.screen === 'ready' ? readySide() : setupSide();
     if (side.__html !== html) {
       // Don't rebuild the setup panel while a menu is open in it.
@@ -739,6 +839,7 @@
     }
     var m = '';
     if ((S.screen === 'setup' || S.screen === 'ready') && !camStream && !S.camErr) m = 'Allow the camera to see the picture';
+    else if (S.full && window.matchMedia && matchMedia('(orientation: portrait)').matches) m = 'Turn the phone sideways for a bigger picture';
     stageMsg.textContent = m;
     stageMsg.hidden = !m;
   }
