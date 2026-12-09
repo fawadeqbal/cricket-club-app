@@ -24,6 +24,7 @@ import 'package:cricket_club/screens/teams/teams_screens.dart';
 import 'package:cricket_club/screens/tournaments/tournament_report_screen.dart';
 import 'package:cricket_club/screens/tournaments/tournament_screen.dart';
 import 'package:cricket_club/screens/tournaments/tournaments_screen.dart';
+import 'package:cricket_club/services/weather.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +32,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_camera_db.dart';
+import 'fake_weather.dart';
 
 Future<void> _font(String family, String path) async {
   final l = FontLoader(family)..addFont(Future.value(ByteData.sublistView(File(path).readAsBytesSync())));
@@ -44,7 +46,9 @@ void main() {
     await _font('NotoNastaliqUrdu', 'assets/fonts/NotoNastaliqUrdu.ttf');
     final sdk = Platform.environment['FLUTTER_ROOT'] ?? '/opt/sdk/flutter';
     await _font('MaterialIcons', '$sdk/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+    WeatherStore.fetcher = (place) async => fakeWeather(DateTime.now(), place: place);
   });
+  setUp(WeatherStore.instance.reset);
 
   Future<void> shot(WidgetTester t, String name,
       {String lang = 'en', Widget? push, int tab = -1, bool landscape = false, Map<String, Object> prefs = const {},

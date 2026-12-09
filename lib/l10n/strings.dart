@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
+import 'strings_home.dart';
 import 'strings_live.dart';
 import 'strings_public.dart';
 import 'strings_teams.dart';
@@ -773,12 +774,14 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       liveStrings[lang]?[key] ??
       tournamentStrings[lang]?[key] ??
       statsStrings[lang]?[key] ??
+      homeStrings[lang]?[key] ??
       _strings['en']![key] ??
       teamStrings['en']![key] ??
       publicStrings['en']![key] ??
       liveStrings['en']![key] ??
       tournamentStrings['en']![key] ??
       statsStrings['en']![key] ??
+      homeStrings['en']![key] ??
       key;
   args?.forEach((k, v) => s = s.replaceAll('{$k}', '$v'));
   return s;
