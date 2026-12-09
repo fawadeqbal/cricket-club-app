@@ -122,6 +122,8 @@
   }
   requestAnimationFrame(loop);
   setInterval(function () { if (document.hidden) drawFrame(); }, 1000);
+  // The "starting soon" card counts down to the first ball.
+  setInterval(function () { if (S.overlay && S.overlay.pre) drawOverlay(); }, 1000);
 
   function stopTracks(st) { if (st) st.getTracks().forEach(function (t) { t.stop(); }); }
 
@@ -547,6 +549,7 @@
   function scoreLine() {
     var o = S.overlay;
     if (!o) return 'Waiting for the score from the scorer';
+    if (o.pre) return (o.pre.head || '') + ' · starting soon';
     return (o.teamShort || o.team || '') + ' ' + o.score + '/' + o.wickets + ' (' + o.overs + ')';
   }
   function linkOk() { return S.reportOk && Date.now() - S.reportOk < 8000; }

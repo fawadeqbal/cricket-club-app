@@ -41,8 +41,15 @@ class _ScoringScreenState extends State<ScoringScreen> {
 
   // Live stream
   final live = LiveStream.instance;
-  OverlayPopup? _popup;
-  Timer? _popupTimer;
+  // Banners on the stream. On the left, one at a time for 6 seconds: the
+  // 4/6/W pop-up, then any milestones (fifty, 3 wickets ...). On the right,
+  // the summary of an over that just ended, for 8 seconds.
+  final List<Object> _banners = []; // OverlayPopup or OverlayMoment; the first is showing
+  Timer? _bannerTimer;
+  OverlayOverSummary? _overSummary;
+  Timer? _overTimer;
+  OverlayPopup? get _popup => _banners.firstOrNull is OverlayPopup ? _banners.first as OverlayPopup : null;
+  OverlayMoment? get _moment => _banners.firstOrNull is OverlayMoment ? _banners.first as OverlayMoment : null;
   bool get _streamingThis => live.matchId == m.id && live.hasPreview;
 
   // Camera link: another phone or laptop films through a web page.
@@ -81,7 +88,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
     live.removeListener(_onLive);
     _cam?.removeListener(_onCam);
     _cam?.dispose();
-    _popupTimer?.cancel();
+    _bannerTimer?.cancel();
+    _overTimer?.cancel();
     // The camera is only shown here: leaving the scorer ends the stream.
     if (live.matchId == m.id) live.close();
     super.dispose();
@@ -108,32 +116,68 @@ class _ScoringScreenState extends State<ScoringScreen> {
     setState(() {});
   }
 
-  OverlayData _overlay({OverlayPopup? popup}) =>
-      OverlayData.fromMatch(m, n, club: context.read<AppState>().club.name, popup: popup);
+  /// The strip as it is now, with the banners showing. The camera page hides
+  /// the banners itself when the scorer turns pop-ups off.
+  OverlayData _overlay() {
+    final s = context.read<AppState>();
+    return OverlayData.fromMatch(m, n,
+        club: s.club.name,
+        event: s.tournament(m.tournamentId)?.name,
+        link: m.isPublic ? publicLink('m', m.id) : null,
+        popup: _popup,
+        moment: _moment,
+        overSummary: _overSummary);
+  }
 
   /// Redraws the score strip on the stream after a change: on this phone's
   /// stream, and for the camera page of a camera link.
   Future<void> _pushOverlay() async {
-    if (_camOn) _cam!.pushOverlay(_overlay(popup: _popup).toJson());
+    if (_camOn) _cam!.pushOverlay(_overlay().toJson());
     if (!_streamingThis) return;
     final st = live.settings;
     if (!st.strip) {
       await live.setOverlay(null);
       return;
     }
-    final d = _overlay(popup: st.popups ? _popup : null);
+    final d = st.popups ? _overlay() : _overlay().withBanners();
     final png = await renderOverlayPng(d, width: st.width, height: st.height);
     if (_streamingThis) await live.setOverlay(png);
   }
 
-  void _showPopup(OverlayPopup? p) {
-    if (p == null) return;
-    _popupTimer?.cancel();
-    _popup = p;
-    _popupTimer = Timer(const Duration(seconds: 6), () {
-      _popup = null;
+  /// Queues the banners for the ball just scored. A new pop-up replaces an
+  /// older one at once; milestones not shown in full yet wait after it.
+  void _showBanners(OverlayPopup? popup, List<OverlayMoment> moments, OverlayOverSummary? over) {
+    if (over != null) {
+      _overTimer?.cancel();
+      _overSummary = over;
+      _overTimer = Timer(const Duration(seconds: 8), () {
+        _overSummary = null;
+        _pushOverlay();
+      });
+    }
+    if (popup == null && moments.isEmpty) return;
+    final waiting = _banners.whereType<OverlayMoment>().toList();
+    _banners
+      ..clear()
+      ..addAll([?popup, ...moments, ...waiting]);
+    _nextBanner();
+  }
+
+  void _nextBanner() {
+    _bannerTimer?.cancel();
+    if (_banners.isEmpty) return;
+    _bannerTimer = Timer(const Duration(seconds: 6), () {
+      if (_banners.isNotEmpty) _banners.removeAt(0);
+      _nextBanner();
       _pushOverlay();
     });
+  }
+
+  void _clearBanners() {
+    _bannerTimer?.cancel();
+    _overTimer?.cancel();
+    _banners.clear();
+    _overSummary = null;
   }
 
   Future<void> _endStream() async {
@@ -218,13 +262,17 @@ class _ScoringScreenState extends State<ScoringScreen> {
       return false;
     }
     HapticFeedback.lightImpact();
-    if (e is Ball && (_streamingThis || _camOn)) _showPopup(OverlayPopup.forBall(m, inn, e, facing));
+    if (e is Ball && (_streamingThis || _camOn)) {
+      _showBanners(OverlayPopup.forBall(m, inn, e, facing), OverlayMoment.forLastBall(m, inn),
+          OverlayOverSummary.forLastBall(m, inn, n));
+    }
     _commit();
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensure());
     return true;
   }
 
   void _undo() {
+    _clearBanners(); // a pop-up or milestone for the ball taken back
     if (inn.undo()) {
       HapticFeedback.selectionClick();
       _commit();
