@@ -37,7 +37,9 @@
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/>',
     lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
-    unfull: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>'
+    unfull: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
+    reload: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
+    camOff: '<path d="M2 2l20 20M15 15.5V17a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h2M10 7h4a1 1 0 0 1 1 1v3l5-3v9"/>'
   };
   function icon(n, cls) { return '<svg class="i ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '</svg>'; }
   function clock(ms) {
@@ -112,6 +114,7 @@
     overlay: null, seq: -1, overlayAt: 0,
     strip: true, popups: true,
     camErr: null, cams: [], camId: '', facing: 'environment',
+    camStopped: false,  // the camera went away: another app took it, or the phone locked
     quality: 'auto', mic: true, micErr: null,
     phase: 'idle',      // idle | connecting | live | reconnecting
     attempt: 0, reconnects: 0, everLive: false, liveSince: 0, onAir: 0, lastLiveAt: 0,
@@ -233,8 +236,9 @@
       camStream = st;
       video.srcObject = st;
       var p = video.play(); if (p && p.catch) p.catch(function () {});
-      S.camErr = null;
+      S.camErr = null; S.camStopped = false;
       var t = st.getVideoTracks()[0], set = t && t.getSettings ? t.getSettings() : {};
+      if (t) watchCamera(st, t);
       if (set.deviceId) S.camId = set.deviceId;
       return listCameras();
     }).catch(function (e) {
@@ -242,6 +246,32 @@
         ? 'Camera blocked. Allow the camera for this site in your browser settings, then reload.'
         : 'Couldn\'t open the camera (' + (e && (e.message || e.name) || 'error') + ').';
     }).then(render);
+  }
+
+  // The camera can go away under the page: another app (a call, the
+  // phone's own camera) takes it, or the phone locks. The picture then
+  // freezes. Show it, offer Restart camera, and try by itself when the page
+  // is back in front.
+  var muteTimer = null;
+  function watchCamera(st, t) {
+    function stopped() {
+      if (camStream !== st || S.camStopped) return;
+      S.camStopped = true; render();
+    }
+    t.addEventListener('ended', stopped);
+    t.addEventListener('mute', function () {
+      clearTimeout(muteTimer);
+      muteTimer = setTimeout(function () { if (t.muted) stopped(); }, 3000);
+    });
+    t.addEventListener('unmute', function () {
+      clearTimeout(muteTimer);
+      if (camStream === st && S.camStopped) { S.camStopped = false; render(); }
+    });
+  }
+  function restartCamera() {
+    S.camStopped = false;
+    render();
+    return openCamera();
   }
 
   function listCameras() {
@@ -501,6 +531,7 @@
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) {
       if (S.screen === 'live') S.backAt = Date.now();
+      if (S.camStopped || (camStream && camStream.getVideoTracks().every(function (t) { return t.readyState === 'ended'; }))) restartCamera();
       keepAwake(); render();
     }
   });
@@ -562,6 +593,7 @@
     else if (a === 'flip') flip();
     else if (a === 'strip') { S.strip = !S.strip; drawOverlay(); render(); }
     else if (a === 'retry-now') { if (S.screen === 'live') connect(); }
+    else if (a === 'camera') restartCamera();
     else if (a === 'reload') location.reload();
     else if (a === 'wake') wake();
     else if (a === 'fs') setFull(!S.full);
@@ -680,9 +712,15 @@
   var root = document.documentElement;
   var canNative = !!(root.requestFullscreen || root.webkitRequestFullscreen) && !/iPhone|iPod/.test(navigator.userAgent);
   function nativeEl() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
-  function setFull(on) {
+  function setFull(on, fromHistory) {
     if (on === S.full) return;
     S.full = on;
+    // Where the page only fills the window (iPhone), a history entry lets
+    // the phone's Back gesture close full screen instead of the page.
+    if (!canNative) {
+      if (on) { try { history.pushState({ camFull: 1 }, ''); } catch (e) { /* fine */ } }
+      else if (!fromHistory && history.state && history.state.camFull) history.back();
+    }
     if (canNative) {
       try {
         if (on && !nativeEl()) {
@@ -702,6 +740,15 @@
     render();
   }
   function onNativeChange() { if (!nativeEl() && S.full) { S.full = false; render(); } }
+  window.addEventListener('popstate', function () { if (S.full && !canNative) setFull(false, true); });
+  // A double tap (or double click) on the picture goes full screen and back.
+  var lastTap = 0;
+  app.addEventListener('pointerup', function (e) {
+    if (!e.target.closest || !e.target.closest('.stage') || e.target.closest('button,select,a')) return;
+    if (S.screen !== 'setup' && S.screen !== 'ready' && S.screen !== 'live') return;
+    var now = Date.now();
+    if (now - lastTap < 350) { lastTap = 0; setFull(!S.full); } else lastTap = now;
+  });
   document.addEventListener('fullscreenchange', onNativeChange);
   document.addEventListener('webkitfullscreenchange', onNativeChange);
   document.addEventListener('keydown', function (e) {
@@ -733,7 +780,7 @@
         var r = S.relay || {};
         if (r.state === 'sending') h += '<span class="pill">' + icon('fb', 's fb') + 'On Facebook</span>';
       } else if (S.phase === 'reconnecting') {
-        h += '<span class="badge warn keep">Reconnecting · ' + esc(retryText()) + '</span>';
+        h += '<span class="badge warn keep">Reconnecting · ' + esc(retryText()) + '</span>' + tryNow('keep');
       } else {
         h += '<span class="badge wait">Connecting…</span>';
       }
@@ -755,7 +802,7 @@
   }
 
   // ------------------------------------------------------------- views
-  var shell = null, side = null, stageMsg = null, fsBtn = null, hudEl = null;
+  var shell = null, side = null, stageMsg = null, stageCover = null, fsBtn = null, hudEl = null;
   function show(screen) {
     S.screen = screen;
     if (S.full && screen !== 'setup' && screen !== 'ready' && screen !== 'live') setFull(false);
@@ -841,7 +888,7 @@
         '. On air ' + clock(S.last.onAir) + '.</span></div>';
     }
     h += '<div class="checks">' +
-      '<div class="ck"><span class="dot ' + (camStream ? 'ok' : 'wait') + '"></span><span>' + (camStream ? 'Camera on' : 'Camera off') + '</span></div>' +
+      '<div class="ck"><span class="dot ' + (camStream && !S.camStopped ? 'ok' : 'wait') + '"></span><span>' + (S.camStopped ? 'Camera stopped' : camStream ? 'Camera on' : 'Camera off') + '</span></div>' +
       '<div class="ck"><span class="dot ' + (micStream && S.mic ? 'ok' : 'wait') + '"></span><span>' + (S.micErr ? esc(S.micErr) : micStream && S.mic ? 'Microphone on' : 'Microphone off') + '</span></div>' +
       batteryLine() + '</div>';
     h += pickers();
@@ -862,10 +909,12 @@
     } else if (S.phase === 'reconnecting') {
       h += '<div class="badge warn">Reconnecting · try ' + Math.max(1, S.attempt) + '</div>';
       h += '<div class="ln warnt">' + esc(S.lastError || 'Weak signal') + '. ' + retryText() + '</div>';
+      h += tryNow();
     } else {
       h += '<div class="badge wait">Connecting…</div>';
-      if (S.lastError) h += '<div class="ln warnt">' + esc(S.lastError) + '. ' + retryText() + '</div>';
+      if (S.lastError) h += '<div class="ln warnt">' + esc(S.lastError) + '. ' + retryText() + '</div>' + tryNow();
     }
+    if (S.camStopped) h += '<div class="ln warnt">Camera stopped: viewers see a still picture until it\'s back.</div>';
     var r = S.relay || {};
     if (S.phase === 'live') {
       if (r.state === 'sending') h += '<div class="ln">' + icon('fb', 's fb') + 'Facebook is getting the video</div>';
@@ -882,6 +931,9 @@
       ? 'Only the scorer ends the stream, in the app. Keep this page open.'
       : 'Only the scorer ends the stream, in the app. If this page closes, viewers see the score until a camera is back.') + '</div>';
     return h;
+  }
+  function tryNow(cls) {
+    return '<button type="button" class="btn try' + (cls ? ' ' + cls : '') + '" data-act="retry-now">' + icon('reload', 's') + 'Try now</button>';
   }
   function retryText() {
     var s = Math.max(0, Math.ceil((S.retryAt - Date.now()) / 1000));
@@ -945,6 +997,8 @@
     // setup and live share the picture and a side panel.
     if (!shell || force) {
       app.innerHTML = '<div class="cam"><div class="stage"><div class="frame"></div><div class="stage-msg"></div>' +
+        '<div class="stage-cover" hidden><b class="sg">Camera stopped</b><span>Another app may be using the camera, or the phone locked.</span>' +
+        '<button type="button" class="btn try" data-act="camera">' + icon('reload', 's') + 'Restart camera</button></div>' +
         '<div class="hud"></div><button type="button" class="fsb" data-act="fs"></button></div><aside class="side"></aside></div>';
       shell = app.querySelector('.cam');
       fsBtn = shell.querySelector('.fsb');
@@ -952,7 +1006,9 @@
       shell.querySelector('.frame').appendChild(out);
       side = shell.querySelector('.side');
       stageMsg = shell.querySelector('.stage-msg');
+      stageCover = shell.querySelector('.stage-cover');
     }
+    stageCover.hidden = !(S.camStopped && /^(setup|ready|live)$/.test(S.screen));
     shell.classList.toggle('is-live', S.screen === 'live');
     shell.classList.toggle('full', S.full);
     if (!S.full) shell.classList.remove('idle');

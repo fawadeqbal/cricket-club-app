@@ -42,7 +42,8 @@
     refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
     fs: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
     fsx: '<path d="M9 4v5H4M15 4v5h5M20 15h-5v5M4 15h5v5"/>',
-    pip: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="6" height="4" rx="1"/>'
+    pip: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="6" height="4" rx="1"/>',
+    camoff: '<path d="M2 2l20 20M15 15.5V17a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h2M10 7h4a1 1 0 0 1 1 1v3l5-3v9"/>'
   };
   function icon(n, cls) { return '<svg class="i ' + (cls || 's') + '" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '</svg>'; }
 
@@ -773,7 +774,7 @@
     if (S.wide) main = '<div class="cols"><div class="mainc">' + main + '</div><aside>' + asideHtml(c) + '</aside></div>';
     else if (S.tab === 'scorecard' || S.tab === 'commentary') main += shareButtons(c, c.status === 'live' ? 'Share live score' : 'Share');
     // The club's live video, when the studio is sending this match.
-    if (c.status === 'live' && W.url) main = '<div class="watch-slot"></div>' + main;
+    if (c.status === 'live' && (W.url || W.off)) main = '<div class="watch-slot"></div>' + main;
     return page(head, hero, tabsHtml(tabs), main);
   }
 
@@ -974,8 +975,23 @@
   // While the player is full screen the page under it is not redrawn, because
   // taking the player out of the page would close full screen. The score
   // strip in the picture keeps moving, and the page catches up on exit.
+  //
+  // When the picture isn't moving there is always a button over it:
+  //  - paused (autoplay blocked, Low Power Mode, back from picture in
+  //    picture): a play button;
+  //  - connection lost or the picture froze: Reload video, while it also
+  //    tries again by itself (3 s, then longer, up to 15 s);
+  //  - still connecting after 10 s: Try again;
+  //  - the club stopped the video while the match goes on: a slim bar with
+  //    Check again in place of the picture, and it still checks every 15 s.
 
-  var W = { url: '', pc: null, el: null, video: null, retry: null, state: 'idle', muted: true, max: false, hideT: null, tapT: 0, ptr: 'mouse', later: false };
+  var W = {
+    url: '', pc: null, el: null, video: null, retry: null, muted: true,
+    state: 'idle',    // idle | connecting | playing | paused | lost
+    off: false,       // the club stopped the video; the match is still live
+    tries: 0, retryAt: 0, since: 0, frames: -1, stall: 0, pauseT: null, coverKey: '',
+    max: false, hideT: null, tapT: 0, ptr: 'mouse', later: false
+  };
   var FS_API = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
   var PIP = !!(document.pictureInPictureEnabled || (window.HTMLVideoElement && 'webkitSetPresentationMode' in HTMLVideoElement.prototype));
   function noop() { /* ignore */ }
@@ -988,15 +1004,25 @@
     var el = document.createElement('div');
     el.className = 'watch';
     el.innerHTML = '<div class="watch-frame"><video playsinline webkit-playsinline autoplay muted></video>' +
-      '<div class="watch-msg">Connecting to the ground…</div></div>' +
+      '<div class="watch-cover" hidden></div></div>' +
       '<div class="watch-bar"><span class="watch-live"><i></i><span>Live<span class="watch-from"> from the ground</span></span></span><span class="watch-ctl">' +
       '<button type="button" class="watch-sound">' + icon('vol') + '<span>Tap for sound</span></button>' +
       (PIP ? '<button type="button" class="watch-btn watch-pip" aria-label="Picture in picture" title="Picture in picture">' + icon('pip') + '</button>' : '') +
       '<button type="button" class="watch-btn watch-fs" aria-label="Full screen" title="Full screen (F)">' + icon('fs') + '</button>' +
-      '</span></div>';
+      '</span></div>' +
+      '<div class="watch-off"><span class="ic">' + icon('camoff') + '</span><div class="t"><b>Video has stopped</b><span>The score keeps updating</span></div>' +
+      '<button type="button" class="watch-retry" data-w="check">' + icon('refresh') + '<span>Check again</span></button></div>';
     var v = W.video = el.querySelector('video');
     var frame = el.querySelector('.watch-frame');
-    v.addEventListener('playing', function () { W.state = 'playing'; watchUi(); watchWake(); });
+    v.addEventListener('playing', function () { clearTimeout(W.pauseT); W.state = 'playing'; W.tries = 0; watchUi(); watchWake(); });
+    // Paused by the browser or the phone (not by a reconnect, which comes
+    // back within a moment): offer a play button.
+    v.addEventListener('pause', function () {
+      clearTimeout(W.pauseT);
+      W.pauseT = setTimeout(function () {
+        if (v.paused && W.state === 'playing' && !nativeFull()) { W.state = 'paused'; watchUi(); }
+      }, 700);
+    });
     v.addEventListener('volumechange', function () { if (W.muted !== v.muted) { W.muted = v.muted; watchUi(); } });
     // iPhone: Safari's own full-screen player.
     v.addEventListener('webkitbeginfullscreen', watchChanged);
@@ -1007,12 +1033,20 @@
     el.querySelector('.watch-sound').addEventListener('click', watchSound);
     el.querySelector('.watch-fs').addEventListener('click', watchToggle);
     if (PIP) el.querySelector('.watch-pip').addEventListener('click', watchPip);
+    el.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-w]');
+      if (!b) return;
+      var a = b.getAttribute('data-w');
+      if (a === 'play') watchPlay();
+      else if (a === 'reload') { W.tries = 0; whepStart(); }
+      else if (a === 'check') watchCheck(b);
+    });
 
     // A double tap or double click goes full screen and back. One tap in
     // full screen shows or hides the buttons.
     frame.addEventListener('pointerdown', function (e) { W.ptr = e.pointerType || 'mouse'; });
     frame.addEventListener('pointerup', function (e) {
-      if ((e.pointerType || 'mouse') === 'mouse') return;
+      if ((e.pointerType || 'mouse') === 'mouse' || (e.target.closest && e.target.closest('button'))) return;
       var now = Date.now();
       if (now - W.tapT < 350) { W.tapT = 0; watchToggle(); return; }
       W.tapT = now;
@@ -1022,7 +1056,7 @@
     });
     frame.addEventListener('dblclick', function (e) {
       e.preventDefault();
-      if (W.ptr === 'mouse') watchToggle();
+      if (W.ptr === 'mouse' && !(e.target.closest && e.target.closest('button'))) watchToggle();
     });
     el.addEventListener('mousemove', watchWake);
     el.addEventListener('focusin', watchWake);
@@ -1032,8 +1066,48 @@
   function watchUi() {
     if (!W.el) return;
     W.el.classList.toggle('on', W.state === 'playing');
+    W.el.classList.toggle('off', W.off);
     W.el.querySelector('.watch-sound span').textContent = W.muted ? 'Tap for sound' : 'Sound on';
-    W.el.querySelector('.watch-msg').textContent = W.state === 'playing' ? '' : W.state === 'lost' ? 'Reconnecting…' : 'Connecting to the ground…';
+    var cover = W.el.querySelector('.watch-cover');
+    var slow = W.state === 'connecting' && Date.now() - W.since > 10000;
+    var key = W.off ? '' : W.state === 'connecting' ? (slow ? 'slow' : 'connecting') : W.state === 'lost' || W.state === 'paused' ? W.state : '';
+    if (key !== W.coverKey) {
+      W.coverKey = key;
+      cover.className = 'watch-cover' + (key === 'paused' ? ' paused' : '');
+      cover.innerHTML = key === 'paused'
+        ? '<button type="button" class="watch-play" data-w="play" aria-label="Play">' + PLAY + '</button><span>Tap to play</span>'
+        : key === 'lost'
+          ? '<b>Video stopped</b><span class="watch-when"></span>' +
+            '<button type="button" class="watch-retry" data-w="reload">' + icon('refresh') + 'Reload video</button>'
+          : key === 'slow'
+            ? '<div class="watch-spin" aria-hidden="true"></div><span>Still connecting to the ground…</span>' +
+              '<button type="button" class="watch-retry" data-w="reload">' + icon('refresh') + 'Try again</button>'
+            : key === 'connecting' ? '<div class="watch-spin" aria-hidden="true"></div><span>Connecting to the ground…</span>' : '';
+      cover.hidden = !key;
+      // Keep the buttons up in full screen while the picture isn't moving.
+      if (key) watchWake();
+    }
+    if (key === 'lost') {
+      var n = Math.ceil((W.retryAt - Date.now()) / 1000);
+      cover.querySelector('.watch-when').textContent = n > 0 ? 'Trying again in ' + n + ' s' : 'Trying again…';
+    }
+  }
+  var PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+  // The countdown and "still connecting" move on their own.
+  setInterval(function () { if (W.el && (W.state === 'lost' || W.state === 'connecting')) watchUi(); }, 1000);
+  function watchPlay() {
+    var p = W.video.play();
+    if (p && p.catch) p.catch(function () { W.tries = 0; whepStart(); });
+  }
+  // Check again, in the slim bar: ask the server now instead of in 15 s.
+  function watchCheck(b) {
+    var label = b.querySelector('span');
+    b.disabled = true; label.textContent = 'Checking…';
+    var done = function () {
+      b.disabled = false; label.textContent = 'Check again';
+      if (W.off) toast('No video from the ground right now');
+    };
+    checkWatch(true).then(done, done);
   }
   function watchSound() {
     W.muted = !W.muted; W.video.muted = W.muted; W.video.play().catch(noop); watchUi();
@@ -1138,18 +1212,27 @@
   }
   function placeWatch() {
     var slot = app.querySelector('.watch-slot');
-    if (slot && W.url) slot.appendChild(watchEl());
+    if (slot && (W.url || W.off)) { slot.appendChild(watchEl()); watchUi(); }
   }
   function whepStop() {
     clearTimeout(W.retry);
     if (W.pc) { try { W.pc.close(); } catch (e) { /* closed */ } }
     W.pc = null;
   }
+  // Lost: say so, and try again by itself, a little later each time.
+  function whepLost(pc) {
+    if (W.pc !== pc || W.state === 'lost') return; // 'disconnected' then 'failed': once
+    clearTimeout(W.retry);
+    W.tries++;
+    var wait = Math.min(3000 * W.tries, 15000);
+    W.state = 'lost'; W.retryAt = Date.now() + wait; watchUi();
+    W.retry = setTimeout(function () { if (W.pc === pc) whepStart(); }, wait);
+  }
   function whepStart() {
     whepStop();
     if (!W.url || !window.RTCPeerConnection) return;
     var url = W.url, pc = new RTCPeerConnection();
-    W.pc = pc; W.state = 'connecting'; watchUi();
+    W.pc = pc; W.state = 'connecting'; W.since = Date.now(); W.frames = -1; W.stall = 0; watchUi();
     pc.addTransceiver('video', { direction: 'recvonly' });
     pc.addTransceiver('audio', { direction: 'recvonly' });
     var ms = new MediaStream();
@@ -1157,15 +1240,13 @@
       ms.addTrack(e.track);
       W.video.srcObject = ms;
       W.video.muted = W.muted;
-      W.video.play().catch(function () {});
+      W.video.play().catch(function (err) {
+        // Autoplay refused (Low Power Mode, data saver): a tap starts it.
+        if (W.pc === pc && err && err.name === 'NotAllowedError') { W.state = 'paused'; watchUi(); }
+      });
     };
     pc.onconnectionstatechange = function () {
-      if (W.pc !== pc) return;
-      if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
-        W.state = 'lost'; watchUi();
-        clearTimeout(W.retry);
-        W.retry = setTimeout(function () { if (W.pc === pc) whepStart(); }, 3000);
-      }
+      if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') whepLost(pc);
     };
     pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () {
       return new Promise(function (ok) {
@@ -1182,26 +1263,40 @@
       return r.text();
     }).then(function (sdp) {
       if (W.pc === pc) return pc.setRemoteDescription({ type: 'answer', sdp: sdp });
-    }).catch(function () {
-      if (W.pc !== pc) return;
-      W.state = 'lost'; watchUi();
-      W.retry = setTimeout(function () { if (W.pc === pc) whepStart(); }, 5000);
-    });
+    }).catch(function () { whepLost(pc); });
   }
-  function checkWatch() {
+  // A picture that stops moving while "playing" (the connection stays up
+  // but nothing arrives): start the connection again.
+  setInterval(function () {
+    var pc = W.pc;
+    if (!pc || !pc.getStats || W.state !== 'playing' || document.hidden) { W.stall = 0; return; }
+    pc.getStats().then(function (r) {
+      var n = -1;
+      r.forEach(function (x) { if (x.type === 'inbound-rtp' && (x.kind || x.mediaType) === 'video') n = x.framesDecoded || 0; });
+      if (W.pc !== pc || n < 0) return;
+      if (n !== W.frames) { W.frames = n; W.stall = 0; return; }
+      if (++W.stall >= 3) whepLost(pc);
+    }).catch(noop);
+  }, 3000);
+  window.addEventListener('online', function () { if (W.url && W.state === 'lost') { W.tries = 0; whepStart(); } });
+
+  function checkWatch(now) {
     var d = S.data;
-    if (S.r.kind !== 'm' || !d || d.state !== 'ok' || d.status !== 'live' || document.hidden) {
-      if (W.url && (!d || d.status !== 'live')) { watchExit(); W.url = ''; whepStop(); render(); }
-      return;
+    if (S.r.kind !== 'm' || !d || d.state !== 'ok' || d.status !== 'live' || (document.hidden && now !== true)) {
+      if ((W.url || W.off) && (!d || d.status !== 'live')) { watchExit(); W.url = ''; W.off = false; whepStop(); render(); }
+      return Promise.resolve();
     }
-    rpc('public_watch', { code: S.r.code }).then(function (w) {
+    return rpc('public_watch', { code: S.r.code }).then(function (w) {
       var url = (w && w.whep) || '';
       if (url === W.url) return;
-      var had = !!W.url;
-      W.url = url;
-      if (!url) watchExit();
-      if (url) whepStart(); else whepStop();
-      if (had !== !!url) render();
+      var shown = !!W.url || W.off;
+      if (url) { W.url = url; W.off = false; W.tries = 0; whepStart(); }
+      else {
+        // The club stopped the video: keep a slim bar with Check again
+        // where the picture was, until it's back or the match ends.
+        watchExit(); W.off = true; W.url = ''; whepStop(); W.state = 'idle';
+      }
+      if (shown !== (!!W.url || W.off)) render(); else watchUi();
     }).catch(function () { /* keep what plays */ });
   }
   setInterval(checkWatch, 15000);
