@@ -344,6 +344,9 @@ const Map<String, Map<String, String>> liveStrings = {
     'fans_title': 'Fans on the stream',
     'fans_watching': '{n} watching',
     'fans_ended': 'The camera link has ended. Start a new one to see the fans again.',
+    'fans_profile_title': 'Comments and polls need a Page',
+    'fans_profile_note':
+        'This video is on a profile. Facebook only tells apps how many people watch, react and comment there, not what they write, so comments and polls can\'t show here or on the video. Go live on a Page to read, like, answer and hide comments and run polls.',
     'fans_watching_now': 'Watching now',
     'fans_reactions': 'Reactions',
     'fans_comments': 'Comments',
@@ -732,6 +735,9 @@ const Map<String, Map<String, String>> liveStrings = {
     'fans_title': 'اسٹریم پر فینز',
     'fans_watching': '{n} دیکھ رہے ہیں',
     'fans_ended': 'کیمرا لنک ختم ہو گیا۔ فینز دوبارہ دیکھنے کے لیے نیا لنک شروع کریں۔',
+    'fans_profile_title': 'کمنٹس اور پول کے لیے پیج چاہیے',
+    'fans_profile_note':
+        'یہ ویڈیو پروفائل پر ہے۔ وہاں فیس بک ایپس کو صرف یہ بتاتا ہے کہ کتنے لوگ دیکھ رہے ہیں، ری ایکٹ اور کمنٹ کر رہے ہیں، یہ نہیں کہ انہوں نے کیا لکھا۔ اس لیے کمنٹس اور پول یہاں یا ویڈیو پر نہیں دکھ سکتے۔ کمنٹس پڑھنے، لائک کرنے، جواب دینے، چھپانے اور پول چلانے کے لیے پیج پر لائیو جائیں۔',
     'fans_watching_now': 'ابھی دیکھ رہے ہیں',
     'fans_reactions': 'ری ایکشن',
     'fans_comments': 'کمنٹس',

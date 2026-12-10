@@ -45,15 +45,32 @@
   'use strict';
 
   var K = {
-    g900: '#0B3D2E', g700: '#0F5C46', g50: '#EFF7F3', ink: '#13201B', muted: '#53625C',
+    g900: '#0B3D2E', g700: '#0F5C46', g50: '#EFF7F3', ink: '#13201B', muted: '#3F4D47',
     line: '#D9E1DC', pale: '#CFE7DC', four: '#1F5FD1', six: '#C2570C', red: '#C62828',
     green: '#1B7F47', gold: '#F6C453', night: '#13201B', grey: '#C9D6D0', extraBg: '#FFF1D6',
     extraLine: '#E9C98A', ballLine: '#B9C6C0', dark: 'rgba(11,26,20,0.78)', white: '#FFFFFF'
   };
   var W = 1280, H = 720;
 
-  function inter(size, weight) { return weight + ' ' + size + 'px Inter, system-ui, sans-serif'; }
-  function grot(size, weight) { return weight + ' ' + size + 'px "Space Grotesk", Inter, sans-serif'; }
+  // The relay's studio draws with @napi-rs/canvas, which picks the wrong
+  // face out of a family with many weights (thin italics instead of Medium),
+  // so the studio registers each weight as its own family ("Inter 500") and
+  // calls Strip.weightFamilies(). Browsers keep the plain family.
+  var byWeight = false;
+  function inter(size, weight) {
+    if (byWeight) {
+      var w = Math.min(900, Math.max(400, Math.round(weight / 100) * 100));
+      return weight + ' ' + size + 'px "Inter ' + w + '", Inter, sans-serif';
+    }
+    return weight + ' ' + size + 'px Inter, system-ui, sans-serif';
+  }
+  function grot(size, weight) {
+    if (byWeight) {
+      var w = weight >= 600 ? 700 : 500;
+      return weight + ' ' + size + 'px "Space Grotesk ' + w + '", "Inter ' + w + '", sans-serif';
+    }
+    return weight + ' ' + size + 'px "Space Grotesk", Inter, sans-serif';
+  }
 
   function initials(name) {
     var p = String(name || '').trim().split(/\s+/).filter(Boolean);
@@ -1727,7 +1744,8 @@
   var Strip = {
     W: W, H: H, draw: draw, initials: initials, countdown: countdown, fmt: fmt,
     background: background, scoreScreen: scoreScreen, note: note,
-    stage: function () { return new Stage(); }
+    stage: function () { return new Stage(); },
+    weightFamilies: function (on) { byWeight = on !== false; }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Strip;
   else root.Strip = Strip;

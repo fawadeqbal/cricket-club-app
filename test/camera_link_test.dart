@@ -68,8 +68,11 @@ void main() {
     expect(l.studioLive(), isTrue);
     expect(l.studioBackground, 'score');
     expect(l.status(), CameraStatus.waiting); // no camera yet, but on air
+    // Cards and the strip go on: the live is on air for viewers.
+    expect(c.streamStatus, CameraStatus.live);
     l.update({'studio': {'background': 'score', 'output': 'sending', 'at': ago(90)}});
     expect(l.studioLive(), isFalse);
+    expect(c.streamStatus, CameraStatus.waiting);
     l.update({'studio': {'background': 'score', 'output': 'idle', 'at': ago(1)}});
     expect(l.studioLive(), isFalse);
     c.dispose();
