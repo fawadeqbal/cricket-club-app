@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../l10n/strings.dart';
@@ -142,39 +143,175 @@ class _Counts extends StatelessWidget {
   }
 }
 
-/// The latest comments, each with a button that puts it on the video.
-class _Comments extends StatelessWidget {
+/// The latest comments: put one on the video, like it, answer it or hide it
+/// on Facebook. The club's own comments and replies show with a Club badge.
+class _Comments extends StatefulWidget {
   final CameraLinkController controller;
   final LiveFans? fans;
   const _Comments({required this.controller, required this.fans});
+  @override
+  State<_Comments> createState() => _CommentsState();
+}
+
+class _CommentsState extends State<_Comments> {
+  final _post = TextEditingController();
+  final _busy = <String>{}; // comment ids (or 'post') waiting for Facebook
+
+  CameraLinkController get c => widget.controller;
+
+  @override
+  void dispose() {
+    _post.dispose();
+    super.dispose();
+  }
+
+  Future<void> _act(String action, {FanComment? cm, String? message, String? done}) async {
+    final key = cm?.id ?? 'post';
+    setState(() => _busy.add(key));
+    HapticFeedback.selectionClick();
+    final err = await c.fanAct(action, comment: cm, message: message);
+    if (!mounted) return;
+    setState(() => _busy.remove(key));
+    if (err == null) {
+      if (done != null) toast(context, done);
+      if (action == 'post') _post.clear();
+    } else {
+      toast(context, err.isEmpty ? context.tr('fans_act_offline') : context.trr('fans_act_failed', {'error': err}));
+    }
+  }
+
+  Future<void> _reply(FanComment cm) async {
+    final text = TextEditingController();
+    final msg = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.trr('fans_reply_to', {'name': cm.who})),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(cm.text, style: T.sub, maxLines: 3, overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 10),
+          TextField(
+            controller: text,
+            autofocus: true,
+            maxLength: 500,
+            minLines: 1,
+            maxLines: 4,
+            decoration: InputDecoration(hintText: ctx.tr('fans_reply_hint'), border: const OutlineInputBorder()),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ctx.tr('cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, text.text.trim()), child: Text(ctx.tr('fans_reply'))),
+        ],
+      ),
+    );
+    text.dispose();
+    if (!mounted || msg == null || msg.isEmpty) return;
+    await _act('reply', cm: cm, message: msg, done: context.tr('fans_posted'));
+  }
 
   @override
   Widget build(BuildContext context) {
-    final list = fans?.latest ?? const <FanComment>[];
-    if (list.isEmpty) {
-      return AppCard(child: Text(context.tr('fans_no_comments'), style: T.sub));
-    }
-    final showing = controller.shout;
-    return ListGroup(children: [
-      for (final cm in list.take(20))
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-          child: Row(children: [
-            Avatar(_initials(cm.who), size: 34),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(cm.who, style: T.inter(13, 600, C.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text(cm.text, style: T.inter(14, 400, C.ink), maxLines: 3, overflow: TextOverflow.ellipsis),
-              ]),
+    final list = widget.fans?.latest ?? const <FanComment>[];
+    final showing = c.shout;
+    final posting = _busy.contains('post');
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Expanded(
+          child: TextField(
+            controller: _post,
+            maxLength: 500,
+            minLines: 1,
+            maxLines: 3,
+            textInputAction: TextInputAction.send,
+            onSubmitted: (v) => v.trim().isEmpty ? null : _act('post', message: v.trim(), done: context.tr('fans_posted')),
+            decoration: InputDecoration(
+              hintText: context.tr('fans_post_hint'),
+              isDense: true,
+              counterText: '',
+              border: const OutlineInputBorder(),
             ),
-            const SizedBox(width: 6),
-            if (showing != null && showing.id == cm.id && showing.text == cm.text)
-              TextButton(onPressed: controller.hideComment, child: Text(context.tr('fans_on_video_now')))
-            else
-              OutlinedButton(onPressed: () => controller.showComment(cm), child: Text(context.tr('fans_show'))),
-          ]),
+          ),
         ),
+        const SizedBox(width: 8),
+        FilledButton(
+          onPressed: posting
+              ? null
+              : () {
+                  final v = _post.text.trim();
+                  if (v.isNotEmpty) _act('post', message: v, done: context.tr('fans_posted'));
+                },
+          child: posting
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : Text(context.tr('fans_post')),
+        ),
+      ]),
+      const SizedBox(height: 10),
+      if (list.isEmpty)
+        AppCard(child: Text(context.tr('fans_no_comments'), style: T.sub))
+      else
+        ListGroup(children: [
+          for (final cm in list.take(30))
+            Opacity(
+              opacity: cm.hidden ? 0.55 : 1,
+              child: Padding(
+                padding: EdgeInsetsDirectional.fromSTEB(cm.parent == null ? 14 : 40, 10, 4, 10),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Avatar(_initials(cm.who), size: cm.parent == null ? 34 : 28),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        Flexible(
+                          child: Text(cm.who,
+                              style: T.inter(13, 600, C.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ),
+                        if (cm.mine) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                            decoration: BoxDecoration(color: C.g50, borderRadius: BorderRadius.circular(6)),
+                            child: Text(context.tr('fans_club'), style: T.inter(11, 700, C.g700)),
+                          ),
+                        ],
+                        if (cm.liked) ...[
+                          const SizedBox(width: 6),
+                          Icon(Icons.thumb_up_alt_rounded, size: 14, color: C.g700, semanticLabel: context.tr('fans_liked')),
+                        ],
+                      ]),
+                      Text(cm.text, style: T.inter(14, 400, C.ink), maxLines: 3, overflow: TextOverflow.ellipsis),
+                      if (cm.hidden) Text(context.tr('fans_hidden'), style: T.help),
+                    ]),
+                  ),
+                  const SizedBox(width: 4),
+                  if (_busy.contains(cm.id))
+                    const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                    )
+                  else ...[
+                    if (!cm.mine && !cm.hidden)
+                      showing != null && showing.id == cm.id && showing.text == cm.text
+                          ? TextButton(onPressed: c.hideComment, child: Text(context.tr('fans_on_video_now')))
+                          : OutlinedButton(onPressed: () => c.showComment(cm), child: Text(context.tr('fans_show'))),
+                    PopupMenuButton<String>(
+                      tooltip: '',
+                      onSelected: (v) => switch (v) {
+                        'reply' => _reply(cm),
+                        _ => _act(v, cm: cm),
+                      },
+                      itemBuilder: (ctx) => [
+                        if (!cm.mine)
+                          PopupMenuItem(value: cm.liked ? 'unlike' : 'like', child: Text(ctx.tr(cm.liked ? 'fans_unlike' : 'fans_like'))),
+                        if (cm.parent == null) PopupMenuItem(value: 'reply', child: Text(ctx.tr('fans_reply'))),
+                        if (!cm.mine)
+                          PopupMenuItem(value: cm.hidden ? 'unhide' : 'hide', child: Text(ctx.tr(cm.hidden ? 'fans_unhide' : 'fans_hide'))),
+                      ],
+                    ),
+                  ],
+                ]),
+              ),
+            ),
+        ]),
     ]);
   }
 }

@@ -51,6 +51,39 @@ Future<void> _goLiveNow(BuildContext context, CameraLinkController c) async {
   }
 }
 
+/// Makes this phone the director after the scorer agrees.
+Future<void> _takeOver(BuildContext context, CameraLinkController c) async {
+  final name = c.active?.directorName ?? '';
+  final yes = await confirmDialog(
+    context,
+    icon: Icons.swap_horiz_rounded,
+    title: context.tr('cam_take_over_q'),
+    body: context.trr('cam_take_over_body', {'name': name}),
+    yes: context.tr('cam_take_over'),
+  );
+  if (!yes || !context.mounted) return;
+  try {
+    await c.takeOver();
+    if (context.mounted) toast(context, context.tr('cam_took_over'));
+  } catch (_) {
+    if (context.mounted) toast(context, context.tr('cam_take_over_failed'));
+  }
+}
+
+/// Allows or denies a device waiting at the camera link.
+Future<void> _decide(BuildContext context, CameraLinkController c, CameraDevice d, bool allow) async {
+  HapticFeedback.selectionClick();
+  try {
+    if (allow) {
+      if (!await c.allow(d) && context.mounted) toast(context, context.tr('cam_allow_taken'));
+    } else {
+      await c.deny(d);
+    }
+  } catch (_) {
+    if (context.mounted) toast(context, context.tr('cam_action_failed'));
+  }
+}
+
 /// What viewers see, as the studio reports it.
 String _showing(BuildContext context, CameraLink l) => context.tr(switch (l.studioBackground) {
       'camera' => 'cam_show_camera',
@@ -213,6 +246,55 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
     }
 
     final st = l.status(now);
+    // A phone opened the link and waits for the scorer.
+    final ask = c.asking;
+    if (ask != null && st != CameraStatus.ended) {
+      return _bar(
+        bg: const Color(0xFFFFF1D6),
+        lead: small ? null : const Icon(Icons.phonelink_lock_outlined, color: Color(0xFF8A5200)),
+        title: context.tr('cam_wants'),
+        sub: context.trr('cam_wants_sub', {
+          'device': ask.name.isEmpty ? context.tr('cam_dev_unknown') : ask.name,
+          'code': ask.code,
+        }),
+        fg: const Color(0xFF5C3600),
+        subFg: const Color(0xFF8A5200),
+        onTap: widget.onManage,
+        leadSaysIt: false,
+        action: Row(mainAxisSize: MainAxisSize.min, children: [
+          TextButton(style: textTight, onPressed: () => _decide(context, c, ask, false), child: Text(context.tr('cam_deny'))),
+          const SizedBox(width: 4),
+          FilledButton(
+            style: tight(C.g700, Colors.white),
+            onPressed: () => _decide(context, c, ask, true),
+            child: Text(context.tr('cam_allow')),
+          ),
+        ]),
+      );
+    }
+    // Another scorer's phone runs the live: this one only watches.
+    if (st != CameraStatus.ended && l.director != null && c.deviceId != null && l.director != c.deviceId) {
+      final quiet = l.directorQuiet(now);
+      final name = l.directorName ?? '';
+      if (quiet || c.viewOnly) {
+        return _bar(
+          bg: quiet ? const Color(0xFFFFF1D6) : C.g50,
+          lead: small ? null : Icon(quiet ? Icons.phonelink_erase_rounded : Icons.visibility_outlined,
+              color: quiet ? const Color(0xFF8A5200) : C.g700),
+          title: context.trr(quiet ? 'cam_director_quiet' : 'cam_view_only', {'name': name}),
+          sub: small ? null : context.tr(quiet ? 'cam_director_quiet_sub' : 'cam_view_only_sub'),
+          fg: quiet ? const Color(0xFF5C3600) : C.ink,
+          subFg: quiet ? const Color(0xFF8A5200) : C.muted,
+          onTap: widget.onManage,
+          leadSaysIt: false,
+          action: FilledButton(
+            style: tight(quiet ? const Color(0xFF8A5200) : C.g700, Colors.white),
+            onPressed: () => _takeOver(context, c),
+            child: Text(context.tr('cam_take_over')),
+          ),
+        );
+      }
+    }
     // The studio holds the live: it goes on while the camera is away.
     if (c.studioOn && st != CameraStatus.live && l.studioLive(now)) {
       final away = l.liveSince != null || l.seenAt != null;
@@ -340,6 +422,13 @@ class _CameraLinkSheetState extends State<CameraLinkSheet> {
 
   CameraLink? get _link => widget.controller.active;
 
+  @override
+  void initState() {
+    super.initState();
+    // Sending the link again: new devices may join for another 30 minutes.
+    if (_link != null) widget.controller.renewJoin();
+  }
+
   Future<void> _make() async {
     final s = widget.settings;
     var d = s.current;
@@ -403,22 +492,29 @@ class _CameraLinkSheetState extends State<CameraLinkSheet> {
         ] else ...[
           SectionLabel(context.tr('cam_step2')),
           const SizedBox(height: 6),
-          AppCard(
-            padding: const EdgeInsets.all(12),
-            child: Row(children: [
-              SizedBox(width: 112, height: 112, child: CustomPaint(painter: QrPainter(l.url))),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  SelectableText(l.url.replaceFirst(RegExp(r'^https?://'), ''),
-                      style: T.inter(13, 600, C.ink), textDirection: TextDirection.ltr),
-                  const SizedBox(height: 6),
-                  Text(context.tr('cam_scan_help'), style: T.sub),
-                ]),
-              ),
-            ]),
+          PairingQr(controller: widget.controller),
+          const SizedBox(height: 14),
+          Text(context.tr('cam_send_title'), style: T.inter(14, 700, C.ink)),
+          const SizedBox(height: 4),
+          SelectableText(l.url.replaceFirst(RegExp(r'^https?://'), ''),
+              style: T.inter(13, 600, C.ink), textDirection: TextDirection.ltr),
+          const SizedBox(height: 2),
+          Text(context.tr(widget.controller.approval ? 'cam_send_help_ask' : 'cam_send_help_open'), style: T.sub),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(context.tr('cam_approval')),
+            value: widget.controller.approval,
+            onChanged: (v) async {
+              setState(() {});
+              try {
+                await widget.controller.setApproval(v);
+              } catch (_) {
+                if (context.mounted) toast(context, context.tr('cam_action_failed'));
+              }
+              if (mounted) setState(() {});
+            },
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
           Row(children: [
             Expanded(
               child: FilledButton.icon(
@@ -527,8 +623,11 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
     };
     final heard = l.seenAt != null && (st != CameraStatus.waiting || now.difference(l.seenAt!).inSeconds <= 10);
     final b = l.battery;
+    final otherPhone = l.director != null && c.deviceId != null && l.director != c.deviceId;
     final rows = <(String, String)>[
       if (studioLive) (context.tr('cam_now_showing'), _showing(context, l)),
+      if (l.director != null)
+        (context.tr('cam_directing'), otherPhone ? (l.directorName ?? '') : context.tr('cam_this_phone')),
       if (heard) (context.tr('cam_device'), [_device(context, l), if (l.lens.isNotEmpty) l.lens].join(' · ')),
       if (heard)
         (
@@ -582,6 +681,18 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
                 ),
             ]),
           ),
+        if (l.secure) ...[
+          const SizedBox(height: 16),
+          _Cameras(controller: c),
+        ],
+        if (otherPhone) ...[
+          const SizedBox(height: 12),
+          FilledButton.tonalIcon(
+            onPressed: () => _takeOver(context, c),
+            icon: const Icon(Icons.swap_horiz_rounded),
+            label: Text(context.tr('cam_take_over')),
+          ),
+        ],
         if (c.studioOn && l.onAirAt == null && l.liveSince == null) ...[
           const SizedBox(height: 12),
           FilledButton.icon(
@@ -614,6 +725,8 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
           ),
           const SizedBox(height: 6),
           Text(context.tr('cam_bg_${l.background}_sub'), style: T.sub),
+          const SizedBox(height: 16),
+          _NoteField(controller: c, link: l),
         ],
         const SizedBox(height: 8),
         SwitchListTile(
@@ -651,5 +764,256 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
         ),
       ]),
     );
+  }
+}
+
+/// The scorer's one line for viewers, on the score screen.
+class _NoteField extends StatefulWidget {
+  final CameraLinkController controller;
+  final CameraLink link;
+  const _NoteField({required this.controller, required this.link});
+  @override
+  State<_NoteField> createState() => _NoteFieldState();
+}
+
+class _NoteFieldState extends State<_NoteField> {
+  late final TextEditingController _text = TextEditingController(text: widget.link.note);
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    try {
+      await widget.controller.setNote(_text.text);
+      if (mounted) {
+        FocusScope.of(context).unfocus();
+        toast(context, context.tr('cam_note_saved'));
+      }
+    } catch (_) {
+      if (mounted) toast(context, context.tr('cam_note_failed'));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final changed = _text.text.trim() != widget.link.note;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(context.tr('cam_note'), style: T.inter(14, 700, C.ink)),
+      const SizedBox(height: 8),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+          child: TextField(
+            controller: _text,
+            maxLength: 80,
+            textInputAction: TextInputAction.done,
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _save(),
+            decoration: InputDecoration(
+              hintText: context.tr('cam_note_hint'),
+              isDense: true,
+              counterText: '',
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        FilledButton(
+          onPressed: _saving || !changed ? null : _save,
+          child: Text(context.tr('cam_note_save')),
+        ),
+      ]),
+      const SizedBox(height: 4),
+      Text(context.tr('cam_note_sub'), style: T.sub),
+    ]);
+  }
+}
+
+/// The pairing QR: a code that works once and changes every 2 minutes. Where
+/// pairing isn't there yet, the camera link itself.
+class PairingQr extends StatefulWidget {
+  final CameraLinkController controller;
+  const PairingQr({super.key, required this.controller});
+  @override
+  State<PairingQr> createState() => _PairingQrState();
+}
+
+class _PairingQrState extends State<PairingQr> {
+  String? _url;
+  DateTime? _until;
+  bool _fallback = false;
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _next();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final u = _until;
+      if (u != null && DateTime.now().isAfter(u.subtract(const Duration(seconds: 3)))) {
+        _until = null;
+        _next();
+      }
+      setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _next() async {
+    try {
+      final p = await widget.controller.pairing();
+      if (!mounted) return;
+      setState(() {
+        if (p == null) {
+          _fallback = true;
+          _url = widget.controller.active?.url;
+        } else {
+          _url = p.url;
+          _until = p.until;
+        }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _fallback = true;
+          _url = widget.controller.active?.url;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = _url;
+    final left = _until?.difference(DateTime.now()).inSeconds.clamp(0, 120);
+    return AppCard(
+      padding: const EdgeInsets.all(12),
+      child: Row(children: [
+        SizedBox(
+          width: 132,
+          height: 132,
+          child: url == null
+              ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+              : CustomPaint(painter: QrPainter(url)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(context.tr('cam_pair_title'), style: T.inter(14, 700, C.ink)),
+            const SizedBox(height: 4),
+            Text(context.tr(_fallback ? 'cam_scan_help' : 'cam_pair_help'), style: T.sub),
+            if (left != null) ...[
+              const SizedBox(height: 6),
+              Text(context.trr('cam_pair_new', {'s': '$left'}), style: T.inter(12, 600, C.g700)),
+            ],
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// The devices that opened a secure link: allow, deny or remove them, and
+/// show the pairing QR again.
+class _Cameras extends StatelessWidget {
+  final CameraLinkController controller;
+  const _Cameras({required this.controller});
+
+  String _line(BuildContext context, CameraDevice d) => switch (d.status) {
+        'allowed' => d.via == 'qr'
+            ? context.tr('cam_dev_qr')
+            : d.decidedName.isEmpty
+                ? context.tr('cam_dev_open')
+                : context.trr('cam_dev_by', {'name': d.decidedName}),
+        'waiting' => context.trr('cam_dev_waiting', {'code': d.code}),
+        'denied' => context.tr('cam_dev_denied'),
+        _ => context.tr('cam_dev_removed'),
+      };
+
+  Future<void> _remove(BuildContext context, CameraDevice d) async {
+    final yes = await confirmDialog(
+      context,
+      icon: Icons.phonelink_erase_rounded,
+      danger: true,
+      title: context.tr('cam_remove_q'),
+      body: context.tr('cam_remove_body'),
+      yes: context.tr('cam_remove'),
+    );
+    if (!yes || !context.mounted) return;
+    try {
+      await controller.remove(d);
+    } catch (_) {
+      if (context.mounted) toast(context, context.tr('cam_action_failed'));
+    }
+  }
+
+  void _qr(BuildContext context) => showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (_) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          child: PairingQr(controller: controller),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = controller.devices.where((d) => d.status != 'denied').take(6).toList();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Expanded(child: Text(context.tr('cam_cameras'), style: T.inter(14, 700, C.ink))),
+        TextButton.icon(
+          onPressed: () => _qr(context),
+          icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+          label: Text(context.tr('cam_show_qr')),
+        ),
+      ]),
+      for (final d in shown)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(children: [
+            Icon(
+              d.allowed ? Icons.videocam_rounded : d.waiting ? Icons.hourglass_top_rounded : Icons.videocam_off_outlined,
+              size: 20,
+              color: d.allowed ? C.g700 : d.waiting ? const Color(0xFF8A5200) : C.muted,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(d.name.isEmpty ? context.tr('cam_dev_unknown') : d.name,
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(14, 600, C.ink)),
+                Text(_line(context, d), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.sub),
+              ]),
+            ),
+            if (d.allowed)
+              TextButton(onPressed: () => _remove(context, d), child: Text(context.tr('cam_remove'))),
+            if (d.waiting) ...[
+              TextButton(onPressed: () => _decide(context, controller, d, false), child: Text(context.tr('cam_deny'))),
+              FilledButton(onPressed: () => _decide(context, controller, d, true), child: Text(context.tr('cam_allow'))),
+            ],
+          ]),
+        ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(context.tr('cam_approval')),
+        subtitle: Text(context.tr('cam_approval_sub')),
+        value: controller.approval,
+        onChanged: (v) => controller.setApproval(v).catchError((Object _) {
+          if (context.mounted) toast(context, context.tr('cam_action_failed'));
+        }),
+      ),
+    ]);
   }
 }

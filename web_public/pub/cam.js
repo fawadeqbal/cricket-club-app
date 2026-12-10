@@ -54,6 +54,41 @@
       return r.json();
     });
   }
+  // This device's key: random, kept in this browser. A secure link only
+  // goes live from a device the scorer allowed (by QR or by approving it),
+  // and the relay checks the key before taking the picture.
+  function deviceKey() {
+    var k = '';
+    try { k = localStorage.getItem('cam_key') || ''; } catch (e) { /* private mode */ }
+    if (/^[0-9a-f]{64}$/.test(k)) return k;
+    var a = new Uint8Array(32);
+    crypto.getRandomValues(a);
+    k = Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+    try { localStorage.setItem('cam_key', k); } catch (e) { /* kept for this visit */ }
+    return k;
+  }
+  var KEY = deviceKey();
+  function deviceName() {
+    var ua = navigator.userAgent;
+    var dev = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android phone'
+      : /Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows laptop' : 'Browser';
+    var br = /Edg\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /CriOS|Chrome\//.test(ua) ? 'Chrome'
+      : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : '';
+    return br ? dev + ' · ' + br : dev;
+  }
+  // The pairing QR on the scorer's phone opens /cam/#pair-XXXXXXXX.
+  function pairCode() {
+    var m = /^#?pair[-=]([0-9A-Za-z]{8})$/.exec(location.hash || '');
+    return m ? m[1].toUpperCase() : '';
+  }
+  // Calls the keyed version of a function; the old one if Supabase doesn't
+  // have it yet.
+  function rpcKeyed(fn, args, oldArgs) {
+    return rpc(fn, args).catch(function (e) {
+      if (oldArgs && /HTTP 404/.test(String(e && e.message))) return rpc(fn, oldArgs);
+      throw e;
+    });
+  }
   function token() {
     var h = (location.hash || '').replace(/^#/, '');
     var q = new URLSearchParams(location.search).get('k');
@@ -66,7 +101,9 @@
     saver: { label: 'Data saver, up to 480p', kbps: 1200, scale: 1.5 }
   };
   var S = {
-    token: token(),
+    pair: pairCode(),
+    device: null,       // {status: waiting | allowed | denied | removed, code} on a secure link
+    token: pairCode() ? '' : token(),
     full: false,        // picture fills the screen
     screen: 'loading',  // loading | missing | ended | unsupported | setup | live | done
     info: null,         // camera_join answer
@@ -227,7 +264,7 @@
   // ------------------------------------------------------------- WebRTC (WHIP)
   function whipEndpoint() {
     var base = String((S.info && S.info.relay) || CFG.relay || '').replace(/\/+$/, '');
-    return base + '/cam_' + S.token + '/whip';
+    return base + '/cam_' + S.token + '/whip' + (S.info && S.info.secure ? '?key=' + KEY : '');
   }
 
   function gathered(p, ms) {
@@ -383,11 +420,19 @@
   }
   var reporting = false;
   function report() {
-    if (reporting || !S.info || S.screen === 'missing' || S.screen === 'ended') return;
+    if (reporting || !S.info || /^(missing|ended|approve|removed|expired|taken|busy)$/.test(S.screen)) return;
     reporting = true;
-    rpc('camera_report', { p_token: S.token, p_state: reportState(), p_camera: cameraInfo(), p_seq: S.seq })
+    var args = { p_token: S.token, p_state: reportState(), p_camera: cameraInfo(), p_seq: S.seq };
+    rpcKeyed('camera_report', Object.assign({ p_key: KEY }, args), args)
       .then(function (d) {
         S.reportOk = Date.now();
+        if (d && d.device && d.device.status !== 'allowed') {
+          // The scorer removed this camera (or never allowed it).
+          S.device = d.device;
+          if (S.screen === 'live') end('removed');
+          else show(d.device.status === 'waiting' ? 'approve' : 'removed');
+          return;
+        }
         if (!d || d.state === 'missing') { if (S.club) end('scorer'); else show('missing'); return; }
         if (d.state === 'ended') { if (S.screen === 'live') end('scorer'); return; }
         var redraw = false;
@@ -806,13 +851,37 @@
         : fullPage('This camera link doesn\'t work', 'Check that you opened the whole link, or ask the scorer to send a new one.');
       return;
     }
+    if (S.screen === 'approve') {
+      var code = (S.device && S.device.code) || '';
+      app.innerHTML = '<div class="msg"><div class="ill">' + icon('info', 'l') + '</div>' +
+        '<h1 class="sg">Waiting for the scorer to allow this camera</h1>' +
+        '<p>The scorer sees <b>' + esc(deviceName()) + '</b> in the app with this code. Check that it matches.</p>' +
+        '<div class="sg" style="display:inline-block;margin-top:16px;padding:10px 22px;border-radius:14px;background:#fff;' +
+        'box-shadow:0 1px 3px rgba(0,0,0,.08);font-size:44px;font-weight:700;letter-spacing:10px;color:#0F5C46">' + esc(code) + '</div></div>';
+      return;
+    }
+    if (S.screen === 'removed') {
+      app.innerHTML = fullPage('This camera isn\'t allowed', 'The scorer didn\'t allow this device, or removed it. Ask them to show you the pairing QR.');
+      return;
+    }
+    if (S.screen === 'expired') {
+      app.innerHTML = S.pair
+        ? fullPage('This QR code has expired', 'A pairing QR works once, for 2 minutes. Ask the scorer to show a new one.')
+        : fullPage('This camera link has expired', 'Ask the scorer to send the link again, or to show you the pairing QR.');
+      return;
+    }
+    if (S.screen === 'taken' || S.screen === 'busy') {
+      app.innerHTML = fullPage('Another camera is filming this match', 'Only one camera can film a match. If this phone should take over, the scorer removes the other one in the app first.');
+      return;
+    }
     if (S.screen === 'unsupported') { app.innerHTML = fullPage('This browser can\'t stream', 'Open the link in Chrome, Edge or Safari, on a phone or laptop.'); return; }
     if (S.screen === 'ended') {
       app.innerHTML = fullPage('This stream has ended', 'The scorer stopped this camera link. Ask them for a new one to film again.');
       return;
     }
     if (S.screen === 'done') {
-      var by = S.endedBy === 'scorer' ? 'The scorer stopped the stream.' : 'You ended the stream.';
+      var by = S.endedBy === 'scorer' ? 'The scorer stopped the stream.'
+        : S.endedBy === 'removed' ? 'The scorer removed this camera.' : 'You ended the stream.';
       app.innerHTML = '<div class="msg done"><div class="ill ok">' + icon('check', 'l') + '</div><h1 class="sg">Stream ended</h1>' +
         '<p>' + by + ' Facebook keeps the video on ' + esc(dest()) + '.</p>' +
         '<div class="tiles"><div><b class="num">' + clock(S.onAir) + '</b><span>On air</span></div>' +
@@ -864,11 +933,21 @@
   function start() {
     if (!window.RTCPeerConnection || !out.captureStream) { show('unsupported'); return; }
     if (S.club) { render(); clubStart(); return; }
-    if (!S.token || S.token.length !== 10) { show('missing'); return; }
+    if (!S.pair && (!S.token || S.token.length !== 10)) { show('missing'); return; }
     render();
-    rpc('camera_join', { p_token: S.token }).then(function (d) {
+    joinLink().then(function (d) {
       if (!d || d.state === 'missing') return show('missing');
       if (d.state === 'ended') return show('ended');
+      if (d.state === 'expired' || d.state === 'taken' || d.state === 'busy') return show(d.state);
+      if (d.token) {
+        // Paired by QR: from now on this device opens the link itself, and
+        // a reload doesn't need the (used) code.
+        S.token = d.token; S.pair = '';
+        try { history.replaceState(null, '', location.pathname + location.search + '#' + d.token); } catch (e) { /* fine */ }
+      }
+      S.device = d.device || null;
+      if (S.device && S.device.status === 'waiting') { S.info = d; show('approve'); waitApproval(); return; }
+      if (S.device && S.device.status !== 'allowed') return show('removed');
       S.info = d;
       S.overlay = d.overlay || null; S.seq = d.overlay_seq == null ? -1 : d.overlay_seq;
       S.strip = d.show_strip !== false; S.popups = d.show_popups !== false;
@@ -886,6 +965,24 @@
       app.innerHTML = fullPage('Couldn\'t open the camera link', 'Check the internet connection on this device.') +
         '<div class="msg"><button type="button" class="btn primary" data-act="reload">Try again</button></div>';
     });
+  }
+  function joinLink() {
+    var name = deviceName();
+    if (S.pair) return rpc('camera_pair', { p_code: S.pair, p_key: KEY, p_device: name });
+    return rpcKeyed('camera_join', { p_token: S.token, p_key: KEY, p_device: name }, { p_token: S.token });
+  }
+  // Waiting for the scorer to allow this device: ask again every 2 s, then
+  // carry on to the camera set-up as if just opened.
+  function waitApproval() {
+    setTimeout(function () {
+      if (S.screen !== 'approve') return;
+      joinLink().then(function (d) {
+        var st = d && d.device && d.device.status;
+        if (!d || d.state !== 'ok') { start(); return; }
+        if (st === 'waiting') { waitApproval(); return; }
+        start();
+      }).catch(waitApproval);
+    }, 2000);
   }
   function watchBattery() {
     if (navigator.getBattery) navigator.getBattery().then(function (b) {

@@ -92,6 +92,10 @@ connect a page or profile. To let any club connect:
 Under **App Review › Permissions and features**, request **Advanced Access** for:
 
 - `pages_show_list`, `pages_read_engagement`, `pages_manage_posts` (pages)
+- `pages_manage_engagement` (pages: like, answer and hide comments on the
+  live video, and comment as the page, from the app's Fans screen). Until
+  it's granted, only people with a role on the Meta app can use those
+  buttons; everyone else gets "Facebook didn't take it".
 - `publish_video` and the **Live Video API** feature (profiles)
 
 For each one, Meta asks for:

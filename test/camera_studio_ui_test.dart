@@ -55,4 +55,60 @@ void main() {
     c.dispose();
     await t.pumpWidget(const SizedBox());
   });
+
+  testWidgets('another phone directing: view only, with Take over', (t) async {
+    final c = await setUp(t);
+    c.active!.update({'director': 'phoneB-000000', 'director_name': 'Bilal', 'director_seen_at': ago(5)});
+    await t.pumpWidget(host(CameraLinkBar(controller: c, onCreate: () {}, onManage: () {}, onResend: () {})));
+    expect(find.text('Bilal is running the live'), findsOneWidget);
+    expect(find.text('Take over'), findsOneWidget);
+
+    c.active!.update({'director_seen_at': ago(90)});
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text("Bilal's phone went quiet"), findsOneWidget);
+
+    await t.tap(find.text('Take over'));
+    await t.pumpAndSettle();
+    expect(find.text('Take over the live?'), findsOneWidget);
+    await t.runAsync(() async {
+      await t.tap(find.text('Take over').last);
+      await t.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await t.pump();
+    expect(c.directing, isTrue);
+    c.dispose();
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a phone waiting at the link: Allow from the bar, then it shows in Cameras', (t) async {
+    t.view.physicalSize = const Size(360, 740);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final db = FakeCameraDb();
+    final c = CameraLinkController(db, 'm', pollEvery: const Duration(hours: 1));
+    await t.runAsync(() async {
+      await c.init();
+      await c.create(destinationId: 'd1', title: 'Eagles vs Lions');
+      db.rows['cam1']!['secure'] = true;
+      db.opens('cam1', 'Android phone · Chrome');
+      await c.refresh();
+    });
+    await t.pumpWidget(host(CameraLinkBar(controller: c, onCreate: () {}, onManage: () {}, onResend: () {})));
+    expect(find.text('A camera wants to join'), findsOneWidget);
+    expect(find.textContaining('code 4801'), findsOneWidget);
+    await t.runAsync(() async {
+      await t.tap(find.text('Allow'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await t.pump();
+    expect(find.text('A camera wants to join'), findsNothing);
+
+    await t.pumpWidget(app(CameraManageSheet(controller: c, onResend: () {})));
+    expect(find.text('Cameras'), findsOneWidget);
+    expect(find.text('Can film · allowed by Fawad'), findsOneWidget);
+    expect(find.text('Remove'), findsOneWidget);
+    c.dispose();
+    await t.pumpWidget(const SizedBox());
+  });
 }

@@ -941,6 +941,7 @@
     if (set.comments === 'all') {
       // The newest comments, gone again three minutes after they were written.
       var fresh = (fans.latest || []).filter(function (it) {
+        if (it.hidden) return false; // the scorer hid it on Facebook
         var at = it.at ? Date.parse(it.at) : NaN;
         return isNaN(at) || now - at < 180000;
       });

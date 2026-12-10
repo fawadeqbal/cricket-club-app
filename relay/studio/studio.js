@@ -30,6 +30,7 @@
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const { createCanvas, ImageData, GlobalFonts } = require('@napi-rs/canvas');
 
 const Strip = require(process.env.STRIP_JS || path.join(__dirname, 'strip.js'));
@@ -46,7 +47,11 @@ const KEYINT_S = +(process.env.KEYINT_S || 2);
 const HOLD_MS = +(process.env.HOLD_MS || 15000); // last picture held this long, then the score screen
 const STALL_MS = +(process.env.STALL_MS || 1500); // no new camera frame this long = camera dropped
 const STABLE_MS = +(process.env.STABLE_MS || 20000); // after flapping, camera must be steady this long
-const FEED_MS = +(process.env.FEED_MS || 1000);
+const FEED_MS = +(process.env.FEED_MS || 500);
+// The club's own live page: the same picture, also published to MediaMTX as
+// watch_<id> for browsers to play over WebRTC with under a second of delay.
+const WATCH = process.env.WATCH !== '0';
+const FB_STREAM = (process.env.FB_STREAM || 'https://streaming-graph.facebook.com').replace(/\/$/, '');
 // For tests: send to this address instead of asking Supabase, and use this
 // fixed feed instead of studio_feed().
 const TARGET_OVERRIDE = process.env.TARGET_OVERRIDE || '';
@@ -188,13 +193,27 @@ class Encoder {
       '-probesize', '32', '-analyzeduration', '0', '-thread_queue_size', '64',
       '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', 'pipe:3',
       '-map', '0:v', '-map', '1:a',
-      '-c:v', 'libx264', '-preset', X264_PRESET, '-tune', 'zerolatency', '-profile:v', 'high', '-level', '4.0',
+      // Main profile, no B-frames (zerolatency): Facebook takes it, and so
+      // do browsers over WebRTC on the club's live page.
+      '-c:v', 'libx264', '-preset', X264_PRESET, '-tune', 'zerolatency', '-profile:v', 'main', '-level', '4.0',
       '-pix_fmt', 'yuv420p', '-b:v', `${VIDEO_KBPS}k`, '-maxrate', `${VIDEO_KBPS}k`, '-bufsize', `${VIDEO_KBPS}k`,
       '-g', String(g), '-keyint_min', String(g), '-sc_threshold', '0', '-threads', '2',
-      '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2',
-      '-flvflags', 'no_duration_filesize',
-      '-f', /\.(mp4|mkv|flv)$/.test(target) ? (target.endsWith('.mp4') ? 'mp4' : target.endsWith('.mkv') ? 'matroska' : 'flv') : 'flv',
-      target];
+      '-c:a:0', 'aac', '-b:a:0', '128k', '-ar', '48000', '-ac', '2'];
+    const fmt = /\.(mp4|mkv|flv)$/.test(target) ? (target.endsWith('.mp4') ? 'mp4' : target.endsWith('.mkv') ? 'matroska' : 'flv') : 'flv';
+    if (WATCH) {
+      // One picture encode, two outputs: Facebook (AAC sound) and the club
+      // page (Opus sound, which WebRTC needs). The club page's output may
+      // fail without taking Facebook down.
+      args.push('-map', '1:a', '-c:a:1', 'libopus', '-b:a:1', '96k',
+        // tee doesn't ask the encoders for the headers its outputs need.
+        '-flags', '+global_header',
+        '-f', 'tee',
+        // (tee reads the quotes twice, hence the backslashes)
+        `[f=${fmt}:onfail=abort:select=\\'v:0,a:0\\'${fmt === 'flv' ? ':flvflags=no_duration_filesize' : ''}]${target}|` +
+        `[f=rtsp:rtsp_transport=tcp:onfail=ignore:select=\\'v:0,a:1\\']${RTSP}/${this.studio.watchPath}`);
+    } else {
+      args.push('-flvflags', 'no_duration_filesize', '-f', fmt, target);
+    }
     const p = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe', 'pipe'] });
     this.proc = p; this.startedAt = Date.now(); this.tail = [];
     p.stdin.on('error', () => {});
@@ -242,20 +261,114 @@ class Encoder {
   }
 }
 
+// ------------------------------------------------------------------ fans
+
+/** Follows the live video's comments as Facebook streams them (Server-Sent
+ *  Events from streaming-graph) and hands them to Supabase about once a
+ *  second, so the scorer and the video see a comment within seconds rather
+ *  than at the next once-a-minute read. Also asks Supabase to read viewers
+ *  and reactions every 20 s, camera or not. */
+class FanFollower {
+  constructor(studio) {
+    this.studio = studio;
+    this.abort = null;
+    this.source = null; // {live_id, access_token}
+    this.sourceAt = 0;
+    this.batch = [];
+    this.failures = 0;
+    this.nextTry = 0;
+    this.fansAt = 0;
+    this.connected = false;
+  }
+
+  async tick() {
+    const st = this.studio, now = Date.now();
+    if (st.ended || TARGET_OVERRIDE) return;
+    if (now - this.fansAt > 20000) {
+      this.fansAt = now;
+      rpc('studio_fans', { p_token: st.token, p_secret: RELAY_SECRET }).catch(() => {});
+    }
+    if (this.batch.length) {
+      const items = this.batch.splice(0, 200);
+      rpc('studio_comments', { p_token: st.token, p_secret: RELAY_SECRET, p_items: items })
+        .catch((e) => log(short(st.token), 'studio_comments failed:', e.message));
+    }
+    if (this.abort || now < this.nextTry) return;
+    if (!this.source || now - this.sourceAt > 60000) {
+      this.sourceAt = now;
+      try { this.source = await rpc('studio_comment_source', { p_token: st.token, p_secret: RELAY_SECRET }); } catch (e) { this.source = null; }
+    }
+    if (this.source && this.source.live_id && !this.abort) this.follow(this.source);
+  }
+
+  async follow(src) {
+    const ctl = new AbortController();
+    this.abort = ctl;
+    const url = `${FB_STREAM}/${encodeURIComponent(src.live_id)}/live_comments` +
+      `?access_token=${encodeURIComponent(src.access_token)}&comment_rate=ten_per_second` +
+      `&fields=${encodeURIComponent('from{name,id},message,created_time')}`;
+    try {
+      const res = await fetch(url, { signal: ctl.signal, headers: { Accept: 'text/event-stream' } });
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      if (!this.connected) log(short(this.studio.token), 'following comments live');
+      this.connected = true;
+      this.failures = 0;
+      const dec = new TextDecoder();
+      let buf = '';
+      for await (const chunk of res.body) {
+        buf += dec.decode(chunk, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (!line.startsWith('data:')) continue;
+          try {
+            const c = JSON.parse(line.slice(5).trim());
+            if (c && c.id) this.batch.push({ id: c.id, message: c.message || '', created_time: c.created_time, from: c.from || null });
+          } catch (e) { /* keep-alive or partial */ }
+        }
+      }
+      throw new Error('stream closed');
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      this.failures++;
+      this.connected = false;
+      // A token or video that no longer works: ask Supabase again next time.
+      this.source = null;
+      this.nextTry = Date.now() + Math.min(60000, 2000 * 2 ** Math.min(this.failures, 5));
+      if (this.failures <= 3 || this.failures % 10 === 0) log(short(this.studio.token), 'comment stream:', e.message.slice(0, 120));
+    } finally {
+      if (this.abort === ctl) this.abort = null;
+    }
+  }
+
+  stop() {
+    if (this.abort) { try { this.abort.abort(); } catch (e) { /* done */ } }
+    this.abort = null;
+  }
+}
+
 // ------------------------------------------------------------------ studio
 
 const SILENCE = Buffer.alloc(AUDIO_FRAME);
+// The camera's corner during the innings break and result card: clear of
+// the LIVE chips (top left) and the fans card (right), above the card.
+const PIP = { x: 32, y: 84, w: 512, h: 288 };
 
 class Studio {
   constructor(token) {
     this.token = token;
     this.ended = false;
+    // Not the token (that lets a camera in): a name only the studio and
+    // Supabase's public_watch() can work out from it.
+    this.watchPath = 'watch_' + crypto.createHash('sha256').update(token).digest('hex').slice(0, 16);
     this.target = null;
     this.feed = null; // last studio_feed answer
     this.seq = -1;
     this.stage = Strip.stage ? Strip.stage() : null;
     this.camera = new CameraIn(token);
     this.encoder = new Encoder(this);
+    this.fans = new FanFollower(this);
     this.canvas = createCanvas(W, H);
     this.ctx = this.canvas.getContext('2d');
     this.held = createCanvas(W, H); // the last good camera picture
@@ -351,14 +464,29 @@ class Studio {
     c.globalAlpha = 1;
     let scoreScreen = false;
     if (this.bg === 'camera') {
-      c.putImageData(new ImageData(new Uint8ClampedArray(this.camera.frame.buffer, this.camera.frame.byteOffset, FRAME), W, H), 0, 0);
-      this.heldCtx.drawImage(this.canvas, 0, 0); this.hasHeld = true;
-      // Coming back from the score screen: the picture fades in over 1 s.
-      const fade = (now - this.backAt) / 1000;
-      if (this.backAt && fade < 1) {
-        c.save(); c.globalAlpha = 1 - fade;
-        Strip.background(c); if (d) Strip.scoreScreen(c, d);
+      this.heldCtx.putImageData(new ImageData(new Uint8ClampedArray(this.camera.frame.buffer, this.camera.frame.byteOffset, FRAME), W, H), 0, 0);
+      this.hasHeld = true;
+      if (d && d.card) {
+        // Innings break or result: the card takes the screen and the
+        // camera goes small, top left, above the card.
+        Strip.background(c);
+        c.save();
+        c.shadowColor = 'rgba(0,0,0,0.45)'; c.shadowBlur = 24; c.shadowOffsetY = 6;
+        c.beginPath(); c.roundRect(PIP.x, PIP.y, PIP.w, PIP.h, 12);
+        c.fillStyle = '#000'; c.fill();
         c.restore();
+        c.save(); c.beginPath(); c.roundRect(PIP.x, PIP.y, PIP.w, PIP.h, 12); c.clip();
+        c.drawImage(this.held, PIP.x, PIP.y, PIP.w, PIP.h);
+        c.restore();
+      } else {
+        c.drawImage(this.held, 0, 0);
+        // Coming back from the score screen: the picture fades in over 1 s.
+        const fade = (now - this.backAt) / 1000;
+        if (this.backAt && fade < 1) {
+          c.save(); c.globalAlpha = 1 - fade;
+          Strip.background(c); if (d) Strip.scoreScreen(c, d);
+          c.restore();
+        }
       }
     } else if (this.bg === 'held') {
       c.drawImage(this.held, 0, 0);
@@ -378,8 +506,11 @@ class Studio {
       });
     }
     if (!d) Strip.note(c, 'Starting soon', 'dark');
-    // Status note, top centre.
+    // Status note, top centre: the camera's state first, then the scorer's
+    // note for viewers (rain, drinks), then "pictures back soon".
+    const note = this.feed && typeof this.feed.note === 'string' ? this.feed.note.trim().slice(0, 80) : '';
     if (this.bg === 'held') Strip.note(c, 'Camera reconnecting… score stays live', 'amber');
+    else if (this.bg === 'score' && note) Strip.note(c, note, 'dark');
     else if (this.bg === 'score' && this.mode !== 'score' && this.hasHeld) Strip.note(c, 'Pictures back soon · live score continues', 'dark');
     else if (this.bg === 'camera' && this.backAt && now - this.backAt < 3000) {
       Strip.note(c, '✓ Pictures back', 'green', Math.min(1, (3000 - (now - this.backAt)) / 500));
@@ -428,6 +559,7 @@ class Studio {
       }
     } else if (!this.target && TARGET_OVERRIDE) this.target = TARGET_OVERRIDE;
     this.report();
+    this.fans.tick().catch(() => {});
   }
 
   /** Tells the scorer's phone what viewers see: on a change, and every 20 s
@@ -451,6 +583,7 @@ class Studio {
     log(short(this.token), 'studio ending:', why);
     this.camera.stop();
     this.encoder.stop();
+    this.fans.stop();
     this.setOutput('idle', why);
     this.report(true);
   }

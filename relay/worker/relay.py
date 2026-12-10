@@ -29,6 +29,7 @@ import urllib.error
 import urllib.request
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "")
@@ -42,6 +43,7 @@ VIDEO_KBPS = int(os.environ.get("VIDEO_KBPS", "2500"))
 FPS = int(os.environ.get("FPS", "30"))
 
 NAME = re.compile(r"^cam_([0-9A-Z]{10})$")
+WATCH = re.compile(r"^watch_[0-9a-f]{16}$")
 AUDIO = ("opus", "mpeg-4 audio", "aac", "g711", "g722", "lpcm", "mpeg-1/2 audio", "ac-3")
 
 
@@ -67,22 +69,37 @@ def rpc(fn, args, timeout=6):
         return json.loads(body) if body else None
 
 
-_checks = {}  # token -> (ok, at)
+_checks = {}  # (token, key) -> (ok, at)
 _checks_lock = threading.Lock()
+keys = {}  # token -> the device key its page published with
 
 
-def token_ok(token, max_age=20):
+def check(token, key):
+    """relay_check(): with the device key when the page sent one (secure
+    links need it); the old one-argument call if Supabase doesn't know the
+    two-argument one yet."""
+    if key:
+        try:
+            return rpc("relay_check", {"p_token": token, "p_key": key}) is True
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+    return rpc("relay_check", {"p_token": token}) is True
+
+
+def token_ok(token, key=None, max_age=20):
+    at = (token, key or "")
     with _checks_lock:
-        hit = _checks.get(token)
+        hit = _checks.get(at)
     if hit and hit[0] and time.time() - hit[1] < max_age:
         return True
     try:
-        ok = rpc("relay_check", {"p_token": token}) is True
+        ok = check(token, key)
     except Exception as e:  # Supabase down: keep a stream that was allowed going
         log("relay_check failed:", e)
         ok = bool(hit and hit[0] and time.time() - hit[1] < 300)
     with _checks_lock:
-        _checks[token] = (ok, time.time())
+        _checks[at] = (ok, time.time())
     return ok
 
 
@@ -107,13 +124,26 @@ def allowed(body):
     action = body.get("action")
     path = body.get("path") or ""
     ip = body.get("ip") or ""
+    proto = body.get("protocol") or ""
+    # The club's live page: anyone may watch the studio's picture over WebRTC;
+    # only the studio (private network) may publish it.
+    if WATCH.match(path):
+        if action == "read":
+            return proto == "webrtc" or private_ip(ip)
+        if action == "publish":
+            return private_ip(ip)
+        return False
     if action in ("read", "api"):
         return private_ip(ip)
     if action == "publish":
         m = NAME.match(path)
         if not m or (body.get("protocol") or "webrtc") != "webrtc":
             return False
-        return token_ok(m.group(1))
+        key = (parse_qs(body.get("query") or "").get("key") or [""])[0][:128]
+        ok = token_ok(m.group(1), key)
+        if ok:
+            keys[m.group(1)] = key
+        return ok
     return False
 
 
@@ -289,9 +319,36 @@ def studio_on():
     return _studio[0]
 
 
+dropped = set()  # paths the guard kicked off
+
+
+def guard():
+    """Every 10 s, studio on or off: each camera on air must still be
+    allowed (link not ended, device not removed in Manage). One that isn't is
+    kicked off MediaMTX at once."""
+    while True:
+        time.sleep(10)
+        try:
+            items = api_get("/v3/paths/list?itemsPerPage=200").get("items") or []
+        except Exception as e:
+            log("mediamtx api:", e)
+            continue
+        for it in items:
+            m = NAME.match(it.get("name") or "")
+            if not m or not it.get("ready"):
+                continue
+            token = m.group(1)
+            if not token_ok(token, keys.get(token), max_age=0):
+                log(short(token), "not allowed any more (link ended or camera removed), dropping it")
+                kick(it)
+                dropped.add(it["name"])
+                keys.pop(token, None)
+
+
 def supervise():
     while True:
         if studio_on():
+            dropped.clear()
             with streams_lock:
                 for name in list(streams):
                     s = streams.pop(name)
@@ -314,16 +371,14 @@ def supervise():
                 s = streams.get(name)
                 if s is None:
                     s = streams[name] = Stream(name, token)
-                # Every 30 s, make sure the scorer hasn't ended the link.
-                if time.time() - s.checked > 30:
-                    s.checked = time.time()
-                    if not token_ok(token, max_age=0):
-                        log(short(token), "link ended, stopping")
-                        s.stop()
-                        kick(it)
-                        s.set_state("idle", "Link ended")
-                        del streams[name]
-                        continue
+                # The guard below drops a camera whose link ended or whose
+                # device was removed; stop sending it too.
+                if name in dropped:
+                    dropped.discard(name)
+                    s.stop()
+                    s.set_state("idle", "Link ended")
+                    del streams[name]
+                    continue
                 tracks = [t if isinstance(t, str) else (t.get("codec") or "") for t in (it.get("tracks") or [])]
                 s.tick(tracks)
             for name in [n for n in streams if n not in ready]:
@@ -341,6 +396,7 @@ def main():
         sys.exit(1)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     threading.Thread(target=supervise, daemon=True).start()
+    threading.Thread(target=guard, daemon=True).start()
     log(f"relay worker on :{PORT}, video {VIDEO_MODE}/{X264_PRESET} {VIDEO_KBPS}k (off while the studio is on)")
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 

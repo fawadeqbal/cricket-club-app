@@ -75,6 +75,102 @@ void main() {
     c.dispose();
   });
 
+  test('one phone directs; another watches, then takes over', () async {
+    final db = FakeCameraDb();
+    final a = CameraLinkController(db, 'match1', pollEvery: const Duration(hours: 1));
+    await a.init();
+    a.deviceId = 'phoneA-000000';
+    await a.create(destinationId: 'd1', title: 'Eagles vs Lions');
+    a.pushOverlay({'score': 4});
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(db.rows['cam1']!['director'], 'phoneA-000000');
+    expect(a.directing, isTrue);
+
+    final b = CameraLinkController(db, 'match1', pollEvery: const Duration(hours: 1));
+    await b.init();
+    b.deviceId = 'phoneB-000000';
+    expect(b.viewOnly, isTrue);
+    b.pushOverlay({'score': 99}); // kept for Take over, not sent
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(db.rows['cam1']!['overlay'], {'score': 4});
+
+    await b.takeOver();
+    expect(db.rows['cam1']!['director'], 'phoneB-000000');
+    expect(db.rows['cam1']!['overlay'], {'score': 99});
+    expect(b.directing, isTrue);
+    await a.refresh();
+    expect(a.viewOnly, isTrue);
+    a.pushOverlay({'score': 5}); // the old phone's balls no longer go on
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(db.rows['cam1']!['overlay'], {'score': 99});
+
+    // B's phone dies: after a quiet minute A carries on with its next ball.
+    db.rows['cam1']!['director_seen_at'] = ago(90);
+    await a.refresh();
+    expect(a.viewOnly, isFalse);
+    a.pushOverlay({'score': 6});
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(db.rows['cam1']!['director'], 'phoneA-000000');
+    expect(db.rows['cam1']!['overlay'], {'score': 6});
+    a.dispose();
+    b.dispose();
+  });
+
+  test('a strip that waited offline loses its old pop-up', () async {
+    final db = FakeCameraDb();
+    final c = CameraLinkController(db, 'match1', pollEvery: const Duration(hours: 1));
+    await c.init();
+    await c.create(destinationId: 'd1', title: 'Eagles vs Lions');
+    c.staleMoment = Duration.zero;
+    c.pushOverlay({'score': 10, 'popup': {'kind': 'six'}, 'moment': {'kind': 'bat'}});
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(db.rows['cam1']!['overlay'], {'score': 10});
+    c.dispose();
+  });
+
+  test('the note for viewers is one short line', () async {
+    final db = FakeCameraDb();
+    final c = CameraLinkController(db, 'match1', pollEvery: const Duration(hours: 1));
+    await c.init();
+    await c.create(destinationId: 'd1', title: 'Eagles vs Lions');
+    await c.setNote('  Rain delay, back at 4:30  ');
+    expect(db.rows['cam1']!['note'], 'Rain delay, back at 4:30');
+    await c.setNote('x' * 200);
+    expect((db.rows['cam1']!['note'] as String).length, 80);
+    c.dispose();
+  });
+
+  test('known cameras: a new link is secure; the scorer allows, denies and removes', () async {
+    final db = FakeCameraDb();
+    final c = CameraLinkController(db, 'match1', pollEvery: const Duration(hours: 1));
+    await c.init();
+    final l = await c.create(destinationId: 'd1', title: 'Eagles vs Lions');
+    expect(db.rows['cam1']!['secure'], isTrue);
+    expect(db.rows['cam1']!['approval'], isTrue);
+    expect(DateTime.parse(db.rows['cam1']!['join_until'] as String).difference(DateTime.now().toUtc()).inMinutes, inInclusiveRange(29, 30));
+    l.secure = true;
+
+    final p = await c.pairing();
+    expect(p!.url, contains('/cam/#pair-'));
+
+    final a = db.opens('cam1', 'Android phone · Chrome');
+    final b = db.opens('cam1', 'iPhone · Safari');
+    await c.refresh();
+    expect(c.asking, isNotNull);
+    expect(await c.allow(c.devices.firstWhere((d) => d.id == a['id'])), isTrue);
+    // Only one camera at a time: the second can't be allowed too.
+    expect(await c.allow(c.devices.firstWhere((d) => d.id == b['id'])), isFalse);
+    await c.deny(c.devices.firstWhere((d) => d.id == b['id']));
+    expect(c.asking, isNull);
+
+    await c.remove(c.devices.firstWhere((d) => d.id == a['id']));
+    expect(db.devices[a['id']]!['status'], 'removed');
+
+    await c.setApproval(false);
+    expect(db.rows['cam1']!['approval'], isFalse);
+    c.dispose();
+  });
+
   test('makes a link, sends the strip after balls, and ends it', () async {
     final db = FakeCameraDb();
     final c = CameraLinkController(db, 'match1', pollEvery: const Duration(hours: 1));

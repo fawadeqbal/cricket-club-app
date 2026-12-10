@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -35,6 +36,17 @@ class CameraLink {
   DateTime? onAirAt; // the scorer tapped Go live
   String background = 'auto'; // the scorer's choice: auto, camera or score
   Map<String, dynamic> studio = const {}; // what the studio shows: background, output, at
+  String note = ''; // one line for viewers on the score screen
+  // The director: the one scorer's phone whose strip goes on the stream.
+  // Known cameras: a secure link goes live only from a device the scorer
+  // allowed (pairing QR, or approving it), and new devices may join until
+  // joinUntil.
+  bool secure = false;
+  bool approval = true;
+  DateTime? joinUntil;
+  String? director; // that phone's device id
+  String? directorName;
+  DateTime? directorSeenAt;
 
   CameraLink({
     required this.id,
@@ -85,7 +97,19 @@ class CameraLink {
     onAirAt = _time(r['on_air_at']) ?? onAirAt;
     if (r['background'] is String) background = r['background'] as String;
     if (r['studio'] is Map) studio = Map<String, dynamic>.from(r['studio'] as Map);
+    if (r['note'] is String) note = r['note'] as String;
+    if (r['secure'] is bool) secure = r['secure'] as bool;
+    if (r['approval'] is bool) approval = r['approval'] as bool;
+    joinUntil = _time(r['join_until']) ?? joinUntil;
+    if (r.containsKey('director')) director = r['director'] as String?;
+    if (r['director_name'] is String) directorName = r['director_name'] as String;
+    directorSeenAt = _time(r['director_seen_at']) ?? directorSeenAt;
   }
+
+  /// The director's phone hasn't been heard from for a minute (app closed,
+  /// phone dead, no signal): any scorer's phone may carry on.
+  bool directorQuiet([DateTime? now]) =>
+      directorSeenAt == null || (now ?? DateTime.now()).difference(directorSeenAt!).inSeconds > 60;
 
   /// Whether the studio is sending this link to Facebook now: it reports at
   /// least every 20 s while it holds the stream.
@@ -159,6 +183,38 @@ class CameraLink {
   String get relayNote => '${relay['note'] ?? ''}';
 }
 
+/// A device that opened a secure camera link (a row of camera_devices).
+class CameraDevice {
+  final String id, name, code, via; // via: qr | link
+  final String status; // waiting | allowed | denied | removed
+  final String decidedName;
+  final DateTime? createdAt, lastSeenAt;
+  const CameraDevice({
+    required this.id,
+    required this.name,
+    required this.code,
+    required this.via,
+    required this.status,
+    this.decidedName = '',
+    this.createdAt,
+    this.lastSeenAt,
+  });
+
+  factory CameraDevice.fromRow(Map<String, dynamic> r) => CameraDevice(
+        id: '${r['id']}',
+        name: '${r['name'] ?? ''}'.trim(),
+        code: '${r['code'] ?? ''}',
+        via: '${r['via'] ?? 'link'}',
+        status: '${r['status'] ?? 'waiting'}',
+        decidedName: '${r['decided_name'] ?? ''}',
+        createdAt: CameraLink._time(r['created_at']),
+        lastSeenAt: CameraLink._time(r['last_seen_at']),
+      );
+
+  bool get waiting => status == 'waiting';
+  bool get allowed => status == 'allowed';
+}
+
 /// Keeps the scoring screen's camera link in step with the database: reads
 /// how the camera is doing every few seconds, and writes the score strip
 /// after every ball for the camera page to draw.
@@ -191,6 +247,47 @@ class CameraLinkController extends ChangeNotifier {
   /// score screen while the camera is away). Asked once at the start.
   bool studioOn = false;
 
+  /// Devices that opened the link (secure links only), newest first.
+  List<CameraDevice> devices = const [];
+
+  /// A device waiting for the scorer to allow it, if any.
+  CameraDevice? get asking => devices.where((d) => d.waiting).firstOrNull;
+
+  /// The scorer's choice for new links: a phone that opens the link waits
+  /// for approval. Kept on this phone.
+  bool approval = true;
+  static const _approvalKey = 'camera_approval';
+
+  /// How long a sent link lets new devices join.
+  static const joinFor = Duration(minutes: 30);
+
+  /// This phone, as the director channel knows it (kept on the phone).
+  String? deviceId;
+  static const _deviceKey = 'camera_device_id';
+
+  /// Another scorer's phone sends the strip: this one only watches until
+  /// the scorer takes over (or that phone goes quiet for a minute and this
+  /// one scores a ball).
+  bool get viewOnly {
+    final l = active;
+    return l != null && l.director != null && deviceId != null && l.director != deviceId && !l.directorQuiet();
+  }
+
+  /// This phone sends the strip.
+  bool get directing {
+    final l = active;
+    return l != null && deviceId != null && l.director == deviceId;
+  }
+
+  Map<String, dynamic>? _last; // the newest strip this phone made, for Take over
+  DateTime? _pendingAt; // when the strip not written yet was made
+  Timer? _beat;
+  static const beatEvery = Duration(seconds: 20);
+
+  /// Pop-ups and moments older than this are dropped from a strip that waited
+  /// offline: viewers get the score, not a four from two overs ago.
+  Duration staleMoment = const Duration(seconds: 30);
+
   /// The link to show: none once it has ended.
   CameraLink? get active => link == null || link!.status() == CameraStatus.ended ? null : link;
 
@@ -198,6 +295,7 @@ class CameraLinkController extends ChangeNotifier {
     if (!available) return;
     await _loadFanSettings();
     unawaited(_loadStudio());
+    await _loadDevice();
     try {
       final row = await repo.loadCameraLink(matchId);
       if (row != null) {
@@ -208,6 +306,22 @@ class CameraLinkController extends ChangeNotifier {
       }
     } catch (e) {
       debugPrint('camera link load failed: $e');
+    }
+  }
+
+  Future<void> _loadDevice() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      approval = prefs.getBool(_approvalKey) ?? true;
+      deviceId = prefs.getString(_deviceKey);
+      if (deviceId == null) {
+        final r = Random.secure();
+        deviceId = List.generate(16, (_) => r.nextInt(16).toRadixString(16)).join();
+        await prefs.setString(_deviceKey, deviceId!);
+      }
+    } catch (_) {
+      final r = Random();
+      deviceId ??= List.generate(16, (_) => r.nextInt(16).toRadixString(16)).join();
     }
   }
 
@@ -267,6 +381,23 @@ class CameraLinkController extends ChangeNotifier {
     _fansChanged();
   }
 
+  /// Likes, hides or answers a comment on Facebook, or comments as the club
+  /// (action: like, unlike, hide, unhide, reply, post). Null when done,
+  /// else what went wrong.
+  Future<String?> fanAct(String action, {FanComment? comment, String? message}) async {
+    final l = active;
+    if (l == null) return null;
+    try {
+      final r = await repo.fanAct(l.id, action, comment: comment?.id, message: message);
+      if (r == null) return '';
+      if (r['ok'] != true) return '${r['error'] ?? ''}';
+      await refresh();
+      return null;
+    } catch (e) {
+      return '';
+    }
+  }
+
   /// Starts a poll: fans answer by commenting a number.
   void startPoll(FanPoll p) {
     poll = p;
@@ -314,6 +445,9 @@ class CameraLinkController extends ChangeNotifier {
         'subtitle': subtitle.length > 160 ? subtitle.substring(0, 160) : subtitle,
         'overlay': ?overlay,
         if (overlay != null) 'overlay_seq': 1,
+        'secure': true,
+        'approval': approval,
+        'join_until': DateTime.now().add(joinFor).toUtc().toIso8601String(),
       });
       if (row == null) throw StateError('no camera links here');
       link = CameraLink.fromRow(row);
@@ -328,27 +462,95 @@ class CameraLinkController extends ChangeNotifier {
     }
   }
 
-  /// Sends the strip to the camera page, at most a few times a second.
+  /// Sends the strip to the camera page (or the studio), at most a few
+  /// times a second. Only the director's phone writes; another scorer's
+  /// phone keeps the strip for Take over.
   void pushOverlay(Map<String, dynamic> json) {
     if (active == null) return;
+    _last = json;
+    if (viewOnly) return;
     _pending = json;
+    _pendingAt = DateTime.now();
     _push ??= Timer(const Duration(milliseconds: 250), _flush);
   }
 
   Future<void> _flush() async {
     _push = null;
-    final l = active, json = _pending;
+    final l = active;
+    var json = _pending;
     if (l == null || json == null) return;
+    final madeAt = _pendingAt ?? DateTime.now();
     _pending = null;
-    final seq = l.seq + 1;
+    if (DateTime.now().difference(madeAt) > staleMoment) {
+      json = Map.of(json)
+        ..remove('popup')
+        ..remove('moment');
+    }
     try {
-      await repo.updateCameraLink(l.id, {'overlay': json, 'overlay_seq': seq});
-      l.seq = seq;
+      await _direct(l, json);
     } catch (e) {
       // Offline: try again shortly with the newest strip.
-      _pending ??= json;
+      if (_pending == null) {
+        _pending = json;
+        _pendingAt = madeAt;
+      }
       if (!_disposed) _push ??= Timer(const Duration(seconds: 3), _flush);
     }
+  }
+
+  /// Writes through the director channel: the strip goes on only if this
+  /// phone is (or may become) the director.
+  Future<bool> _direct(CameraLink l, Map<String, dynamic>? json, {bool take = false}) async {
+    if (deviceId == null) await _loadDevice();
+    final device = deviceId!;
+    final r = await repo.cameraDirect(l.id, device, overlay: json, seq: json == null ? null : l.seq + 1, take: take);
+    if (r == null) return false;
+    if (r['seq'] is int && (r['seq'] as int) > l.seq) l.seq = r['seq'] as int;
+    if (r['director_name'] is String) l.directorName = r['director_name'] as String;
+    final ok = r['ok'] == true;
+    if (ok) {
+      l.director = device;
+      l.directorSeenAt = DateTime.now();
+      _beat ??= Timer.periodic(beatEvery, (_) => _heartbeat());
+    } else {
+      if (r['director_seen_at'] != null) l.directorSeenAt = DateTime.tryParse('${r['director_seen_at']}')?.toLocal();
+      l.director = 'other';
+      _pending = null;
+    }
+    _notify();
+    return ok;
+  }
+
+  /// Tells the server this phone is still directing, so a quiet over doesn't
+  /// look like a phone that died.
+  Future<void> _heartbeat() async {
+    final l = active;
+    if (l == null || !directing || _pending != null) return;
+    try {
+      await _direct(l, null);
+    } catch (_) {
+      // Offline: the next ball or beat tries again.
+    }
+  }
+
+  /// Makes this phone the director: its strip goes on the stream now, and
+  /// the other phone becomes view only.
+  Future<void> takeOver() async {
+    final l = active;
+    if (l == null) return;
+    final ok = await _direct(l, _last, take: true);
+    if (!ok) throw StateError('take over refused');
+  }
+
+  /// One line for viewers on the score screen ("Rain delay, back at 4:30").
+  Future<void> setNote(String text) async {
+    final l = active;
+    if (l == null) return;
+    final t = text.trim();
+    final v = t.length > 80 ? t.substring(0, 80) : t;
+    await repo.updateCameraLink(l.id, {'note': v});
+    l.note = v;
+    _notify();
   }
 
   Future<void> setStrip({bool? strip, bool? popups}) async {
@@ -396,6 +598,78 @@ class CameraLinkController extends ChangeNotifier {
     }
   }
 
+  /// The pairing QR's address: a code that works once, for 2 minutes.
+  /// Null when the database can't pair (the QR then shows the link).
+  Future<({String url, DateTime until})?> pairing() async {
+    final l = active;
+    if (l == null) return null;
+    final r = await repo.cameraPairCode(l.id);
+    final code = r?['code'];
+    if (code is! String || code.isEmpty) return null;
+    l.secure = true;
+    final base = Env.publicUrl.endsWith('/') ? Env.publicUrl : '${Env.publicUrl}/';
+    return (
+      url: '${base}cam/#pair-$code',
+      until: DateTime.tryParse('${r?['until']}')?.toLocal() ?? DateTime.now().add(const Duration(minutes: 2)),
+    );
+  }
+
+  /// Sending the link again lets new devices join for another 30 minutes.
+  Future<void> renewJoin() async {
+    final l = active;
+    if (l == null || !l.secure) return;
+    l.joinUntil = DateTime.now().add(joinFor);
+    try {
+      await repo.updateCameraLink(l.id, {'join_until': l.joinUntil!.toUtc().toIso8601String()});
+    } catch (_) {
+      // The link still works for devices already allowed.
+    }
+  }
+
+  /// Whether a phone that opens the link must wait for the scorer. Kept as
+  /// this phone's choice for new links too.
+  Future<void> setApproval(bool on) async {
+    approval = on;
+    final l = active;
+    if (l != null) l.approval = on;
+    _notify();
+    try {
+      await (await SharedPreferences.getInstance()).setBool(_approvalKey, on);
+    } catch (_) {
+      // For this match only.
+    }
+    if (l != null) await repo.updateCameraLink(l.id, {'approval': on});
+  }
+
+  /// Lets a waiting device film. False when another one already may.
+  Future<bool> allow(CameraDevice d) async {
+    final r = await repo.cameraDecide(d.id, true);
+    await _loadDevices();
+    return r?['ok'] != false;
+  }
+
+  Future<void> deny(CameraDevice d) async {
+    await repo.cameraDecide(d.id, false);
+    await _loadDevices();
+  }
+
+  /// Ends a device's pass: it stops filming at once and can't come back.
+  Future<void> remove(CameraDevice d) async {
+    await repo.cameraRemove(d.id);
+    await _loadDevices();
+  }
+
+  Future<void> _loadDevices() async {
+    final l = active;
+    if (l == null || !l.secure) return;
+    try {
+      devices = [for (final r in await repo.cameraDevices(l.id)) CameraDevice.fromRow(r)];
+      _notify();
+    } catch (_) {
+      // Keep the last list.
+    }
+  }
+
   /// Ends the link [after] from now (a minute after the result), even if
   /// this phone is closed by then: the camera page stops at that time.
   Future<void> endAfter(Duration after) async {
@@ -437,6 +711,7 @@ class CameraLinkController extends ChangeNotifier {
         if (l.status() == CameraStatus.ended && l.endedAt != null) _poll?.cancel();
       }
       _notify();
+      await _loadDevices();
     } catch (_) {
       // Keep the last known state; the next poll tries again.
     }
@@ -451,6 +726,7 @@ class CameraLinkController extends ChangeNotifier {
     _disposed = true;
     _poll?.cancel();
     _push?.cancel();
+    _beat?.cancel();
     _shoutTimer?.cancel();
     if (_pending != null) unawaited(_flush());
     super.dispose();

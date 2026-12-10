@@ -43,7 +43,27 @@ camera page ─WebRTC─▶ MediaMTX ─RTSP─▶ camera decoder ─raw frames�
   failure restarts it (straight away, then every 2 s), on the same video.
 * The scorer's choice in `live_cameras.background` (auto, camera, score)
   forces the camera or the score screen. What the studio shows goes back in
-  `live_cameras.studio`.
+  `live_cameras.studio`, at least every 20 s.
+* `live_cameras.on_air_at` (the app's Go live) starts the stream before any
+  camera joins: "Starting soon", then the score screen.
+* The scorer's `live_cameras.note` ("Rain delay, back at 4:30") shows at the
+  top of the score screen.
+* At the innings break and the result, the card takes the screen and the
+  camera goes small, top left.
+* Known cameras: a link the app makes is secure. The camera page keeps a
+  random device key and sends it with the WHIP request (`?key=`); the worker
+  lets it publish only if `relay_check(token, key)` says that device is
+  allowed (paired by the app's QR, or approved by the scorer). Every 10 s the
+  worker checks each camera on air again and kicks one whose link ended or
+  whose device the scorer removed.
+* The club's live page: the encoder also publishes the finished picture (with
+  Opus sound) to MediaMTX as `watch_<first 16 hex of sha256(token)>`, which
+  anyone may play over WebRTC (WHEP) through the same Caddy address. The
+  public match page asks `public_watch(code)` every 15 s and plays it, about
+  a second behind the ground. `WATCH=0` in `.env` turns this off.
+* One scorer's phone at a time writes the strip, through `camera_direct()`.
+  Another scorer's phone is view only until it takes over, or until the
+  director's phone has been quiet for a minute.
 * Turn it on in Supabase (the worker then stops sending itself):
   ```sql
   update relay_private.config set studio = true where id = 1;
@@ -52,7 +72,8 @@ camera page ─WebRTC─▶ MediaMTX ─RTSP─▶ camera decoder ─raw frames�
   of its streams and the worker sends each camera itself again. Neither
   ends the Facebook live video; only an ended link does.
 
-Settings in `.env` (all optional): `FPS` (30), `VIDEO_KBPS` (2500),
+Settings in `.env` (all optional): `FEED_MS` (500, how often it reads the
+score), `FPS` (30), `VIDEO_KBPS` (2500),
 `X264_PRESET` (veryfast), `KEYINT_S` (2, Facebook wants 2 to 4), `HOLD_MS`
 (15000), `STALL_MS` (1500).
 
