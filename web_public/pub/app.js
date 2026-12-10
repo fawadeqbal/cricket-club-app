@@ -510,6 +510,7 @@
         return '<button type="button" class="chip' + (n === k ? ' on' : '') + '" data-inn="' + n + '">' + esc((x.super_over ? soName(x.super_over) + ' · ' : '') + x.team + ' ' + x.score + '/' + x.wkts) + '</button>';
       }).join('') + '</div>';
     }
+    out += inningsHero(c, inns, k);
     var bats = (i.batting || []).map(function (b) { return Object.assign({ star: b.striker }, b); });
     var e = i.extras || {};
     var ex = ['b', 'lb', 'w', 'nb', 'pen'].filter(function (x) { return e[x]; }).map(function (x) { return x + ' ' + e[x]; }).join(', ');
@@ -532,6 +533,47 @@
     if (c.toss) out += '<div class="sub">Toss: ' + esc(c.toss) + '</div>';
     if (withSquads && c.squads) out += squadsCard(c, true);
     return out;
+  }
+  // The same innings summary as the app: a green hero with a badge, the team,
+  // the big score and the target or result, then four highlight tiles.
+  function inningsLine(c, inns, k) {
+    var i = inns[k], prev = inns[k - 1], last = k === inns.length - 1;
+    if (k % 2 === 0) {
+      if (!i.complete) return null;
+      var next = inns[k + 1];
+      return { head: 'Target ' + (i.score + 1), sub: next ? next.team + ' chasing' : null };
+    }
+    if (!prev) return null;
+    var t = prev.score + 1;
+    if (!i.complete) return { head: i.team + ' need ' + Math.max(0, t - i.score) + ' to win', sub: null };
+    if (last && c.result) return { head: c.result, sub: null };
+    if (i.score === prev.score) return { head: i.super_over ? 'Super Over tied' : 'Match tied', sub: null };
+    if (i.score > prev.score) return { head: i.team + ' won', sub: null };
+    var d = prev.score - i.score;
+    return { head: prev.team + ' won by ' + d + ' run' + (d === 1 ? '' : 's'), sub: null };
+  }
+  function inningsHero(c, inns, k) {
+    var i = inns[k], l = inningsLine(c, inns, k);
+    var badge = i.super_over ? soName(i.super_over) : 'Innings ' + (k + 1);
+    var bat = i.batting || [], bowl = i.bowling || [];
+    var top = bat.reduce(function (a, b) { return !a || b.r > a.r || (b.r === a.r && b.b < a.b) ? b : a; }, null);
+    var best = bowl.reduce(function (a, b) { return !a || b.w > a.w || (b.w === a.w && b.r < a.r) ? b : a; }, null);
+    var fours = bat.reduce(function (a, b) { return a + (b['4s'] || 0); }, 0);
+    var sixes = bat.reduce(function (a, b) { return a + (b['6s'] || 0); }, 0);
+    var tiles = [
+      ['Top score', top ? top.name + ' ' + top.r + (top.out ? '' : '*') + ' (' + top.b + ')' : '-'],
+      ['Best bowling', best ? best.name + ' ' + best.w + '-' + best.r + ' (' + best.o + ')' : '-'],
+      ['Boundaries', fours + ' fours · ' + sixes + ' sixes'],
+      ['Extras', String((i.extras || {}).total || 0)]
+    ];
+    return '<div class="ihero"><span class="ibadge">' + esc(badge) + '</span>' +
+      '<div class="iteam">' + esc(i.team) + '</div>' +
+      '<div class="iscore"><b>' + esc(i.score + '/' + i.wkts) + '</b> <span>(' + esc(i.overs) + ' ov) · RR ' + esc(i.rr) + '</span></div>' +
+      (l ? '<div class="iline"><b>' + esc(l.head) + '</b>' + (l.sub ? '<span>' + esc(l.sub) + '</span>' : '') + '</div>' : '') +
+      '</div>' +
+      (bat.length ? '<div class="itiles">' + tiles.map(function (t) {
+        return '<div class="itile"><span>' + esc(t[0]) + '</span><b>' + esc(t[1]) + '</b></div>';
+      }).join('') + '</div>' : '');
   }
   function ordinal(n) {
     var s = ['th', 'st', 'nd', 'rd'], v = n % 100;
