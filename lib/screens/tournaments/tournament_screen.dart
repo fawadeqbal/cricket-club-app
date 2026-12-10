@@ -13,6 +13,7 @@ import '../../theme/tokens.dart';
 import '../../tournament/bracket.dart';
 import '../../tournament/stages.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/match_card.dart';
 import '../../widgets/pro_gate.dart';
 import '../matches/awards_screens.dart';
 import '../matches/schedule_match_screen.dart';
@@ -351,9 +352,10 @@ class _TournamentScreenState extends State<TournamentScreen> {
             Text(context.tr(day.value.length == 1 ? 'one_match' : 'n_matches', {'n': day.value.length}), style: T.help),
           ]),
           const SizedBox(height: 8),
-          ListGroup(children: [
-            for (final f in day.value) _fixtureRow(context, s, t, f, clashes.contains(f.id), live[f.id]),
-          ]),
+          for (final (i, f) in day.value.indexed) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _fixtureCard(context, s, t, f, clashes.contains(f.id), live[f.id]),
+          ],
         ],
     ]);
   }
@@ -408,84 +410,68 @@ class _TournamentScreenState extends State<TournamentScreen> {
     );
   }
 
-  Widget _fixtureRow(BuildContext context, AppState s, Tournament t, Fixture f, bool clash, MatchRecord? live) {
-    final a = sideName(context, t, f, 'A'), b = sideName(context, t, f, 'B');
-    final pending = f.teamA.isEmpty || f.teamB.isEmpty;
+  /// One fixture on the standard match card. A fixture being scored shows
+  /// the club match's live score.
+  Widget _fixtureCard(BuildContext context, AppState s, Tournament t, Fixture f, bool clash, MatchRecord? live) {
     final title = fixtureTitle(t, f);
-    String sc(int r, int w, int balls) =>
-        balls == 0 && r == 0 ? '' : '$r/$w (${balls ~/ 6}${balls % 6 == 0 ? '' : '.${balls % 6}'})';
-    String liveSc(String side) {
-      final m = live!;
-      final mine = m.team('A') == t.teamName(side == 'A' ? f.teamA : f.teamB) ? 'A' : 'B';
-      for (var n = 0; n < m.innings.length; n++) {
-        if (m.battingSide(n) == mine) {
-          final i = m.inningsAt(n);
-          return '${i.score}/${i.wickets} (${i.oversText})';
-        }
+    final top = [if (live?.format.isNotEmpty ?? false) live!.format, title].join(' · ');
+    final tags = <MatchTag>[
+      if (needsDecider(f)) MatchTag(context.tr('ko_level'), C.dueBg, C.dueFg),
+      if (clash) MatchTag(context.tr('ground_clash_line'), C.overBg, C.overFg),
+      if ((f.teamA.isEmpty || f.teamB.isEmpty) && f.status == 'scheduled' && (f.srcA.isNotEmpty || f.srcB.isNotEmpty))
+        MatchTag(context.tr('ko_waiting'), C.voidBg, C.muted),
+    ];
+    final MatchCardData data;
+    if (live != null) {
+      final d = MatchCardData.ofMatch(context, s, live, topLine: top);
+      data = d.copyWith(tags: [...d.tags, ...tags]);
+    } else {
+      final done = f.status == 'done';
+      final phase = !done
+          ? MatchPhase.upcoming
+          : f.winner == 'nr'
+              ? MatchPhase.abandoned
+              : MatchPhase.result;
+      MatchSideView side(String k) {
+        final id = k == 'A' ? f.teamA : f.teamB;
+        final name = sideName(context, t, f, k);
+        final (color, short) = teamBadge(s, null, id.isEmpty ? '' : name);
+        final r = k == 'A' ? f.aRuns : f.bRuns, w = k == 'A' ? f.aWkts : f.bWkts, b = k == 'A' ? f.aBalls : f.bBalls;
+        final played = done && !(r == 0 && b == 0);
+        final won = done && id.isNotEmpty && f.winner == id;
+        return MatchSideView(
+          name: name,
+          short: short,
+          color: color,
+          score: played ? '$r/$w' : '',
+          overs: played ? '${b ~/ 6}${b % 6 == 0 ? '' : '.${b % 6}'} ${context.tr('ov')}' : '',
+          note: done && !played && phase == MatchPhase.abandoned ? context.tr('did_not_bat') : '',
+          won: won,
+          dim: done && f.winner != null && f.winner != 'tie' && f.winner != 'nr' && !won,
+          unknown: id.isEmpty,
+        );
       }
-      return '';
-    }
 
-    final sub = needsDecider(f)
-        ? '${context.tr('ko_level')} · $title'
-        : f.status == 'done'
-            ? [
-                f.winner == 'tie'
-                    ? context.tr('tie')
-                    : f.winner == 'nr'
-                        ? context.tr('no_result')
-                        : '${t.teamName(f.winner ?? '')} ${context.tr('won_by')}',
-                title,
-              ].join(' · ')
-            : [title, if (f.ground.isNotEmpty) f.ground].join(' · ');
-    final winA = f.status == 'done' && f.teamA.isNotEmpty && f.winner == f.teamA;
-    final winB = f.status == 'done' && f.teamB.isNotEmpty && f.winner == f.teamB;
-    TextStyle name(bool empty, bool won) => empty ? T.inter(15, 500, C.muted) : T.inter(15, won ? 700 : 600, C.ink);
-    return InkWell(
-      onTap: () => openFixture(context, t, f),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(
-            width: 70,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(end: 6),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(f.noDate ? '—' : clockText(s.lang, f.startsAt), maxLines: 1, style: T.inter(13, 600, C.muted)),
-              ),
-            ),
-          ),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Expanded(child: Text(a, style: name(f.teamA.isEmpty, winA), overflow: TextOverflow.ellipsis)),
-                Text(live != null ? liveSc('A') : sc(f.aRuns, f.aWkts, f.aBalls), style: T.grotesk(14, 700, C.ink)),
-              ]),
-              Row(children: [
-                Expanded(child: Text(b, style: name(f.teamB.isEmpty, winB), overflow: TextOverflow.ellipsis)),
-                Text(live != null ? liveSc('B') : sc(f.bRuns, f.bWkts, f.bBalls), style: T.grotesk(14, 700, C.ink)),
-              ]),
-              const SizedBox(height: 2),
-              Text(sub, style: needsDecider(f) ? T.inter(13, 600, C.warn) : T.sub, maxLines: 2, overflow: TextOverflow.ellipsis),
-              if (pending && f.status == 'scheduled' && (f.srcA.isNotEmpty || f.srcB.isNotEmpty))
-                Text(context.tr('ko_waiting'), style: T.help),
-              if (clash) Text(context.tr('ground_clash_line'), style: T.err),
-            ]),
-          ),
-          const SizedBox(width: 8),
-          if (needsDecider(f))
-            StatusBadge(context.tr('pick_tag'), BadgeKind.due)
-          else if (live != null)
-            const StatusBadge.live()
-          else if (f.status == 'done')
-            StatusBadge(context.tr('done_tag'), BadgeKind.paid)
-          else if (clash)
-            StatusBadge(context.tr('clash_tag'), BadgeKind.over),
-        ]),
-      ),
-    );
+      data = MatchCardData(
+        phase: phase,
+        topLine: top,
+        sides: [side('A'), side('B')],
+        status: !done
+            ? ''
+            : switch (f.winner) {
+                'tie' => context.tr('tie'),
+                'nr' => context.tr('no_result'),
+                null => '',
+                final w => context.tr('mc_won', {'team': t.teamName(w)}),
+              },
+        startsAt: f.startsAt,
+        noDate: f.noDate,
+        ground: f.ground,
+        overs: t.overs,
+        tags: tags,
+      );
+    }
+    return StandardMatchCard(data: data, onTap: () => openFixture(context, t, f));
   }
 
   // ------------------------------------------------------------------ table

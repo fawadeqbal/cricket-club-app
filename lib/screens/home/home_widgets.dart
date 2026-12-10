@@ -12,6 +12,7 @@ import '../../services/weather.dart';
 import '../../stats/stats.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/match_card.dart';
 import '../../widgets/pro_gate.dart';
 import '../matches/availability_screen.dart';
 import '../players/player_screens.dart';
@@ -775,7 +776,7 @@ MatchRecord? nextMatch(AppState s, DateTime now) {
   return l.firstOrNull;
 }
 
-/// Next match with a countdown, the forecast for its start and "I'm in".
+/// Next match on the standard card, with "I'm in" in its action row.
 class NextMatchCard extends StatelessWidget {
   final MatchRecord match;
   final DateTime? now;
@@ -784,80 +785,17 @@ class NextMatchCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final at = now ?? DateTime.now();
     final yes = match.availability.values.where((v) => v == 'yes').length;
     final active = s.data.members.where((m) => m.active).length;
     final me = s.data.members.isEmpty ? null : s.data.members.first;
     final mine = me == null ? null : match.availability[me.id];
-    final d = DateFormat('EEE d MMM', s.lang).format(match.startsAt);
-    final t = clockText(s.lang, match.startsAt);
-    final left = match.startsAt.difference(at);
-    final kind = match.kind == 'practice' ? context.tr('practice') : match.format;
-    final where = match.ground.isEmpty ? '' : ' · ${match.ground.replaceAll(RegExp(r'\s+ground$', caseSensitive: false), '')}';
-    return AppCard(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AvailabilityScreen(matchId: match.id))),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: SectionLabel(context.tr('next_match'))),
-          Text(d, style: T.inter(13, 600, C.g700)),
-        ]),
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(
-                  match.teamA.isNotEmpty && match.teamB.isNotEmpty && s.ownTeam != null && match.teamA != s.ownTeam!.name
-                      ? '${match.teamA} ${context.tr('vs')} ${match.teamB}'
-                      : '${context.tr('vs')} ${match.teamB.isEmpty ? context.tr('tbd') : match.teamB}',
-                  style: T.inter(17, 600, C.ink),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
-              Text('$kind · $t$where', style: T.sub, maxLines: 2, overflow: TextOverflow.ellipsis),
-            ]),
-          ),
-          const SizedBox(width: 8),
-          _Countdown(left),
-        ]),
-        ListenableBuilder(
-          listenable: WeatherStore.instance,
-          builder: (context, _) {
-            final w = WeatherStore.instance.weather;
-            final h = w?.hourAt(match.startsAt);
-            if (w == null || h == null) return const SizedBox();
-            final sky = skyOf(h.code, isDay: h.isDay, temp: h.temp);
-            return Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Material(
-                color: C.g50,
-                borderRadius: BorderRadius.circular(10),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => showForecastSheet(context, w, now: now),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    child: Row(children: [
-                      WxIcon(sky, size: 28, tint: sky == Sky.cloudy || sky == Sky.fog ? const Color(0xFFB9C6C0) : null),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          context.tr('wx_match_line', {
-                            'c': context.tr(conditionKey(h.code, isDay: h.isDay, temp: h.temp)),
-                            't': _deg(h.temp),
-                            'r': h.rain,
-                          }),
-                          style: T.inter(13, 500, C.ink),
-                        ),
-                      ),
-                    ]),
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
-        const SizedBox(height: 12),
-        Row(children: [
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 8), child: SectionLabel(context.tr('next_match'))),
+      StandardMatchCard(
+        data: MatchCardData.ofMatch(context, s, match),
+        now: now,
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AvailabilityScreen(matchId: match.id))),
+        action: Row(children: [
           Expanded(
             child: Text.rich(TextSpan(children: [
               TextSpan(text: '$yes ${context.tr('of')} $active ', style: T.inter(13, 700, C.ink)),
@@ -875,39 +813,7 @@ class NextMatchCard extends StatelessWidget {
                   },
           ),
         ]),
-      ]),
-    );
-  }
-}
-
-class _Countdown extends StatelessWidget {
-  final Duration left;
-  const _Countdown(this.left);
-  @override
-  Widget build(BuildContext context) {
-    if (left.inMinutes <= 0) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(color: C.g700, borderRadius: BorderRadius.circular(8)),
-        child: Text(context.tr('starting_soon'), style: T.inter(13, 700, Colors.white)),
-      );
-    }
-    final parts = left.inDays > 0
-        ? [(left.inDays, 'days'), (left.inHours % 24, 'hrs')]
-        : [(left.inHours, 'hrs'), (left.inMinutes % 60, 'mins')];
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      for (final (i, (n, k)) in parts.indexed) ...[
-        if (i > 0) const SizedBox(width: 6),
-        Container(
-          constraints: const BoxConstraints(minWidth: 46),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-          decoration: BoxDecoration(color: C.g700, borderRadius: BorderRadius.circular(8)),
-          child: Column(children: [
-            Text('$n', style: T.grotesk(18, 700, Colors.white).copyWith(height: 1.1)),
-            Text(context.tr(k), style: T.inter(10, 500, Colors.white.withValues(alpha: .8))),
-          ]),
-        ),
-      ],
+      ),
     ]);
   }
 }

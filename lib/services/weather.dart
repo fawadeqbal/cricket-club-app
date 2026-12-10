@@ -131,6 +131,7 @@ class Weather {
             i((h['precipitation_probability'] as List?)?[k]),
             i((h['weather_code'] as List)[k]),
             i((h['is_day'] as List?)?[k] ?? 1) == 1,
+            humidity: (h['relative_humidity_2m'] as List?)?[k] == null ? null : i((h['relative_humidity_2m'] as List)[k]),
           ),
       ],
       days: [
@@ -156,10 +157,13 @@ class HourWx {
   final int rain; // chance, %
   final int code;
   final bool isDay;
-  HourWx(this.time, this.temp, this.rain, this.code, this.isDay);
-  Map<String, dynamic> toJson() => {'t': time.toIso8601String(), 'temp': temp, 'rain': rain, 'code': code, 'day': isDay};
+  final int? humidity; // %, when the forecast has it
+  HourWx(this.time, this.temp, this.rain, this.code, this.isDay, {this.humidity});
+  Map<String, dynamic> toJson() =>
+      {'t': time.toIso8601String(), 'temp': temp, 'rain': rain, 'code': code, 'day': isDay, 'hum': ?humidity};
   factory HourWx.fromJson(Map<String, dynamic> j) => HourWx(DateTime.parse(j['t'] as String),
-      (j['temp'] as num).toDouble(), j['rain'] as int, j['code'] as int, j['day'] as bool);
+      (j['temp'] as num).toDouble(), j['rain'] as int, j['code'] as int, j['day'] as bool,
+      humidity: (j['hum'] as num?)?.toInt());
 }
 
 class DayWx {
@@ -236,6 +240,55 @@ Verdict cricketVerdict(Weather w, DateTime now) {
   if (w.wind >= 35) return Verdict.windy;
   if (later >= 30 || w.code == 3) return Verdict.good;
   return Verdict.great;
+}
+
+/// What the weather means for one match, in one short chip on its card.
+enum CueKind { rainNow, rain, hot, dew, good, played, rainedOff }
+
+class CricketCue {
+  final CueKind kind;
+  final double temp;
+  final int rain; // chance, %
+  final DateTime? at; // when the rain or dew comes
+  const CricketCue(this.kind, {this.temp = 0, this.rain = 0, this.at});
+}
+
+/// About how long a match of [overs] a side lasts, with the break.
+Duration matchLength(int overs) =>
+    Duration(minutes: (overs <= 0 ? 20 : overs) * 2 * 4 + 20);
+
+/// The one thing about the weather that matters most for a match starting
+/// at [start] and lasting [length]: rain first, then heat, then evening
+/// dew, else a good day. A [finished] match gets a quiet note on how it
+/// was. Null when the forecast doesn't reach that far.
+CricketCue? cricketCue(Weather w, DateTime start, Duration length, {DateTime? now, bool finished = false, bool noResult = false}) {
+  final at = now ?? DateTime.now();
+  if (finished) {
+    final h = w.hourAt(start);
+    if (h == null) return null;
+    final end = start.add(length);
+    final wet = w.hours.any((x) => !x.time.isBefore(start) && x.time.isBefore(end) && x.code >= 51);
+    if (noResult && (wet || h.code >= 51)) return const CricketCue(CueKind.rainedOff);
+    return CricketCue(CueKind.played, temp: h.temp);
+  }
+  // From the start (or the next hour, once play is on) to the close.
+  final from = start.isAfter(at) ? start : at;
+  final hourFrom = DateTime(from.year, from.month, from.day, from.hour);
+  final end = start.add(length);
+  final hrs = [for (final h in w.hours) if (!h.time.isBefore(hourFrom) && h.time.isBefore(end)) h];
+  if (hrs.isEmpty) return null;
+  if (!start.isAfter(at) && hrs.first.code >= 61) return CricketCue(CueKind.rainNow, temp: hrs.first.temp);
+  HourWx? wet;
+  for (final h in hrs) {
+    if (h.rain >= 40 && (wet == null || h.rain > wet.rain)) wet = h;
+  }
+  if (wet != null) return CricketCue(CueKind.rain, rain: wet.rain, at: wet.time, temp: wet.temp);
+  final hot = hrs.reduce((a, b) => b.temp > a.temp ? b : a);
+  if (hot.temp >= 35) return CricketCue(CueKind.hot, temp: hot.temp);
+  for (final h in hrs) {
+    if (!h.isDay && (h.humidity ?? 0) >= 75) return CricketCue(CueKind.dew, at: h.time, temp: h.temp);
+  }
+  return CricketCue(CueKind.good, temp: hrs.first.temp);
 }
 
 /// Loads the forecast for a place and keeps it for 30 minutes.
@@ -324,7 +377,7 @@ class WeatherStore extends ChangeNotifier {
       'latitude': '${r['latitude']}',
       'longitude': '${r['longitude']}',
       'current': 'temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m,visibility,uv_index',
-      'hourly': 'temperature_2m,precipitation_probability,weather_code,is_day',
+      'hourly': 'temperature_2m,precipitation_probability,weather_code,is_day,relative_humidity_2m',
       'daily': 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max',
       'timezone': 'auto',
       'forecast_days': '7',

@@ -153,7 +153,8 @@ void main() {
     expect(semi.teamA, 'c0');
     await edit(t, tour, semi);
     expect(find.text('Group A winner'), findsOneWidget);
-    expect(find.text('Lions'), findsOneWidget);
+    // In the sheet: the home screen behind it has Lions on its match card.
+    expect(find.descendant(of: find.byType(FixtureEditSheet), matching: find.text('Lions')), findsOneWidget);
   });
 
   testWidgets('a league match lists the teams only', (t) async {

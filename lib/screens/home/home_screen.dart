@@ -8,6 +8,7 @@ import '../../models/models.dart';
 import '../../services/weather.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/match_card.dart';
 import '../matches/scoring_screen.dart';
 import '../money/add_entry_screen.dart';
 import '../money/dues_screen.dart';
@@ -125,33 +126,16 @@ class HomeScreen extends StatelessWidget {
                 ),
               if (dues.isNotEmpty) const SizedBox(height: 12),
               for (final m in live) ...[
-                AppCard(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Expanded(child: SectionLabel(context.tr('live_now'))),
-                      const StatusBadge.live(),
-                    ]),
-                    const SizedBox(height: 10),
-                    Row(children: [
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('${m.teamA} ${context.tr('vs')} ${m.teamB}', style: T.title),
-                          Text('${m.format} · ${m.ground}', style: T.sub),
-                        ]),
-                      ),
-                      _liveScore(context, m),
-                    ]),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 44,
-                      child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(minimumSize: const Size(64, 44)),
-                        onPressed: () => Navigator.push(context,
-                            MaterialPageRoute(builder: (_) => ScoringScreen(matchId: m.id))),
-                        child: Text(context.tr('open_scorer')),
-                      ),
+                Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 8), child: SectionLabel(context.tr('live_now'))),
+                StandardMatchCard(
+                  data: MatchCardData.ofMatch(context, s, m),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ScoringScreen(matchId: m.id))),
+                  action: Row(children: [
+                    const Spacer(),
+                    FilledButton(
+                      style: FilledButton.styleFrom(minimumSize: const Size(80, 38), padding: const EdgeInsets.symmetric(horizontal: 16)),
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ScoringScreen(matchId: m.id))),
+                      child: Text(context.tr('open_scorer')),
                     ),
                   ]),
                 ),
@@ -210,18 +194,4 @@ class HomeScreen extends StatelessWidget {
         TextSpan(text: '$k ', style: T.sub),
         TextSpan(text: v, style: T.inter(13, 700, c)),
       ]));
-
-  Widget _liveScore(BuildContext context, MatchRecord m) {
-    if (m.innings.isEmpty) return const SizedBox();
-    final n = m.innings.length - 1;
-    final i = m.inningsAt(n);
-    return Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-      Text('${i.score}/${i.wickets}', style: T.grotesk(22, 700, C.ink)),
-      Text(
-          MatchRecord.isSuperOver(n)
-              ? '${context.tr('super_over')} · ${i.oversText} ov'
-              : '${i.oversText} ov · CRR ${i.runRate.toStringAsFixed(2)}',
-          style: T.sub),
-    ]);
-  }
 }
