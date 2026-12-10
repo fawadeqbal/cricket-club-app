@@ -675,6 +675,9 @@ class MatchRecord {
   Map<String, dynamic>? manualScore;
   /// Optional match-day details: umpires, scorer, notes, reporting time.
   Map<String, String> details;
+  /// Fans' comments from the match's Facebook live that the commentary
+  /// shows between the balls (picked on the scorer's phone).
+  List<FanNote> fanNotes;
 
   MatchRecord({
     required this.id,
@@ -715,8 +718,10 @@ class MatchRecord {
     List<String>? publicHide,
     this.manualScore,
     Map<String, String>? details,
+    List<FanNote>? fanNotes,
   })  : awards = awards ?? {},
         details = details ?? {},
+        fanNotes = fanNotes ?? [],
         publicHide = publicHide ?? [],
         squadA = squadA ?? [],
         squadB = squadB ?? [],
@@ -963,6 +968,7 @@ class MatchRecord {
         'public_hide': publicHide,
         'manual_score': manualScore,
         'details': details,
+        'fan_notes': fanNotes.isEmpty ? null : [for (final f in fanNotes) f.toJson()],
       };
 
   /// True for a match whose result was typed in, not scored ball by ball.
@@ -1030,7 +1036,78 @@ class MatchRecord {
           for (final e in (j['details'] as Map? ?? {}).entries)
             if (e.value != null) '${e.key}': '${e.value}'
         },
+        fanNotes: [
+          for (final f in (j['fan_notes'] is List ? j['fan_notes'] as List : const [])) ?FanNote.fromJson(f),
+        ],
       );
+}
+
+/// A fan's comment from the match's Facebook live, shown in the commentary
+/// after the ball it came in on (and on the public match page).
+class FanNote {
+  final String id; // the Facebook comment
+  final String name; // as shown: "Ahsan R." or the full name
+  final String text;
+  final DateTime? at;
+  final int inn; // innings index
+  final int after; // index into that innings' ball log; -1 before the first ball
+
+  /// Why it's in: pinned (the scorer added it), question, liked or replied
+  /// (by the club), popular (liked by several fans).
+  String why;
+  int likes;
+  String? reply; // the club's answer to it, if any
+
+  /// Taken out by the scorer, or hidden on Facebook. Kept so the phone
+  /// doesn't pick it again.
+  bool out;
+
+  FanNote({
+    required this.id,
+    required this.name,
+    required this.text,
+    this.at,
+    required this.inn,
+    required this.after,
+    required this.why,
+    this.likes = 0,
+    this.reply,
+    this.out = false,
+  });
+
+  bool get pinned => why == 'pinned';
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'text': text,
+        if (at != null) 'at': at!.toUtc().millisecondsSinceEpoch ~/ 1000,
+        'inn': inn,
+        'after': after,
+        'why': why,
+        if (likes > 0) 'likes': likes,
+        if (reply != null) 'reply': reply,
+        if (out) 'out': true,
+      };
+
+  static FanNote? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final id = '${j['id'] ?? ''}', text = '${j['text'] ?? ''}';
+    if (id.isEmpty || text.isEmpty) return null;
+    final at = j['at'];
+    return FanNote(
+      id: id,
+      name: '${j['name'] ?? ''}',
+      text: text,
+      at: at is num ? DateTime.fromMillisecondsSinceEpoch(at.toInt() * 1000, isUtc: true) : null,
+      inn: (j['inn'] as num?)?.toInt() ?? 0,
+      after: (j['after'] as num?)?.toInt() ?? -1,
+      why: '${j['why'] ?? 'pinned'}',
+      likes: (j['likes'] as num?)?.toInt() ?? 0,
+      reply: j['reply'] is String && (j['reply'] as String).isNotEmpty ? j['reply'] as String : null,
+      out: j['out'] == true,
+    );
+  }
 }
 
 class TournamentTeam {

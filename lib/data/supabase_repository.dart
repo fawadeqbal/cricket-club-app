@@ -414,7 +414,7 @@ class SupabaseRepository extends Repository {
       'id, token, match_id, destination_id, title, state, camera, camera_seen_at, relay, live_since, '
       'stop_requested, ended_at, created_at, overlay_seq, show_strip, show_popups, auto, end_at, fans, '
       'on_air_at, background, studio, note, director, director_name, director_seen_at, secure, approval, join_until, '
-      'poll:overlay->poll, dest:live_destinations(kind)';
+      'poll:overlay->poll, dest:live_destinations(kind, name)';
 
   @override
   bool get supportsCameraLinks => true;
@@ -489,6 +489,12 @@ class SupabaseRepository extends Repository {
       'p_message': message,
     });
     return r is Map ? Map<String, dynamic>.from(r) : null;
+  }
+
+  @override
+  Future<String?> fanLiveUrl(String linkId) async {
+    final r = await db.rpc('fan_live_url', params: {'p_camera': linkId});
+    return r is String && r.startsWith('https://') ? r : null;
   }
 
   @override
@@ -638,7 +644,7 @@ class SupabaseRepository extends Repository {
   /// match details, a tournament built as it goes, named rounds, matches
   /// with no date). A server that doesn't have them yet still gets the
   /// rest of the row rather than nothing.
-  static const laterColumns = {'manual_score', 'details', 'open', 'round', 'no_date'};
+  static const laterColumns = {'manual_score', 'details', 'open', 'round', 'no_date', 'fan_notes'};
 
   Future<void> _upsert(String table, Object rows) async {
     try {

@@ -115,6 +115,10 @@ class Ball extends ScoreEvent {
   /// rope (where it was fielded). Null when only the direction is known.
   final int? dist;
 
+  /// When the scorer recorded it, in seconds since 1970 (UTC). Places fan
+  /// comments from the live video between the balls. Null in older matches.
+  final int? at;
+
   const Ball({
     this.runs = 0,
     this.extra = Extra.none,
@@ -126,7 +130,26 @@ class Ball extends ScoreEvent {
     this.crossed = false,
     this.dir,
     this.dist,
+    this.at,
   });
+
+  /// This ball with the time it was recorded.
+  Ball stamped(DateTime t) => Ball(
+        runs: runs,
+        extra: extra,
+        nbRunsAs: nbRunsAs,
+        boundary: boundary,
+        wicket: wicket,
+        outPlayer: outPlayer,
+        fielder: fielder,
+        crossed: crossed,
+        dir: dir,
+        dist: dist,
+        at: t.toUtc().millisecondsSinceEpoch ~/ 1000,
+      );
+
+  /// When it was recorded, if known.
+  DateTime? get time => at == null ? null : DateTime.fromMillisecondsSinceEpoch(at! * 1000, isUtc: true);
 
   @override
   Map<String, dynamic> toJson() => {
@@ -141,6 +164,7 @@ class Ball extends ScoreEvent {
         if (crossed) 'c': true,
         if (dir != null) 'd': dir,
         if (dist != null) 'dd': dist,
+        if (at != null) 'at': at,
       };
 
   factory Ball.fromJson(Map<String, dynamic> j) => Ball(
@@ -154,6 +178,7 @@ class Ball extends ScoreEvent {
         crossed: j['c'] as bool? ?? false,
         dir: (j['d'] as num?)?.toInt(),
         dist: (j['dd'] as num?)?.toInt(),
+        at: (j['at'] as num?)?.toInt(),
       );
 
   bool get legal => extra != Extra.wide && extra != Extra.noBall;

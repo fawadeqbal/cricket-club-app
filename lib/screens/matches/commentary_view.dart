@@ -9,9 +9,10 @@ import '../../scoring/engine.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/charts.dart';
 import '../../widgets/ds.dart';
+import 'fan_note_card.dart';
 
 /// What the Commentary tab shows.
-enum CommentaryFilter { all, boundaries, wickets, overs }
+enum CommentaryFilter { all, boundaries, wickets, overs, fans }
 
 /// Ball-by-ball commentary, newest first: who bowled to whom, the result
 /// and a broadcast-style line, with a small field showing where the shot
@@ -38,7 +39,19 @@ class _CommentaryViewState extends State<CommentaryView> {
       return EmptyState(icon: Icons.chat_bubble_outline, title: context.tr('yet_to_start'), subtitle: '');
     }
     final anyShots = [for (final e in m.innings) ...e].whereType<Ball>().any((b) => b.dir != null);
-    final rows = <Widget>[_filters(context)];
+    // Fans' comments by innings and the ball they came after, newest first.
+    final fans = <int, Map<int, List<FanNote>>>{};
+    for (final f in m.fanNotes) {
+      if (!f.out) ((fans[f.inn] ??= {})[f.after] ??= []).add(f);
+    }
+    for (final byBall in fans.values) {
+      for (final list in byBall.values) {
+        list.sort((a, b) => (b.at ?? DateTime(0)).compareTo(a.at ?? DateTime(0)));
+      }
+    }
+    if (filter == CommentaryFilter.fans && fans.isEmpty) filter = CommentaryFilter.all; // the last one was taken out
+    final rows = <Widget>[_filters(context, fans.isNotEmpty)];
+    final withFans = filter == CommentaryFilter.all || filter == CommentaryFilter.fans;
     for (var n = m.innings.length - 1; n >= 0; n--) {
       final i = m.inningsAt(n);
       if (i.log.isEmpty) continue;
@@ -51,7 +64,18 @@ class _CommentaryViewState extends State<CommentaryView> {
         teamName: m.team(side),
       ).build(i, n);
       final ballsIn = <Widget>[];
+      // A comment placed after a ball since undone sits after the last one.
+      final notes = <int, List<FanNote>>{};
+      for (final e in (fans[n] ?? const <int, List<FanNote>>{}).entries) {
+        (notes[e.key < lines.length ? e.key : lines.length - 1] ??= []).addAll(e.value);
+      }
       for (final l in lines.reversed) {
+        if (withFans) {
+          for (final f in notes[l.index] ?? const <FanNote>[]) {
+            ballsIn.add(FanNoteCard(note: f, after: filter == CommentaryFilter.fans ? l.over : null));
+          }
+        }
+        if (filter == CommentaryFilter.fans) continue;
         if (l.endOfOver != null && (filter == CommentaryFilter.all || filter == CommentaryFilter.overs)) {
           ballsIn.add(_OverCard(line: l));
         }
@@ -60,7 +84,7 @@ class _CommentaryViewState extends State<CommentaryView> {
           CommentaryFilter.all => true,
           CommentaryFilter.boundaries => l.isBoundary,
           CommentaryFilter.wickets => l.isWicket,
-          CommentaryFilter.overs => false,
+          CommentaryFilter.overs || CommentaryFilter.fans => false,
         };
         if (!show) continue;
         if (filter == CommentaryFilter.all) {
@@ -84,6 +108,12 @@ class _CommentaryViewState extends State<CommentaryView> {
               : () => setState(() => _open.contains(key) ? _open.remove(key) : _open.add(key)),
         ));
       }
+      // Comments from before the first ball.
+      if (withFans) {
+        for (final f in notes[-1] ?? const <FanNote>[]) {
+          ballsIn.add(FanNoteCard(note: f, after: filter == CommentaryFilter.fans ? '' : null));
+        }
+      }
       if (ballsIn.isEmpty) continue;
       rows.add(SectionBand(
         '${m.team(side)} · ${widget.inningsLabel(context, n)}',
@@ -103,13 +133,14 @@ class _CommentaryViewState extends State<CommentaryView> {
   static int _offBat(Ball b) =>
       b.extra == Extra.none || (b.extra == Extra.noBall && b.nbRunsAs == Extra.none) ? b.runs : 0;
 
-  Widget _filters(BuildContext context) => Container(
+  Widget _filters(BuildContext context, bool anyFans) => Container(
         color: Colors.white,
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(children: [
-            for (final f in CommentaryFilter.values) ...[
+            for (final f in CommentaryFilter.values)
+              if (f != CommentaryFilter.fans || anyFans) ...[
               ChoiceChip(
                 label: Text(context.tr('comm_f_${f.name}')),
                 selected: filter == f,

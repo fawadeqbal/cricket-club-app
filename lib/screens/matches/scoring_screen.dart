@@ -22,6 +22,7 @@ import '../../live/camera_link.dart';
 import '../../live/club_live.dart';
 import '../../data/repository.dart';
 import '../../live/live_stream.dart';
+import '../../live/fan_commentary.dart';
 import '../../live/fans.dart';
 import '../../live/overlay.dart';
 import 'camera_link_panel.dart';
@@ -166,7 +167,28 @@ class _ScoringScreenState extends State<ScoringScreen> {
     // A live that just came on air (camera or studio) gets the strip as it is now.
     if (st != _lastCam && st == CameraStatus.live) _pushOverlay();
     _lastCam = st;
+    _pickFans();
     setState(() {});
+  }
+
+  /// The score as the strip on the video shows it: "LIONS 112/4 · 13 ov · Need 46 off 42".
+  String _scoreLine() {
+    final d = _overlay();
+    return [
+      '${(d.teamShort.isEmpty ? d.team : d.teamShort).toUpperCase()} ${d.score}/${d.wickets}',
+      '${d.overs} ov',
+      if (d.equation.isNotEmpty) d.equation,
+    ].join(' · ');
+  }
+
+  /// Fans' comments for the commentary: the phone that sends the strip picks
+  /// them from the newest comments, and they're saved with the match.
+  void _pickFans() {
+    final cam = _cam;
+    final l = cam?.active;
+    final latest = l?.fans?.latest;
+    if (cam == null || l == null || l.onProfile || cam.viewOnly || latest == null || latest.isEmpty) return;
+    if (FanCommentary.update(m, latest, cam.fanSettings)) context.read<AppState>().saveMatch(m);
   }
 
   /// The strip as it is now, with the banners showing. The camera page hides
@@ -332,7 +354,13 @@ class _ScoringScreenState extends State<ScoringScreen> {
     Navigator.push(
         context,
         MaterialPageRoute(
-            builder: (_) => FansScreen(controller: cam, polls: () => FanPoll.presets(m, n))));
+            builder: (_) => FansScreen(
+                  controller: cam,
+                  polls: () => FanPoll.presets(m, n),
+                  match: m,
+                  onMatchChanged: () => context.read<AppState>().saveMatch(m),
+                  scoreLine: _scoreLine,
+                )));
   }
 
   String get batSide => m.battingSide(n);
@@ -350,6 +378,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
   }
 
   bool _add(ScoreEvent e) {
+    // Balls keep when they were scored, to place fan comments between them.
+    if (e is Ball && e.at == null) e = e.stamped(DateTime.now());
     final facing = inn.striker;
     final oversBefore = inn.overs.length;
     final runsBefore = facing == null ? 0 : inn.batters[facing]?.runs ?? 0;

@@ -177,7 +177,9 @@ class FakeCameraDb extends LocalRepository {
       if (c['id'] != comment) continue;
       if (action == 'like' || action == 'unlike') c['liked'] = action == 'like';
       if (action == 'hide' || action == 'unhide') c['hidden'] = action == 'hide';
+      if (action == 'edit') c['text'] = message;
     }
+    if (action == 'delete') latest.removeWhere((c) => c['id'] == comment);
     if (action == 'post' || action == 'reply') {
       latest.insert(0, {
         'id': 'mine${fanActs.length}',
@@ -191,6 +193,9 @@ class FakeCameraDb extends LocalRepository {
     rows[linkId]!['fans'] = {...fans, 'latest': latest};
     return {'ok': true};
   }
+
+  @override
+  Future<String?> fanLiveUrl(String linkId) async => 'https://www.facebook.com/lionscc/videos/987654/';
 
   /// A phone opens the link (camera_join with its key).
   Map<String, dynamic> opens(String linkId, String name, {String status = 'waiting', String via = 'link'}) {

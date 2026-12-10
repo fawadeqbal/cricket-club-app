@@ -23,6 +23,12 @@ class CameraLink {
   /// Where the video goes: page, profile or group (from live_destinations).
   /// Null when the app couldn't read it.
   String? destinationKind;
+
+  /// The page or profile's name, as saved in live_destinations.
+  String destinationName = '';
+
+  /// The live video's title on Facebook ("Lions vs Eagles").
+  String title = '';
   final DateTime createdAt;
   String state; // waiting | live | reconnecting | ended, as the camera page reports it
   Map<String, dynamic> camera; // device, height, kbps, fps, attempt, reconnects, error ...
@@ -103,6 +109,8 @@ class CameraLink {
     if (r['studio'] is Map) studio = Map<String, dynamic>.from(r['studio'] as Map);
     if (r['note'] is String) note = r['note'] as String;
     if (r['dest'] case {'kind': final String k}) destinationKind = k;
+    if (r['dest'] case {'name': final String n}) destinationName = n;
+    if (r['title'] is String) title = r['title'] as String;
     if (r['secure'] is bool) secure = r['secure'] as bool;
     if (r['approval'] is bool) approval = r['approval'] as bool;
     joinUntil = _time(r['join_until']) ?? joinUntil;
@@ -368,16 +376,20 @@ class CameraLinkController extends ChangeNotifier {
   /// The fans' part of the strip: what to show, the comment on the video,
   /// and the poll.
   Map<String, dynamic> get fanOverlay => {
-        'fans': fanSettings.toJson(),
+        'fans': fanSettings.videoJson(),
         if (shout case final c?) 'shout': {'name': c.who, 'text': c.text},
         'poll': ?poll?.toJson(),
       };
 
-  /// Turns the viewer count, reactions or comments on the video on or off.
-  Future<void> setFans({bool? viewers, bool? reactions, String? comments}) async {
+  /// Turns the viewer count, reactions or comments on the video on or off,
+  /// and sets which comments go into the match commentary.
+  Future<void> setFans(
+      {bool? viewers, bool? reactions, String? comments, String? commentary, bool? shortNames}) async {
     if (viewers != null) fanSettings.viewers = viewers;
     if (reactions != null) fanSettings.reactions = reactions;
     if (comments != null) fanSettings.comments = comments;
+    if (commentary != null) fanSettings.commentary = commentary;
+    if (shortNames != null) fanSettings.shortNames = shortNames;
     _fansChanged();
     try {
       await (await SharedPreferences.getInstance()).setString(_fanKey, jsonEncode(fanSettings.toJson()));
@@ -403,9 +415,22 @@ class CameraLinkController extends ChangeNotifier {
     _fansChanged();
   }
 
-  /// Likes, hides or answers a comment on Facebook, or comments as the club
-  /// (action: like, unlike, hide, unhide, reply, post). Null when done,
-  /// else what went wrong.
+  /// The live video on Facebook, to open in the Facebook app. Null when the
+  /// server can't tell.
+  Future<String?> liveUrl() async {
+    final l = active;
+    if (l == null) return null;
+    try {
+      return await repo.fanLiveUrl(l.id);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Likes, hides or answers a comment on Facebook, comments as the club, or
+  /// changes or deletes one of the club's own (action: like, unlike, hide,
+  /// unhide, reply, post, edit, delete). Null when done, else what went
+  /// wrong.
   Future<String?> fanAct(String action, {FanComment? comment, String? message}) async {
     final l = active;
     if (l == null) return null;
