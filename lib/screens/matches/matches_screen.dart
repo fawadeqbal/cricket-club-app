@@ -290,7 +290,8 @@ class UpcomingMatchCard extends StatelessWidget {
               [
                 noDate ? context.tr('time_not_set') : DateFormat.jm(s.lang).format(m.startsAt),
                 m.ground.isEmpty ? context.tr('ground_not_set') : m.ground,
-                '${m.overs} ${context.tr('ov')} ${m.ballType == 'tape' ? context.tr('tape') : context.tr('hard')}',
+                '${m.overs} ${context.tr('ov')}',
+                context.tr(m.ballType == 'hard' ? 'hard' : 'tape'),
               ].join(' · '),
               style: T.sub,
               maxLines: 2,

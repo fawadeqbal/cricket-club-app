@@ -379,7 +379,7 @@ Map<String, dynamic> buildMatchCard(
   // Group position after this match.
   Map<String, dynamic>? standing;
   final st = standingsFrom ?? tournament;
-  if (st != null && fixture != null && fixture.stage == 'group' && m.status == MatchStatus.completed) {
+  if (st != null && fixture != null && isTableMatch(fixture) && m.status == MatchStatus.completed) {
     final rows = standings(st, fixture.group);
     final ourIds = {fixture.teamA, fixture.teamB};
     final idx = rows.indexWhere((r) => ourIds.contains(r.team.id) && r.team.name == m.teamA) >= 0
@@ -390,6 +390,7 @@ Map<String, dynamic> buildMatchCard(
       final nrr = r.tally.nrr;
       standing = {
         'group': fixture.group,
+        'name': tableTitle(st, fixture.group),
         'line': '${r.team.name} ${_ordinal(idx + 1)} · ${r.pts} pts · NRR ${nrr >= 0 ? '+' : '−'}${nrr.abs().toStringAsFixed(3)}',
       };
     }
@@ -551,7 +552,7 @@ Map<String, dynamic> buildTournamentCard(
       if (t.fixtures.any((f) => isTableMatch(f) && f.group == g) || t.teams.where((x) => x.group == g).length > 1)
         {
           'group': g,
-          'name': t.groups.contains(g) ? (t.groups.length > 1 ? 'Group $g' : 'League') : superName(t, g),
+          'name': tableTitle(t, g),
           'rows': [
             for (final (k, r) in standings(t, g).indexed)
               {

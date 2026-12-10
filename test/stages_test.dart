@@ -155,4 +155,67 @@ void main() {
     final c = make('custom', 4, plan: false);
     expect(newFixture(c, at: DateTime(2027), newId: newId).round, 'Match');
   });
+  test('a name typed for a new stage picks the right kind of round', () {
+    Fixture f(String name) => fixtureForNewStage(name, at: DateTime(2027), newId: newId);
+    expect([f('Semi final').stage, f('semi-finals').stage, f('Quarter Final').stage, f('Final').stage, f('Grand final').stage],
+        ['semi', 'semi', 'quarter', 'final', 'final']);
+    expect([f('Pre semi').stage, f('Pre quarter').stage, f('Eliminator').stage, f('Runner up match').stage],
+        ['ko', 'r16', 'ko', 'ko']);
+    expect(f('  Qualifier 1 ').round, 'Qualifier 1');
+    expect(f('Final').teamA, isEmpty);
+  });
+
+  test('a tournament started at once builds itself as matches are added', () {
+    final t = make('league', 4, plan: false)..open = true;
+    assignGroups(t, 1);
+    // Nothing planned yet: an empty League to add matches to.
+    expect([for (final s in stagesOf(t)) s.key], ['group:A']);
+    expect(defaultStageKey(t), 'group:A');
+    final first = newFixture(t, at: DateTime(2026, 12, 10, 14), newId: newId)
+      ..teamA = 'T0'
+      ..teamB = 'T1';
+    t.fixtures.add(first);
+    playAll(t);
+    // Every match so far is played, but the organiser may add more.
+    expect(t.status(DateTime(2026, 12, 11)), 'active');
+    expect(champion(t), isNull);
+    expect(upgradeBracket(t, newId: newId), isFalse);
+    // A final added on the go ends it once played.
+    final fin = fixtureForNewStage('Final', at: DateTime(2026, 12, 12), newId: newId)
+      ..teamA = 'T0'
+      ..teamB = 'T2'
+      ..srcA = 'T:T0'
+      ..srcB = 'T:T2';
+    t.fixtures.add(fin);
+    expect(defaultStageKey(t), 'round:Final');
+    expect(t.status(DateTime(2026, 12, 12)), 'active');
+    playAll(t);
+    expect(t.status(DateTime(2026, 12, 13)), 'past');
+    expect(champion(t), 'T0');
+    expect(runnerUp(t), 'T2');
+  });
+
+  test('a league built as it goes has a champion only once the organiser finishes it', () {
+    final t = make('league', 3, plan: false)..open = true;
+    assignGroups(t, 1);
+    for (final (a, b) in [('T0', 'T1'), ('T1', 'T2'), ('T0', 'T2')]) {
+      t.fixtures.add(newFixture(t, at: DateTime(2026, 12, 10), newId: newId)
+        ..teamA = a
+        ..teamB = b);
+    }
+    playAll(t);
+    expect(champion(t), isNull);
+    expect(t.status(DateTime(2026, 12, 11)), 'active');
+    t.open = false; // "Finish tournament"
+    expect(champion(t), 'T0');
+    expect(runnerUp(t), 'T1');
+    expect(t.status(DateTime(2026, 12, 11)), 'past');
+  });
+
+  test('the open flag survives a save and load', () {
+    final t = make('custom', 4, plan: false)..open = true;
+    final back = Tournament.fromJson(t.toJson());
+    expect(back.open, isTrue);
+    expect(Tournament.fromJson(make('league', 4).toJson()).open, isFalse);
+  });
 }

@@ -50,9 +50,9 @@ String matchShareText(BuildContext context, MatchRecord m) {
       return context.tr('share_msg_done', {'result': result, 'score': score.isEmpty ? '' : '$score. ', 'url': url});
     case MatchStatus.upcoming:
       return context.tr('share_msg_upcoming', {
-        'a': m.teamA,
-        'b': m.teamB,
-        'when': DateFormat('EEE d MMM, h:mm a').format(m.startsAt),
+        'a': m.teamA.isEmpty ? context.tr('tbd') : m.teamA,
+        'b': m.teamB.isEmpty ? context.tr('tbd') : m.teamB,
+        'when': m.details['no_date'] == '1' ? context.tr('date_tba') : DateFormat('EEE d MMM, h:mm a').format(m.startsAt),
         'ground': m.ground.isEmpty ? '' : ' · ${m.ground}',
         'url': url,
       });
@@ -185,7 +185,7 @@ class _ShareSheet extends StatelessWidget {
               label: context.tr('score_image'),
               bg: const Color(0xFFE3ECFB),
               fg: C.four,
-              onTap: m.status == MatchStatus.upcoming ? null : () => _shareImage(context, s, m, text),
+              onTap: () => _shareImage(context, s, m, text),
             ),
           _RoundAction(
             icon: Icons.share_outlined,
@@ -300,7 +300,11 @@ class QrPainter extends CustomPainter {
 }
 
 Future<void> _shareImage(BuildContext context, AppState s, MatchRecord m, String text) async {
-  final card = m.publicCard ?? buildMatchCard(m, clubName: s.club.name);
+  // A scheduled match changes often (teams, date): draw it from the match
+  // itself so the poster is never out of date.
+  final card = m.status == MatchStatus.upcoming || m.publicCard == null
+      ? buildMatchCard(m, clubName: s.club.name, tournament: m.tournamentId == null ? null : s.tournament(m.tournamentId!))
+      : m.publicCard!;
   final bytes = await scoreImagePng(card);
   final dir = await getTemporaryDirectory();
   final f = File('${dir.path}/score-${shortCode(m.id)}.png');
@@ -358,14 +362,39 @@ Future<List<int>> scoreImagePng(Map<String, dynamic> card) async {
 
   String line = sum['line'] as String? ?? '';
   if (status == 'upcoming' || ((a['score'] ?? '') == '' && (b['score'] ?? '') == '')) {
-    final an = tp(a['name'] as String? ?? '', T.grotesk(64, 700, Colors.white));
+    // Match poster: the two teams, and the overs and ball on the right.
+    final overs = card['overs'];
+    final poster = status == 'upcoming' && overs is num && overs > 0;
+    final nameMax = poster ? w - 128 - 236 : w - 128;
+    if (poster) {
+      final bpo = card['bpo'];
+      final n = tp('$overs', T.grotesk(92, 700, Colors.white), max: 180);
+      final ov = tp('OVERS', T.inter(24, 700, sub), max: 180);
+      final notes = [
+        tp(card['ball'] == 'hard' ? 'Hard ball' : 'Tape ball', T.inter(20, 500, dim), max: 180),
+        if (bpo is num && bpo != 6) tp('$bpo balls an over', T.inter(20, 500, dim), max: 180),
+      ];
+      final boxH = 44 + n.height + ov.height + 6 + notes.fold(0.0, (a, x) => a + x.height);
+      // Centred on the two team names.
+      final box = Rect.fromLTWH(w - 64 - 200, 282 - boxH / 2, 200, boxH);
+      c.drawRRect(RRect.fromRectAndRadius(box, const Radius.circular(20)), Paint()..color = C.g900);
+      var y = box.top + 22;
+      for (final x in [n, ov, ...notes]) {
+        x.paint(c, Offset(box.center.dx - x.width / 2, y));
+        y += x.height + (x == ov ? 6 : 0);
+      }
+    }
+    final an = tp(a['name'] as String? ?? '', T.grotesk(64, 700, Colors.white), max: nameMax);
     an.paint(c, const Offset(64, 180));
     final vs = tp('vs', T.inter(30, 600, sub));
     vs.paint(c, const Offset(64, 272));
-    final bn = tp(b['name'] as String? ?? '', T.grotesk(64, 700, Colors.white));
+    final bn = tp(b['name'] as String? ?? '', T.grotesk(64, 700, Colors.white), max: nameMax);
     bn.paint(c, const Offset(64, 316));
     final at = DateTime.tryParse(sum['starts_at'] as String? ?? '')?.toLocal();
-    line = [if (at != null) DateFormat('EEE d MMM · h:mm a').format(at), if ((sum['venue'] ?? '') != '') sum['venue']].join(' · ');
+    line = [
+      if (sum['no_date'] == true) 'Date to be announced' else if (at != null) DateFormat('EEE d MMM · h:mm a').format(at),
+      if ((sum['venue'] ?? '') != '') sum['venue'],
+    ].join(' · ');
   } else {
     row(235, first, true);
     row(337, second, false);

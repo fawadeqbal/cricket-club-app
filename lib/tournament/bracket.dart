@@ -454,8 +454,9 @@ String? champion(Tournament t) {
     final w = fin.winner ?? '';
     return w == fin.teamA || w == fin.teamB ? w : null;
   }
-  // A league with no knockouts: top of the table once every match is done.
-  if (!t.fixtures.any(isKnockout) && t.groups.length == 1 && groupFinished(t, t.groups.first)) {
+  // A league with no knockouts: top of the table once every match is done
+  // (a tournament built as it goes waits until the organiser finishes it).
+  if (_leagueDone(t)) {
     final rows = standings(t, t.groups.first);
     return rows.isEmpty ? null : rows.first.team.id;
   }
@@ -471,12 +472,15 @@ String? runnerUp(Tournament t) {
     if (w == fin.teamB) return fin.teamA;
     return null;
   }
-  if (!t.fixtures.any(isKnockout) && t.groups.length == 1 && groupFinished(t, t.groups.first)) {
+  if (_leagueDone(t)) {
     final rows = standings(t, t.groups.first);
     return rows.length < 2 ? null : rows[1].team.id;
   }
   return null;
 }
+
+bool _leagueDone(Tournament t) =>
+    !t.open && !t.fixtures.any(isKnockout) && t.groups.length == 1 && groupFinished(t, t.groups.first);
 
 /// The final once it has been played: the last match marked 'final'.
 Fixture? _final(Tournament t) {

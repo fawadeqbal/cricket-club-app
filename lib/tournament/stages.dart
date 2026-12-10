@@ -56,6 +56,10 @@ String stageTitle(Tournament t, Fixture f) {
   return legacyStageName(f.stage);
 }
 
+/// Name of a points table: "League", "Group A" or "Super 4".
+String tableTitle(Tournament t, String group) =>
+    t.groups.contains(group) ? (t.groups.length > 1 ? 'Group $group' : 'League') : superName(t, group);
+
 /// Name of one match: "League", "Group A", "Semi-final 2", "Pre semi 1",
 /// "Qualifier 1", "Final".
 String fixtureTitle(Tournament t, Fixture f) {
