@@ -443,11 +443,36 @@ class SupabaseRepository extends Repository {
   }
 
   @override
-  Future<void> fbPhoneSeen(String liveId) async {
+  Future<Map<String, dynamic>?> fbPhoneSeen(String liveId, {Map<String, dynamic>? overlay, bool away = false}) async {
+    try {
+      // p_away, true or false, also tells the server this app hands the
+      // live to the relay when it goes quiet.
+      final r = await db.rpc('fb_phone_seen', params: {'p_live': liveId, 'p_overlay': ?overlay, 'p_away': away});
+      return r is Map ? Map<String, dynamic>.from(r) : null;
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST202') rethrow;
+    }
+    // A server from before the score screen: it only takes the live.
     try {
       await db.rpc('fb_phone_seen', params: {'p_live': liveId});
     } on PostgrestException catch (e) {
       if (e.code != 'PGRST202') rethrow;
+    }
+    return null;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> fbPhoneMode(String liveId, String mode, {Map<String, dynamic>? overlay}) async {
+    try {
+      final r = await db.rpc('fb_phone_mode', params: {
+        'p_live': liveId,
+        'p_mode': mode,
+        'p_overlay': ?overlay,
+      });
+      return r is Map ? Map<String, dynamic>.from(r) : null;
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202') return null;
+      throw ServerMessage(e.message);
     }
   }
 

@@ -75,6 +75,14 @@ camera page ─WebRTC─▶ MediaMTX ─RTSP─▶ camera decoder ─raw frames�
 * One scorer's phone at a time writes the strip, through `camera_direct()`.
   Another scorer's phone is view only until it takes over, or until the
   director's phone has been quiet for a minute.
+* This phone lives (the scorer's phone streams straight to Facebook): every
+  2 s the studio asks `studio_stand_ins(secret)` which of them need the
+  score screen, and sends it to that same Facebook live. A live is listed
+  while the scorer has the camera off (or picked No camera), while the app
+  is in the background, or once the app has been quiet for 20 s (closed, no
+  internet). It drops off the list when the app is back; the studio then
+  stops at once so the phone can take the live back, and says what it does
+  through `studio_stand_in_report()` (starting, sending, idle).
 * Turn it on in Supabase (the worker then stops sending itself):
   ```sql
   update relay_private.config set studio = true where id = 1;

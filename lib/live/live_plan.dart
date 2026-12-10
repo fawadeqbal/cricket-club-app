@@ -5,13 +5,21 @@ import '../data/repository.dart';
 import 'club_live.dart';
 import 'live_stream.dart';
 
-/// Who films the live: this phone, or another phone or laptop that gets a
-/// one-time link.
-enum LiveCam { phone, link }
+/// Who films the live: this phone, another phone or laptop that gets a
+/// one-time link, or no camera ([score]: the club's relay sends the score
+/// screen to the live, and this phone can turn its camera on later).
+enum LiveCam {
+  phone,
+  link,
+  score;
+
+  /// This phone holds the live (with its camera, or the score screen).
+  bool get onPhone => this != link;
+}
 
 /// What the scoring screen does once it opens after Start, when the live
-/// needs this phone: stream from its camera, or send another phone the
-/// link.
+/// needs this phone: stream from its camera, start with the camera off (the
+/// score screen), or send another phone the link.
 class LiveStart {
   final LiveCam cam;
   final String destinationId; // this phone streams to one place
@@ -40,6 +48,7 @@ class LivePlan extends ChangeNotifier {
   List<String> picked = []; // destination ids, the main one first
   LiveCam cam = LiveCam.link;
   bool strip = true, popups = true;
+  bool studio = false; // the club's relay can send the score screen (No camera)
 
   // The post. Filled from the match until the scorer edits it.
   String title = '', text = '';
@@ -81,7 +90,7 @@ class LivePlan extends ChangeNotifier {
   /// Where the video goes. This phone streams to one place only.
   List<LiveDestination> get going {
     final u = usable;
-    return cam == LiveCam.phone ? u.take(1).toList() : u;
+    return cam.onPhone ? u.take(1).toList() : u;
   }
 
   LiveDestination? get main => going.firstOrNull;
@@ -177,8 +186,14 @@ class LivePlan extends ChangeNotifier {
     final c = row == null ? null : ClubLive.fromRow(row);
     club = c;
     try {
+      studio = await repo.cameraStudio();
+    } catch (_) {
+      studio = false;
+    }
+    try {
       final p = await SharedPreferences.getInstance();
       cam = LiveCam.values.where((x) => x.name == p.getString(_camKey)).firstOrNull ?? LiveCam.link;
+      if (cam == LiveCam.score && !studio) cam = LiveCam.link;
       scoreLink = p.getBool(_linkKey) ?? true;
       firstComment = p.getBool(_commentKey) ?? true;
     } catch (_) {}
@@ -237,7 +252,7 @@ class LivePlan extends ChangeNotifier {
       {required Map<String, dynamic> overlay, String subtitle = '', bool approval = true}) async {
     if (!ready) return true;
     await remember(repo);
-    if (cam == LiveCam.phone) return true;
+    if (cam.onPhone) return true;
     try {
       await repo.createCameraLink(
           {...linkRow(overlay: overlay, subtitle: subtitle, approval: approval), 'match_id': matchId});
