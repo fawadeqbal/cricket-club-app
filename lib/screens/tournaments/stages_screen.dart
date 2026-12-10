@@ -35,6 +35,8 @@ class StagesScreen extends StatelessWidget {
       ..sort((a, b) => b.startsAt.compareTo(a.startsAt));
     return Scaffold(
       appBar: AppBar(
+        // Two lines of Urdu need more room than the usual bar.
+        toolbarHeight: s.isUrdu ? 84 : null,
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(context.tr('stages')),
           Text('${t.name} · ${context.tr('n_teams_listed', {'n': t.teams.length})}',
@@ -328,8 +330,7 @@ class _AddStageSheetState extends State<AddStageSheet> {
   @override
   void initState() {
     super.initState();
-    final st = stagesOf(t);
-    after = st.isEmpty ? null : st.last.key;
+    after = defaultAfter(t, preset);
     from = _dayAfter(after);
   }
 
@@ -353,8 +354,16 @@ class _AddStageSheetState extends State<AddStageSheet> {
         preset = p;
         name.text = p.name;
         matches = p.matches < 1 ? 1 : p.matches;
+        after = defaultAfter(t, p);
+        from = _dayAfter(after);
         err = null;
       });
+
+  /// The stage the new one goes in front of, if any.
+  StageInfo? _next(List<StageInfo> st) {
+    final i = after == null ? 0 : st.indexWhere((x) => x.key == after) + 1;
+    return i > 0 || after == null ? (i < st.length ? st[i] : null) : null;
+  }
 
   Future<void> _add() async {
     if (_busy) return;
@@ -372,7 +381,14 @@ class _AddStageSheetState extends State<AddStageSheet> {
     final grounds = {for (final f in t.fixtures) if (f.ground.isNotEmpty) f.ground}.toList();
     final st = stagesOf(t).where((x) => x.key == after).firstOrNull;
     final made = addStage(t,
-        preset: preset, name: n, matches: matches, from: DateTime(from.year, from.month, from.day, 9), after: st, grounds: grounds, newId: newId);
+        preset: preset,
+        name: n,
+        matches: matches,
+        from: DateTime(from.year, from.month, from.day, 9),
+        after: st,
+        atStart: after == null,
+        grounds: grounds,
+        newId: newId);
     if (made.isEmpty) {
       _busy = false;
       setState(() => err = context.tr('stage_made_nothing'));
@@ -398,6 +414,9 @@ class _AddStageSheetState extends State<AddStageSheet> {
                 onSelected: (_) => _pick(stagePresets.firstWhere((p) => p.id == id)),
               ),
         ]);
+    final next = _next(stages);
+    final nd = next?.first;
+    final clash = nd != null && !DateTime(from.year, from.month, from.day, 9).isBefore(nd) ? next : null;
     final countLabel = preset.table ? context.tr('teams_in_it') : context.tr('matches');
     final counts = preset.table ? [for (var i = 3; i <= 8; i++) i] : [for (var i = 1; i <= 16; i++) i];
     return ConstrainedBox(
@@ -444,6 +463,7 @@ class _AddStageSheetState extends State<AddStageSheet> {
             ],
             Expanded(
               child: DropdownButtonFormField<String?>(
+                key: ValueKey('after-${preset.id}'),
                 initialValue: after,
                 isExpanded: true,
                 decoration: InputDecoration(labelText: context.tr('goes_after')),
@@ -478,6 +498,22 @@ class _AddStageSheetState extends State<AddStageSheet> {
               if (d != null) setState(() => from = d);
             },
           ),
+          if (clash != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: C.dueCardBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: C.dueCardLine),
+              ),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Icon(Icons.warning_amber_rounded, size: 18, color: C.warn),
+                const SizedBox(width: 8),
+                Expanded(child: Text(context.tr('stage_date_clash', {'name': clash.name}), style: T.inter(13, 500, C.ink))),
+              ]),
+            ),
+          ],
           const SizedBox(height: 8),
           Text(context.tr('stage_wiring_note'), style: T.help),
           if (err != null) ...[const SizedBox(height: 8), Text(err!, style: T.err)],

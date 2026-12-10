@@ -174,6 +174,8 @@ class _TournamentScreenState extends State<TournamentScreen> {
         final tabs = DefaultTabController.of(context);
         return Scaffold(
           appBar: AppBar(
+            // Two lines of Urdu need more room than the usual bar.
+            toolbarHeight: s.isUrdu ? 84 : null,
             title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(t.name, overflow: TextOverflow.ellipsis),
               Text(sub, style: T.inter(12.5, 500, Colors.white.withValues(alpha: .8)), overflow: TextOverflow.ellipsis),
@@ -355,7 +357,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
 
   Widget _empty(BuildContext context, AppState s, Tournament t) {
     if (!t.organiser) {
-      return EmptyState(icon: Icons.event_note_outlined, title: context.tr('no_matches_yet'), subtitle: context.tr('no_matches_yet_viewer'));
+      return EmptyState(icon: Icons.event_note_outlined, title: context.tr('t_no_matches'), subtitle: context.tr('no_matches_yet_viewer'));
     }
     final canPlan = t.teams.length >= 2 && t.format != 'custom';
     return Container(
@@ -369,7 +371,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
       child: Column(children: [
         const IconCircle(Icons.sports_cricket),
         const SizedBox(height: 10),
-        Text(context.tr(t.open ? 'add_first_match' : 'no_matches_yet'), style: T.h2, textAlign: TextAlign.center),
+        Text(context.tr(t.open ? 'add_first_match' : 't_no_matches'), style: T.h2, textAlign: TextAlign.center),
         const SizedBox(height: 4),
         Text(context.tr(t.open ? 'add_first_match_sub' : 'no_matches_plan_sub'), style: T.sub, textAlign: TextAlign.center),
         const SizedBox(height: 16),
@@ -429,7 +431,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
                     ? context.tr('tie')
                     : f.winner == 'nr'
                         ? context.tr('no_result')
-                        : '${t.teamName(f.winner ?? '')} ${context.tr('won')}',
+                        : '${t.teamName(f.winner ?? '')} ${context.tr('won_by')}',
                 title,
               ].join(' · ')
             : [title, if (f.ground.isNotEmpty) f.ground].join(' · ');
@@ -442,8 +444,15 @@ class _TournamentScreenState extends State<TournamentScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(
-            width: 62,
-            child: Text(f.noDate ? '—' : DateFormat.jm(s.lang).format(f.startsAt), style: T.inter(13, 600, C.muted)),
+            width: 70,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(end: 6),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(f.noDate ? '—' : clockText(s.lang, f.startsAt), maxLines: 1, style: T.inter(13, 600, C.muted)),
+              ),
+            ),
           ),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -510,7 +519,11 @@ class _TournamentScreenState extends State<TournamentScreen> {
       if (groups.isNotEmpty)
         Padding(
           padding: const EdgeInsets.all(16),
-          child: Text(context.tr('points_note'), style: T.sub),
+          child: Text(
+              t.open || t.format == 'custom' || t.qualify <= 0
+                  ? context.tr('table_note_updates')
+                  : context.tr(groups.length > 1 ? 'table_note_top_group' : 'table_note_top', {'n': t.qualify}),
+              style: T.sub),
         ),
       if (hasKo)
         Padding(

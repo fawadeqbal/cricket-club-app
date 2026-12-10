@@ -556,7 +556,7 @@ class _FixtureEditSheetState extends State<FixtureEditSheet> {
         ),
         const SizedBox(width: 10),
         Expanded(
-          child: _box(context.tr('start_time'), d.noDate ? context.tr('not_set') : DateFormat.jm(s.lang).format(d.startsAt),
+          child: _box(context.tr('start_time'), d.noDate ? context.tr('not_set') : clockText(s.lang, d.startsAt),
               Icons.schedule, _pickTime),
         ),
       ]),
@@ -780,28 +780,28 @@ class _FixtureResultSheetState extends State<FixtureResultSheet> {
     final t = widget.t, f = widget.f;
     Widget line(String team, TextEditingController r, TextEditingController w, TextEditingController o) => Padding(
           padding: const EdgeInsets.only(bottom: 12),
-          child: Row(children: [
-            Expanded(flex: 3, child: Text(team, style: T.title, overflow: TextOverflow.ellipsis)),
-            Expanded(
-                flex: 2,
-                child: TextField(
-                    controller: r,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(labelText: context.tr('runs_label')))),
-            const SizedBox(width: 6),
-            Expanded(
-                flex: 2,
-                child: TextField(
-                    controller: w,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(labelText: context.tr('wkts_label')))),
-            const SizedBox(width: 6),
-            Expanded(
-                flex: 2,
-                child: TextField(
-                    controller: o,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: context.tr('overs_short')))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(team, style: T.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 6),
+            Row(children: [
+              Expanded(
+                  child: TextField(
+                      controller: r,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(labelText: context.tr('runs_label')))),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: TextField(
+                      controller: w,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(labelText: context.tr('wkts_label')))),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: TextField(
+                      controller: o,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(labelText: context.tr('overs_short')))),
+            ]),
           ]),
         );
     return SingleChildScrollView(

@@ -233,7 +233,7 @@ class _MatchChangeSheetState extends State<MatchChangeSheet> {
       if (o.startsAt.year != at.year || o.startsAt.month != at.month || o.startsAt.day != at.day) continue;
       for (final n in [o.teamA, o.teamB]) {
         if (names.contains(n.toLowerCase())) {
-          out.add(context.tr('team_plays_then', {'team': n, 'time': DateFormat.jm(s.lang).format(o.startsAt)}));
+          out.add(context.tr('team_plays_then', {'team': n, 'time': clockText(s.lang, o.startsAt)}));
         }
       }
     }
@@ -371,40 +371,44 @@ class _MatchChangeSheetState extends State<MatchChangeSheet> {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: _box(context.tr('start_time'), noDate ? context.tr('not_set') : DateFormat.jm(s.lang).format(at),
+                  child: _box(context.tr('start_time'), noDate ? context.tr('not_set') : clockText(s.lang, at),
                       Icons.schedule, _pickTime),
                 ),
               ]),
               const SizedBox(height: 12),
+              // The two teams one above the other, so names and squad
+              // sizes have room on a phone; swap sits beside them.
               Row(children: [
                 Expanded(
-                  child: TeamPickerField(
-                    title: context.tr('team_a'),
-                    value: teamA,
-                    allowNone: true,
-                    otherId: teamB?.id,
-                    otherLabel: context.tr('team_b'),
-                    onChanged: (v) => setState(() => teamA = v),
-                  ),
+                  child: Column(children: [
+                    TeamPickerField(
+                      title: context.tr('team_a'),
+                      value: teamA,
+                      allowNone: true,
+                      otherId: teamB?.id,
+                      otherLabel: context.tr('team_b'),
+                      onChanged: (v) => setState(() => teamA = v),
+                    ),
+                    const SizedBox(height: 8),
+                    TeamPickerField(
+                      title: context.tr('team_b'),
+                      value: teamB,
+                      allowNone: true,
+                      otherId: teamA?.id,
+                      otherLabel: context.tr('team_a'),
+                      onChanged: (v) => setState(() => teamB = v),
+                    ),
+                  ]),
                 ),
+                const SizedBox(width: 4),
                 IconButton(
                   tooltip: context.tr('swap_teams'),
-                  icon: const Icon(Icons.swap_horiz, color: C.g700),
+                  icon: const Icon(Icons.swap_vert, color: C.g700),
                   onPressed: () => setState(() {
                     final x = teamA;
                     teamA = teamB;
                     teamB = x;
                   }),
-                ),
-                Expanded(
-                  child: TeamPickerField(
-                    title: context.tr('team_b'),
-                    value: teamB,
-                    allowNone: true,
-                    otherId: teamA?.id,
-                    otherLabel: context.tr('team_a'),
-                    onChanged: (v) => setState(() => teamB = v),
-                  ),
                 ),
               ]),
               const SizedBox(height: 12),

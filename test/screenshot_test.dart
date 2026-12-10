@@ -424,7 +424,12 @@ void main() {
   testWidgets('tournament_create', (t) => shot(t, 'tournament_create',
       push: const CreateTournamentScreen(),
       then: (t, s) async {
-        await t.enterText(find.byType(TextField).at(1), 'Lions\nEagles\nFalcons\nTigers\nHawks\nSharks\nKings\nStars');
+        // Step 1 names it and picks the format; step 2 takes the teams.
+        await t.enterText(find.byType(TextField).first, 'Lahore Winter Cup');
+        await t.pumpAndSettle();
+        await t.tap(find.text('Next: teams'));
+        await t.pumpAndSettle();
+        await t.enterText(find.byType(TextField).first, 'Lions\nEagles\nFalcons\nTigers\nHawks\nSharks\nKings\nStars\n');
         await t.pumpAndSettle();
         await t.drag(find.byType(ListView).first, const Offset(0, -260));
       }));

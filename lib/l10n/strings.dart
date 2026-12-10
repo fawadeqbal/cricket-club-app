@@ -1,5 +1,6 @@
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
@@ -789,6 +790,10 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
   args?.forEach((k, v) => s = s.replaceAll('{$k}', '$v'));
   return s;
 }
+
+/// A time of day ("6:00 PM") that stays left to right inside Urdu text,
+/// so it never reads "PM 6:00".
+String clockText(String lang, DateTime d) => '\u200E${DateFormat.jm(lang).format(d)}\u200E';
 
 extension Tr on BuildContext {
   /// Listens for language changes while a frame is being built. Sheets and

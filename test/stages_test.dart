@@ -71,6 +71,41 @@ void main() {
     expect(thirdPlace(t), 'T2');
   });
 
+  test('a round added in the middle lands before the later rounds and rewires them', () {
+    // Groups, then semis and a final already planned.
+    final t = make('groups_knockout', 8, qualify: 2);
+    String? keyOf(String id) => defaultAfter(t, preset(id));
+    expect([for (final s in stagesOf(t)) s.name], ['Group A', 'Group B', 'Semi-final', 'Final']);
+    expect(keyOf('quarter'), 'group:B');
+    expect(keyOf('pre_semi'), 'group:B');
+    expect(keyOf('third'), stagesOf(t)[2].key, reason: '3rd place goes between the semis and the final');
+    expect(keyOf('final'), stagesOf(t).last.key);
+    expect(keyOf('qualifier'), stagesOf(t).last.key, reason: 'no usual place: at the end');
+
+    // Quarter finals before the semis: they take the group places, the
+    // semis take their winners.
+    final groupB = stagesOf(t)[1];
+    final qf = addStage(t, preset: preset('quarter'), name: 'Quarter final', matches: 4, from: DateTime(2026, 12, 19), after: groupB, newId: newId);
+    expect({for (final f in qf) ...[f.srcA, f.srcB]}, {for (final g in ['A', 'B']) for (var p = 1; p <= 4; p++) 'G:$g:$p'});
+    final semis = t.fixtures.where((f) => f.stage == 'semi').toList();
+    expect({for (final f in semis) ...[f.srcA, f.srcB]}, {for (final f in qf) 'W:${f.id}'});
+    playAll(t);
+    expect(champion(t), isNotNull);
+  });
+
+  test('a round that would take teams already going elsewhere is left for the organiser', () {
+    final t = make('groups_knockout', 8, qualify: 2);
+    final pre = addStage(t, preset: preset('pre_semi'), name: 'Pre semi', matches: 2, from: DateTime(2026, 12, 19),
+        after: stagesOf(t)[1], newId: newId);
+    expect([for (final f in pre) ...[f.srcA, f.srcB]], everyElement(''));
+    // The semis keep their group places.
+    expect(t.fixtures.where((f) => f.stage == 'semi').map((f) => f.srcA), everyElement(startsWith('G:')));
+    // At the start: nothing to take teams from.
+    final first = addStage(t, preset: preset('match'), name: 'Opening match', matches: 1, from: DateTime(2026, 12, 9), atStart: true, newId: newId);
+    expect([first.single.srcA, first.single.srcB], ['', '']);
+    expect(stagesOf(t).first.name, 'Opening match');
+  });
+
   test('IPL playoffs and a Super league can be added as stages', () {
     final t = make('league', 6);
     addStage(t, preset: preset('ipl'), name: 'IPL playoffs', matches: 4, from: DateTime(2026, 12, 30), newId: newId);

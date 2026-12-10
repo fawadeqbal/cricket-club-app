@@ -126,7 +126,7 @@ class _MatchesScreenState extends State<MatchesScreen> {
           ],
           bottom: GreenTabs([
             context.tr('live'),
-            upcoming.isEmpty ? context.tr('upcoming') : '${context.tr('upcoming')} · ${upcoming.length}',
+            context.tr('upcoming'),
             context.tr('completed'),
           ]),
         ),
@@ -288,7 +288,7 @@ class UpcomingMatchCard extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               [
-                noDate ? context.tr('time_not_set') : DateFormat.jm(s.lang).format(m.startsAt),
+                noDate ? context.tr('time_not_set') : clockText(s.lang, m.startsAt),
                 m.ground.isEmpty ? context.tr('ground_not_set') : m.ground,
                 '${m.overs} ${context.tr('ov')}',
                 context.tr(m.ballType == 'hard' ? 'hard' : 'tape'),

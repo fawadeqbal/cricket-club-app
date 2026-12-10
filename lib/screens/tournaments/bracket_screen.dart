@@ -17,7 +17,23 @@ class BracketScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rounds = stagesOf(t).where((st) => !st.table && st.fixtures.isNotEmpty).toList();
-    final losers = rounds.where((st) => st.name.startsWith('Losers')).toList();
+    // Double knockout: a match fed by a loser, directly or through earlier
+    // losers' matches, is in the losers bracket; the final is the grand
+    // final. Worked out from the sources, so renamed rounds still sort.
+    final lower = <String>{};
+    if (t.format == 'double_knockout') {
+      bool fromLower(String src) => src.startsWith('L:') || (src.startsWith('W:') && lower.contains(src.substring(2)));
+      for (var changed = true; changed;) {
+        changed = false;
+        for (final f in t.fixtures) {
+          if (f.stage == 'final' || lower.contains(f.id) || !(fromLower(f.srcA) || fromLower(f.srcB))) continue;
+          lower.add(f.id);
+          changed = true;
+        }
+      }
+    }
+    bool isGrand(StageInfo st) => st.fixtures.any((f) => f.stage == 'final');
+    final losers = rounds.where((st) => st.fixtures.every((f) => lower.contains(f.id))).toList();
     final champ = champion(t), runner = runnerUp(t), third = thirdPlace(t);
     Widget row(List<StageInfo> rs) => SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -51,11 +67,11 @@ class BracketScreen extends StatelessWidget {
                 row(rounds)
               else ...[
                 _label(context.tr('winners_bracket')),
-                row(rounds.where((st) => st.name.startsWith('Winners')).toList()),
+                row(rounds.where((st) => !losers.contains(st) && !isGrand(st)).toList()),
                 _label(context.tr('losers_bracket')),
                 row(losers),
                 _label(context.tr('grand_final')),
-                row(rounds.where((st) => !st.name.startsWith('Winners') && !st.name.startsWith('Losers')).toList()),
+                row(rounds.where(isGrand).toList()),
               ],
             ]),
     );

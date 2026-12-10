@@ -127,10 +127,16 @@ void main() {
     final before = s.data.matches.length;
     nav(t).push(MaterialPageRoute(builder: (_) => const NewMatchScreen(teamB: 'Eagles Gulberg')));
     await t.pumpAndSettle();
-    // No team is picked for side A by default; pick Lions from the recent teams.
-    expect(find.text('Change'), findsOneWidget);
+    // No team is picked for side A by default: open the picker and pick
+    // Lions (a short list shows every team A to Z; a long one puts recent
+    // teams first).
+    expect(find.text('Tap to pick a team'), findsOneWidget);
+    await tapText(t, 'Tap to pick a team');
+    check(t, 'team picker');
+    expect(find.text('ALL TEAMS (5)'), findsOneWidget);
+    expect(find.text('Search or create a team'), findsOneWidget);
     await tapText(t, 'Lions');
-    expect(find.text('Change'), findsNWidgets(2));
+    expect(find.text('Tap to pick a team'), findsNothing);
     await tapText(t, 'Next: players');
     check(t, 'players step');
     expect(find.textContaining('/11'), findsWidgets);

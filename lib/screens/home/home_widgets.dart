@@ -789,7 +789,7 @@ class NextMatchCard extends StatelessWidget {
     final me = s.data.members.isEmpty ? null : s.data.members.first;
     final mine = me == null ? null : match.availability[me.id];
     final d = DateFormat('EEE d MMM', s.lang).format(match.startsAt);
-    final t = DateFormat.jm(s.lang).format(match.startsAt);
+    final t = clockText(s.lang, match.startsAt);
     final left = match.startsAt.difference(at);
     final kind = match.kind == 'practice' ? context.tr('practice') : match.format;
     final where = match.ground.isEmpty ? '' : ' · ${match.ground.replaceAll(RegExp(r'\s+ground$', caseSensitive: false), '')}';

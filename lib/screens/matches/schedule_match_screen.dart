@@ -373,7 +373,7 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
     if (!mounted) return;
     final when = noDate && !widget.resultOnly
         ? context.tr('date_not_set')
-        : DateFormat('EEE d MMM, h:mm a', s.lang).format(at);
+        : '${DateFormat('EEE d MMM', s.lang).format(at)}, ${clockText(s.lang, at)}';
     toast(context,
         context.tr(widget.resultOnly ? 'result_saved' : (e == null ? 'match_scheduled' : 'match_updated'), {'when': when}));
     Navigator.pop(context, m.id);
@@ -716,10 +716,14 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
       context.tr('when_where'),
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          dateBtn(context.tr('date'), noDate ? context.tr('not_set') : DateFormat('EEE d MMM y', s.lang).format(day),
+          dateBtn(context.tr('date'),
+              noDate
+                  ? context.tr('not_set')
+                  // The year only when it is not this year, so the date fits.
+                  : DateFormat(day.year == DateTime.now().year ? 'EEE d MMM' : 'd MMM y', s.lang).format(day),
               noDate ? null : _pickDate),
           const SizedBox(width: 10),
-          dateBtn(context.tr('start_time'), noDate ? context.tr('not_set') : time.format(context), noDate ? null : _pickTime,
+          dateBtn(context.tr('start_time'), noDate ? context.tr('not_set') : '\u200E${time.format(context)}\u200E', noDate ? null : _pickTime,
               icon: Icons.schedule),
         ]),
         if (!widget.resultOnly)
@@ -751,7 +755,7 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
         if (!widget.resultOnly && !noDate) ...[
           const SizedBox(height: 10),
           Row(children: [
-            dateBtn(context.tr('reporting_time'), reportAt == null ? context.tr('optional') : reportAt!.format(context),
+            dateBtn(context.tr('reporting_time'), reportAt == null ? context.tr('optional_tag') : '\u200E${reportAt!.format(context)}\u200E',
                 () => _pickTime(report: true),
                 icon: Icons.alarm),
             if (reportAt != null)
@@ -828,36 +832,34 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
     );
 
     // 5a. Result (played somewhere else).
+    // The team's name on its own line, then runs, wickets and overs in
+    // three equal boxes, so the labels have room on a phone.
     Widget scoreRow(String side) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(children: [
-            Expanded(
-              flex: 3,
-              child: Text(_teamName(s, side).isEmpty ? context.tr(side == 'A' ? 'team_a' : 'team_b') : _teamName(s, side),
-                  style: T.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-                flex: 2,
-                child: TextField(
-                    controller: runs[side],
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(labelText: context.tr('runs_label')))),
-            const SizedBox(width: 6),
-            Expanded(
-                flex: 2,
-                child: TextField(
-                    controller: wkts[side],
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(labelText: context.tr('wkts_label')))),
-            const SizedBox(width: 6),
-            Expanded(
-                flex: 2,
-                child: TextField(
-                    controller: ov[side],
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: context.tr('overs_short')))),
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_teamName(s, side).isEmpty ? context.tr(side == 'A' ? 'team_a' : 'team_b') : _teamName(s, side),
+                style: T.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 6),
+            Row(children: [
+              Expanded(
+                  child: TextField(
+                      controller: runs[side],
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(labelText: context.tr('runs_label')))),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: TextField(
+                      controller: wkts[side],
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(labelText: context.tr('wkts_label')))),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: TextField(
+                      controller: ov[side],
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(labelText: context.tr('overs_short')))),
+            ]),
           ]),
         );
     final ra = int.tryParse(runs['A']!.text.trim()), rb = int.tryParse(runs['B']!.text.trim());
@@ -929,7 +931,7 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
       context.tr('players_roles'),
       sub: context.tr('players_optional_sub'),
       ListGroup(children: [xiRow('A'), xiRow('B')]),
-      state: _pill(context.tr('optional'), BadgeKind.voided),
+      state: _pill(context.tr('optional_tag'), BadgeKind.voided),
     );
 
     // 6. Extra details (optional).
@@ -957,7 +959,7 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
           decoration: InputDecoration(labelText: context.tr('notes'), hintText: context.tr('notes_hint')),
         ),
       ]),
-      state: _pill(context.tr('optional'), BadgeKind.voided),
+      state: _pill(context.tr('optional_tag'), BadgeKind.voided),
     );
 
     return Scaffold(

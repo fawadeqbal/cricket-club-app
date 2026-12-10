@@ -175,6 +175,35 @@ const stagePresets = [
   StagePreset('match', 'Single match', 'ko', 1),
 ];
 
+/// Where a knockout round usually comes, from Round of 32 (1) to the final
+/// (7). Null for tables and for rounds with no usual place (Qualifier 1, a
+/// single match).
+int? roundRank(StageInfo st) {
+  if (st.table || st.fixtures.isEmpty) return null;
+  final f = st.fixtures.first;
+  final byCode = const {'r32': 1, 'r16': 2, 'quarter': 3, 'semi': 5, 'final': 7}[f.stage];
+  if (byCode != null) return byCode;
+  final n = f.round.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+  if (n.startsWith('presemi')) return 4;
+  if (n.startsWith('3rdplace') || n.startsWith('thirdplace')) return 6;
+  return null;
+}
+
+const _presetRank = {'r32': 1, 'pre_quarter': 2, 'quarter': 3, 'pre_semi': 4, 'semi': 5, 'third': 6, 'final': 7};
+
+/// The stage a new [p] stage goes after unless the organiser picks another:
+/// just before the first round that usually comes later (a Pre semi before
+/// the Semi final, a 3rd place match before the Final), else after the last
+/// stage. Null puts it at the start.
+String? defaultAfter(Tournament t, StagePreset p) {
+  final st = stagesOf(t);
+  if (st.isEmpty) return null;
+  final r = _presetRank[p.id];
+  final i = r == null ? -1 : st.indexWhere((x) => (roundRank(x) ?? 0) > r);
+  if (i < 0) return st.last.key;
+  return i == 0 ? null : st[i - 1].key;
+}
+
 /// Pairs [seeds] best against worst: 1 v n, 2 v n-1 (bracket order when n
 /// is a power of two, so 1 and 2 meet last).
 List<(String, String)> _pairSeeds(List<String> seeds) {
@@ -193,11 +222,14 @@ List<String> _feedGroups(Tournament t, StageInfo st) {
   return [st.key.substring(st.key.indexOf(':') + 1)];
 }
 
-/// Adds a stage after [after] (the last stage when null) and wires its
-/// teams where the numbers fit: the winners of the round before, the top
-/// places of the table before, or the losers of two semi-finals for a 3rd
-/// place match. Slots that can't be guessed stay "to be decided" for the
-/// organiser to set. Returns the new matches.
+/// Adds a stage after [after] (the last stage when null, the very start
+/// with [atStart]) and wires its teams where the numbers fit: the winners
+/// of the round before, the top places of the table before, or the losers
+/// of two semi-finals for a 3rd place match. Put in front of a knockout
+/// round with half as many matches (Quarter finals before the Semi finals),
+/// that round takes the new round's winners. A team that already goes to
+/// another match is never wired twice. Slots that can't be guessed stay
+/// "to be decided" for the organiser to set. Returns the new matches.
 List<Fixture> addStage(
   Tournament t, {
   required StagePreset preset,
@@ -205,11 +237,12 @@ List<Fixture> addStage(
   required int matches,
   required DateTime from,
   StageInfo? after,
+  bool atStart = false,
   List<String> grounds = const [],
   required String Function() newId,
 }) {
   final stages = stagesOf(t);
-  final prev = after ?? (stages.isEmpty ? null : stages.last);
+  final prev = atStart ? null : (after ?? (stages.isEmpty ? null : stages.last));
   final out = <Fixture>[];
 
   if (preset.id == 'league') {
@@ -276,6 +309,20 @@ List<Fixture> addStage(
       srcA: a,
       srcB: b,
     ));
+  }
+  final at = prev == null ? 0 : stages.indexWhere((x) => x.key == prev.key) + 1;
+  final next = at > 0 || prev == null ? (at < stages.length ? stages[at] : null) : null;
+  if (next != null && !next.table && !next.started && next.fixtures.length * 2 == matches) {
+    for (final (j, f) in next.fixtures.indexed) {
+      f
+        ..srcA = 'W:${out[2 * j].id}'
+        ..srcB = 'W:${out[2 * j + 1].id}';
+    }
+  }
+  final used = {for (final f in t.fixtures) ...[f.srcA, f.srcB]}..remove('');
+  for (final f in out) {
+    if (used.contains(f.srcA)) f.srcA = '';
+    if (used.contains(f.srcB)) f.srcB = '';
   }
   t.fixtures.addAll(out);
   return out;

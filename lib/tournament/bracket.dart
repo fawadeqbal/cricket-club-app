@@ -346,7 +346,10 @@ String shortStage(Tournament t, Fixture f) {
     // "Qualifier 1" names one match; "Pre semi" with two matches gets a number.
     final same = t.fixtures.where((x) => x.round == f.round && x.stage == f.stage).toList()
       ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
-    return same.length < 2 ? f.round : '${f.round} ${same.indexOf(f) + 1}';
+    if (same.length < 2) return f.round;
+    // "Pre semi 2", but "Round 1 · 2" when the name ends in a number.
+    final n = same.indexOf(f) + 1;
+    return RegExp(r'\d$').hasMatch(f.round) ? '${f.round} · $n' : '${f.round} $n';
   }
   if (f.stage == 'final') return 'Final';
   final same = t.fixtures.where((x) => x.stage == f.stage).toList()
@@ -663,7 +666,7 @@ List<Fixture> buildDoubleKnockout(List<String> seeds,
   final wb = <List<Fixture>>[];
   var current = [for (final s in order) seeds[s - 1]];
   for (var r = 1; r <= rounds; r++) {
-    final name = r == rounds ? 'Winners final' : 'Winners round $r';
+    final name = r == rounds ? 'Winners final' : 'Round $r';
     final ms = [for (var i = 0; i + 1 < current.length; i += 2) add(name, current[i], current[i + 1])];
     wb.add(ms);
     current = [for (final m in ms) 'W:${m.id}'];

@@ -203,6 +203,8 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
+          // Two lines of Urdu need more room than the usual bar.
+          toolbarHeight: context.watch<AppState>().isUrdu ? 84 : null,
           leading: IconButton(
             tooltip: context.tr(step == 0 ? 'close' : 'back'),
             icon: Icon(step == 0 ? Icons.close : Icons.arrow_back),
@@ -416,7 +418,12 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
           child: TextField(
             controller: teamInput,
             textCapitalization: TextCapitalization.words,
-            textInputAction: TextInputAction.done,
+            // Multi-line so a pasted list keeps its line breaks (a one-line
+            // field drops them). Enter adds the name typed so far.
+            keyboardType: TextInputType.multiline,
+            textInputAction: TextInputAction.newline,
+            minLines: 1,
+            maxLines: 3,
             decoration: InputDecoration(
               labelText: context.tr('t_team_name'),
               hintText: context.tr('t_team_name_hint'),
