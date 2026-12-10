@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/env.dart';
+import '../../data/account_security.dart';
 import '../../data/app_state.dart';
 import '../../data/supabase_repository.dart';
 import '../../l10n/strings.dart';
@@ -115,6 +116,18 @@ class WelcomeScreen extends StatelessWidget {
                         ]),
                       ),
                     const Spacer(),
+                    if (s.signedOutElsewhere) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(color: C.g900, borderRadius: BorderRadius.circular(12)),
+                        child: Row(children: [
+                          const Icon(Icons.logout, color: C.gold, size: 20),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text(context.tr('sec_signed_out_elsewhere'), style: T.inter(14, 500, Colors.white))),
+                        ]),
+                      ),
+                    ],
                     const SizedBox(height: 24),
                     FilledButton(
                       style: FilledButton.styleFrom(
@@ -289,6 +302,7 @@ class _SignInScreenState extends State<SignInScreen> {
     });
     try {
       await SupabaseAuth.sendCode(email.text);
+      unawaited(SupabaseSecurity.noteCode(email.text, wrong: false));
       if (!mounted) return;
       code.clear();
       setState(() {
@@ -318,6 +332,7 @@ class _SignInScreenState extends State<SignInScreen> {
     } catch (e) {
       if (!mounted) return;
       final msg = authError(context, e);
+      if (msg == context.trr('code_wrong')) unawaited(SupabaseSecurity.noteCode(email.text, wrong: true));
       setState(() {
         err = msg;
         wrong = msg == context.trr('code_wrong');
