@@ -765,7 +765,10 @@ class _WxPainter extends CustomPainter {
 /// The next match or practice that hasn't started long ago.
 MatchRecord? nextMatch(AppState s, DateTime now) {
   final l = s.data.matches
-      .where((m) => m.status == MatchStatus.upcoming && m.startsAt.isAfter(now.subtract(const Duration(hours: 6))))
+      .where((m) =>
+          m.status == MatchStatus.upcoming &&
+          m.details['no_date'] != '1' &&
+          m.startsAt.isAfter(now.subtract(const Duration(hours: 6))))
       .toList()
     ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
   return l.firstOrNull;
@@ -802,7 +805,13 @@ class NextMatchCard extends StatelessWidget {
         Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${context.tr('vs')} ${match.teamB}', style: T.inter(17, 600, C.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
+              Text(
+                  match.teamA.isNotEmpty && match.teamB.isNotEmpty && s.ownTeam != null && match.teamA != s.ownTeam!.name
+                      ? '${match.teamA} ${context.tr('vs')} ${match.teamB}'
+                      : '${context.tr('vs')} ${match.teamB.isEmpty ? context.tr('tbd') : match.teamB}',
+                  style: T.inter(17, 600, C.ink),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
               Text('$kind · $t$where', style: T.sub, maxLines: 2, overflow: TextOverflow.ellipsis),
             ]),
           ),

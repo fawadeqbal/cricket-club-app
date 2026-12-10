@@ -30,7 +30,10 @@ class HomeScreen extends StatelessWidget {
     final owed = dues.fold<int>(0, (a, d) => a + d.owed);
     final live = s.data.matches.where((m) => m.status == MatchStatus.live).toList();
     final upcoming = s.data.matches
-        .where((m) => m.status == MatchStatus.upcoming && m.startsAt.isAfter(now.subtract(const Duration(hours: 6))))
+        .where((m) =>
+            m.status == MatchStatus.upcoming &&
+            m.details['no_date'] != '1' &&
+            m.startsAt.isAfter(now.subtract(const Duration(hours: 6))))
         .toList()
       ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
     final month = DateFormat.MMMM(s.lang).format(now);

@@ -12,6 +12,7 @@ import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../players/player_screens.dart';
 import '../teams/teams_screens.dart';
+import 'schedule_match_screen.dart';
 import 'scorecard_screen.dart';
 
 String _scoreLine(MatchRecord m, int n) {
@@ -207,7 +208,10 @@ class MatchResultScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final m = s.data.matches.firstWhere((x) => x.id == matchId);
+    final found = s.data.matches.where((x) => x.id == matchId).firstOrNull;
+    if (found == null) return Scaffold(appBar: AppBar(title: Text(context.tr('result'))));
+    final m = found;
+    if (m.isManual) return _manual(context, m);
     final pomId = m.awards['pom'];
     final pomLine = pomId == null ? null : matchLines(m).where((l) => l.playerId == pomId).firstOrNull;
     final fresh = s.data.players.where((p) => p.addedInMatch == m.id && !p.isMerged).toList();
@@ -340,6 +344,61 @@ class MatchResultScreen extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// A result typed in for a match played without ball-by-ball scoring:
+/// the two totals and the result, with a way to correct them.
+Widget _manual(BuildContext context, MatchRecord m) {
+  final first = m.manualScore?['first'] == 'B' ? 'B' : 'A';
+  final nr = m.manualScore?['winner'] == 'nr';
+  return Scaffold(
+    appBar: AppBar(title: Text(context.tr('result')), actions: [
+      IconButton(
+        tooltip: context.tr('share_link'),
+        icon: const Icon(Icons.link),
+        onPressed: () => showMatchShare(context, m),
+      ),
+    ]),
+    body: ListView(padding: const EdgeInsets.all(16), children: [
+      AppCard(
+        color: C.g700,
+        borderColor: C.g700,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(m.result.isEmpty ? context.tr('no_result') : m.result, style: T.inter(20, 700, Colors.white)),
+          const SizedBox(height: 4),
+          Text(
+            [m.format, if (m.ground.isNotEmpty) m.ground, DateFormat('d MMM y').format(m.startsAt)].join(' · '),
+            style: T.inter(13, 500, C.tabInactive),
+          ),
+          if (!nr) ...[
+            const SizedBox(height: 12),
+            for (final side in [first, first == 'A' ? 'B' : 'A'])
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('${m.team(side)}  ${m.manualLine(side)}', style: T.grotesk(18, 600, Colors.white)),
+              ),
+          ],
+        ]),
+      ),
+      const SizedBox(height: 12),
+      AppCard(
+        color: C.g50,
+        borderColor: C.g100,
+        child: Row(children: [
+          const Icon(Icons.edit_note, color: C.g700),
+          const SizedBox(width: 10),
+          Expanded(child: Text(context.tr('typed_result_note'), style: T.sub)),
+        ]),
+      ),
+      const SizedBox(height: 16),
+      OutlinedButton.icon(
+        icon: const Icon(Icons.edit_outlined),
+        onPressed: () => Navigator.push(
+            context, MaterialPageRoute(builder: (_) => ScheduleMatchScreen(existing: m, resultOnly: true))),
+        label: Text(context.tr('fx_edit_result')),
+      ),
+    ]),
+  );
 }
 
 // ----------------------------------------------------------- share card
