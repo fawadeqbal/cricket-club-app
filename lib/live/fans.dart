@@ -9,8 +9,9 @@ class FanComment {
   // off the video too), or it's the club's own comment or reply.
   final bool liked, hidden, mine;
   final String? parent; // the comment this one answers
+  final int likes; // how many liked it on Facebook, when Facebook says
   const FanComment(this.id, this.name, this.text,
-      [this.at, this.liked = false, this.hidden = false, this.mine = false, this.parent]);
+      [this.at, this.liked = false, this.hidden = false, this.mine = false, this.parent, this.likes = 0]);
 
   /// "A fan" when Facebook doesn't share who wrote it.
   String get who => name.isEmpty ? 'A fan' : name;
@@ -32,6 +33,7 @@ class FanComment {
       j['hidden'] == true,
       j['mine'] == true,
       parent is String && parent.isNotEmpty ? parent : null,
+      j['likes'] is num ? (j['likes'] as num).toInt() : 0,
     );
   }
 }
@@ -87,20 +89,37 @@ class LiveFans {
 
 /// What the scorer shows from the fans: the viewer count, reactions, and
 /// comments (all of them as they come, only the ones the scorer taps, or none).
+/// And which comments go into the match commentary: the best ones (the phone
+/// picks), only the ones the scorer pins, or none; with names shortened to
+/// first name and initial.
 class FanSettings {
   bool viewers, reactions;
   String comments; // all | picked | off
-  FanSettings({this.viewers = true, this.reactions = false, this.comments = 'picked'});
+  String commentary; // best | pinned | off
+  bool shortNames;
+  FanSettings({
+    this.viewers = true,
+    this.reactions = false,
+    this.comments = 'picked',
+    this.commentary = 'best',
+    this.shortNames = true,
+  });
 
-  Map<String, dynamic> toJson() => {'viewers': viewers, 'reactions': reactions, 'comments': comments};
+  Map<String, dynamic> toJson() => {...videoJson(), 'commentary': commentary, 'short_names': shortNames};
+
+  /// What the video needs to know: the strip carries this.
+  Map<String, dynamic> videoJson() => {'viewers': viewers, 'reactions': reactions, 'comments': comments};
 
   static FanSettings fromJson(Object? j) {
     final m = j is Map ? j : const {};
     final c = '${m['comments'] ?? ''}';
+    final k = '${m['commentary'] ?? ''}';
     return FanSettings(
       viewers: m['viewers'] != false,
       reactions: m['reactions'] == true,
       comments: const ['all', 'picked', 'off'].contains(c) ? c : 'picked',
+      commentary: const ['best', 'pinned', 'off'].contains(k) ? k : 'best',
+      shortNames: m['short_names'] != false,
     );
   }
 }

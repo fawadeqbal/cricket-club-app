@@ -123,6 +123,15 @@ a.li:hover,a.card:hover{background:var(--g50)}
 .li.comm .mini{flex:none}
 .li.mile{background:#FFF8E8;box-shadow:inset 4px 0 0 #F6C453;color:#7A4800;font-weight:600;font-size:13.5px;min-height:0;padding:10px 16px}
 .li.inn{background:var(--g900);color:#fff;min-height:0;font:600 14px Inter,sans-serif;padding:10px 16px}
+.li.fan{background:#F2F6FC;box-shadow:inset 4px 0 0 #8FA9D6;min-height:0;gap:10px}
+.li.fan .av{flex:none;width:30px;height:30px;border-radius:50%;background:#DDE6F5;color:#2B4C8C;font:700 11px Inter,sans-serif;display:flex;align-items:center;justify-content:center}
+.li.fan .who{font-size:13px;color:#2B4C8C;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.li.fan .body{margin-top:2px;line-height:20px;font-size:14px}
+.li.fan .tag{font:700 10.5px Inter,sans-serif;padding:1px 6px;border-radius:6px}
+.li.fan .tag.pin{background:var(--g700);color:#fff}.li.fan .tag.q{background:#FFF1D6;color:#7A4800}
+.li.fan .tag.pop{background:#E3ECFB;color:#1F5FD1}.li.fan .tag.club{background:var(--g50);color:var(--g700)}
+.li.fan .reply{margin-top:8px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:13px;line-height:18px}
+.li.fan .reply b{color:var(--g700)}
 .dark-card{background:var(--ink);color:#fff;border:0}
 .dark-card .sub{color:#C9D6D0}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}

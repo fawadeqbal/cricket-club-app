@@ -160,6 +160,25 @@ Map<String, dynamic> buildMatchCard(
       leftHanded: (id) => m.leftHanded(id),
       teamName: m.team(side),
     ).build(i, n);
+    // Fans' comments from the Facebook live, after the ball they came in on.
+    final fans = <int, List<FanNote>>{};
+    for (final f in m.fanNotes) {
+      if (f.out || f.inn != n) continue;
+      (fans[f.after < built.length ? f.after : built.length - 1] ??= []).add(f);
+    }
+    for (final list in fans.values) {
+      list.sort((a, b) => (a.at ?? DateTime(0)).compareTo(b.at ?? DateTime(0)));
+    }
+    Map<String, dynamic> fan(FanNote f) => {
+          'inn': n + 1,
+          'kind': 'fan',
+          'name': f.name,
+          'text': f.text,
+          'why': f.why,
+          if (f.likes > 0) 'likes': f.likes,
+          if (f.reply != null) 'reply': f.reply,
+        };
+    lines.addAll([for (final f in fans[-1] ?? const <FanNote>[]) fan(f)]);
     for (final c in built) {
       final b = c.ball;
       final offBat = b.extra == Extra.none || (b.extra == Extra.noBall && b.nbRunsAs == Extra.none) ? b.runs : 0;
@@ -177,6 +196,7 @@ Map<String, dynamic> buildMatchCard(
         if (c.endOfOver != null) 'end_over': c.endOfOver,
         if (c.overDetail != null) 'over_detail': c.overDetail,
       });
+      lines.addAll([for (final f in fans[c.index] ?? const <FanNote>[]) fan(f)]);
     }
     commentary.insertAll(0, lines.reversed);
     if (!i.isComplete) {

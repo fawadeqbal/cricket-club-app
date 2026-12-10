@@ -449,14 +449,34 @@
       '<circle cx="22" cy="22" r="2" fill="#fff"/></svg>';
   }
 
+  // A fan's comment from the Facebook live, between the balls: pale blue,
+  // with why it's there and the club's answer under a question.
+  function fanRow(e) {
+    var words = String(e.name || 'A fan').trim().split(/\s+/);
+    var ini = (words[0] || '?').charAt(0) + (words.length > 1 ? words[1].charAt(0) : (words[0] || '').charAt(1));
+    var why = e.why === 'pinned' ? ['pin', '\uD83D\uDCCC Pinned'] :
+      e.why === 'question' ? ['q', 'Question'] :
+      e.why === 'popular' ? ['pop', '\uD83D\uDC4D ' + (e.likes || 0) + ' likes'] :
+      e.why === 'liked' ? ['club', 'Liked by the club'] : ['club', 'Club replied'];
+    return '<div class="li fan top-al"><span class="av">' + esc(ini.toUpperCase()) + '</span><div class="grow">' +
+      '<div class="who"><b>' + esc(e.name || 'A fan') + '</b> <span class="tag ' + why[0] + '">' + esc(why[1]) + '</span></div>' +
+      '<div class="ink body">' + esc(e.text) + '</div>' +
+      (e.reply ? '<div class="reply"><b>Club:</b> ' + esc(e.reply) + '</div>' : '') + '</div></div>';
+  }
+
   function commentaryRows(list, limit) {
     var c = card(), out = '', lastInn = null;
-    var items = limit ? list.slice(0, limit) : list;
+    // The short list on the Live tab is balls only.
+    var items = limit ? list.filter(function (e) { return e.kind !== 'fan'; }).slice(0, limit) : list;
     items.forEach(function (e) {
       if (!limit && e.inn !== lastInn) {
         var inn = (c.innings || [])[e.inn - 1];
         out += '<div class="li inn">' + esc(inn ? innName(inn) + ' · ' + inn.score + '/' + inn.wkts + ' (' + inn.overs + ')' : 'Innings ' + e.inn) + '</div>';
         lastInn = e.inn;
+      }
+      if (e.kind === 'fan') {
+        out += fanRow(e);
+        return;
       }
       if (e.end_over && !limit) {
         out += '<div class="li band"><div><b>' + esc(e.end_over) + '</b>' +
