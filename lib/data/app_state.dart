@@ -434,8 +434,66 @@ class AppState extends ChangeNotifier {
     resolveBracket(t);
     _upsert(data.tournaments, t, (x) => x.id);
     _refreshTournamentCard(t);
+    final synced = _syncFixtureMatches(t);
     notifyListeners();
-    return _after(repo!.saveTournament(t));
+    return _after(Future.wait([repo!.saveTournament(t), for (final m in synced) repo!.saveMatch(m)]));
+  }
+
+  /// Scheduled matches made for a tournament fixture follow it: its date,
+  /// ground and teams (including a team that an earlier result decides).
+  /// Returns the matches that changed.
+  List<MatchRecord> _syncFixtureMatches(Tournament t) {
+    final out = <MatchRecord>[];
+    for (final m in data.matches) {
+      if (m.tournamentId != t.id || m.fixtureId == null || m.status != MatchStatus.upcoming) continue;
+      final f = t.fixtures.where((x) => x.id == m.fixtureId).firstOrNull;
+      if (f == null) continue;
+      var changed = false;
+      for (final side in ['A', 'B']) {
+        final id = side == 'A' ? f.teamA : f.teamB;
+        final name = id.isEmpty ? '' : t.teamName(id);
+        if (m.team(side) == name) continue;
+        final club = name.isEmpty ? null : teams.where((x) => x.name.toLowerCase() == name.toLowerCase()).firstOrNull;
+        // A different team: the old side's players and roles go too.
+        if (side == 'A') {
+          m
+            ..teamA = name
+            ..teamAId = club?.id
+            ..squadA = []
+            ..captainA = null
+            ..keeperA = null;
+        } else {
+          m
+            ..teamB = name
+            ..teamBId = club?.id
+            ..squadB = []
+            ..captainB = null
+            ..keeperB = null;
+        }
+        changed = true;
+      }
+      if (m.startsAt != f.startsAt) {
+        m.startsAt = f.startsAt;
+        changed = true;
+      }
+      if (m.ground != f.ground) {
+        m.ground = f.ground;
+        changed = true;
+      }
+      if ((m.details['no_date'] == '1') != f.noDate) {
+        if (f.noDate) {
+          m.details['no_date'] = '1';
+        } else {
+          m.details.remove('no_date');
+        }
+        changed = true;
+      }
+      if (changed) {
+        _refreshMatchCard(m);
+        out.add(m);
+      }
+    }
+    return out;
   }
 
   // ------------------------------------------------------ teams and players

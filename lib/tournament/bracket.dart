@@ -5,8 +5,9 @@ import '../models/models.dart';
 ///
 /// Every knockout fixture says where its two teams come from:
 ///   `T:<teamId>`       a fixed team (straight knockout),
-///   `G:<group>:<pos>`  a finishing place in a group (1 = top),
-///   `W:<fixtureId>`    the winner of an earlier knockout match.
+///   `G:<group>:<pos>`  a finishing place in a group or league (1 = top),
+///   `W:<fixtureId>`    the winner of an earlier knockout match,
+///   `L:<fixtureId>`    the loser of one (IPL Qualifier 2, losers bracket).
 /// [resolveBracket] fills the teams in from those sources as results come
 /// in, so winners move forward on their own up to the final.
 
@@ -21,7 +22,37 @@ String stageForTeams(int teams) => switch (teams) {
 
 const knockoutStages = ['r32', 'r16', 'quarter', 'semi', 'final'];
 
-bool isKnockout(Fixture f) => f.stage != 'group';
+/// Stage codes. 'group' and 'super' are table matches (points, NRR);
+/// everything else is a knockout-style match: someone has to win it.
+/// 'ko' is any knockout match with its own name in [Fixture.round]
+/// (Qualifier 1, Eliminator, Pre semi, Losers round 2, 3rd place).
+bool isKnockout(Fixture f) => f.stage != 'group' && f.stage != 'super';
+
+/// True for a match that counts in a points table.
+bool isTableMatch(Fixture f) => !isKnockout(f);
+
+/// Every format a tournament can have, in the order the create screen shows.
+const tournamentFormats = [
+  'knockout',
+  'double_knockout',
+  'league',
+  'double_league',
+  'groups_knockout',
+  'ipl',
+  'super',
+  'custom',
+];
+
+/// Points tables: the groups of teams, then any Super league.
+List<String> tableGroups(Tournament t) => [
+      ...t.groups,
+      for (final g in {for (final f in t.fixtures.where((f) => f.stage == 'super')) f.group})
+        if (!t.groups.contains(g)) g,
+    ];
+
+/// Name of a Super league table ("Super 4").
+String superName(Tournament t, String group) =>
+    t.fixtures.where((f) => f.stage == 'super' && f.group == group && f.round.isNotEmpty).firstOrNull?.round ?? 'Super league';
 
 int _nextPow2(int n) {
   var p = 1;
@@ -40,6 +71,13 @@ List<int> bracketOrder(int size) {
     order = [for (final s in order) ...[s, n + 1 - s]];
   }
   return order;
+}
+
+/// Times for [n] matches from [from]: 9:00 and 13:30 on each ground, then
+/// the next day.
+List<({DateTime at, String ground})> slotTimes(DateTime from, int n, List<String> grounds) {
+  final s = _Slots(grounds, from);
+  return [for (var i = 0; i < n; i++) s.next()];
 }
 
 /// Schedules matches a few a day: 9:00 and 13:30 on each ground.
@@ -209,6 +247,30 @@ void assignGroups(Tournament t, int count) {
 /// - knockout: every team in a bracket, seeded in the order listed.
 void generateFixtures(Tournament t, DateTime start, List<String> grounds, {required String Function() newId}) {
   t.fixtures = [];
+  if (t.format == 'custom') return;
+  if (t.format == 'double_knockout') {
+    for (final tm in t.teams) {
+      tm.group = 'A';
+    }
+    t.fixtures = buildDoubleKnockout([for (final tm in t.teams) 'T:${tm.id}'],
+        from: start, grounds: grounds, newId: newId);
+    return;
+  }
+  if (t.format == 'ipl' || t.format == 'super') {
+    final groupCount = t.format == 'ipl' ? 1 : t.groupCount.clamp(1, t.teams.length ~/ 2).toInt();
+    assignGroups(t, groupCount < 1 ? 1 : groupCount);
+    t.fixtures = roundRobin(t, start, grounds, newId: newId);
+    final next = _dayAfter(t.fixtures, start, 2);
+    if (t.format == 'ipl') {
+      if (t.teams.length >= 4) t.fixtures.addAll(iplPlayoffs(t.groups.first, from: next, grounds: grounds, newId: newId));
+    } else {
+      final smallest = t.groups.map((g) => t.teams.where((x) => x.group == g).length).reduce((a, b) => a < b ? a : b);
+      final per = t.qualify.clamp(1, smallest).toInt();
+      final seeds = [for (var p = 1; p <= per; p++) for (final g in t.groups) 'G:$g:$p'];
+      t.fixtures.addAll(superLeague(seeds, from: next, grounds: grounds, newId: newId));
+    }
+    return;
+  }
   if (t.format == 'knockout') {
     for (final tm in t.teams) {
       tm.group = 'A';
@@ -217,9 +279,11 @@ void generateFixtures(Tournament t, DateTime start, List<String> grounds, {requi
         from: start, grounds: grounds, newId: newId);
     return;
   }
-  final groupCount = t.format == 'league' ? 1 : t.groupCount.clamp(1, t.teams.length ~/ 2).toInt();
+  final isLeague = t.format == 'league' || t.format == 'double_league';
+  final groupCount = isLeague ? 1 : t.groupCount.clamp(1, t.teams.length ~/ 2).toInt();
   assignGroups(t, groupCount < 1 ? 1 : groupCount);
   t.fixtures = roundRobin(t, start, grounds, newId: newId);
+  if (t.format == 'double_league') t.fixtures.addAll(secondLeg(t.fixtures, grounds: grounds, newId: newId));
   final smallest = t.groups.map((g) => t.teams.where((x) => x.group == g).length).reduce((a, b) => a < b ? a : b);
   final per = t.qualify.clamp(0, smallest).toInt();
   if (per == 0 || t.groups.length * per < 2) return;
@@ -232,7 +296,7 @@ void generateFixtures(Tournament t, DateTime start, List<String> grounds, {requi
 
 /// True when every group match in [group] has a result.
 bool groupFinished(Tournament t, String group) {
-  final fs = t.fixtures.where((f) => f.stage == 'group' && f.group == group);
+  final fs = t.fixtures.where((f) => isTableMatch(f) && f.group == group);
   return fs.isNotEmpty && fs.every((f) => f.status == 'done');
 }
 
@@ -247,11 +311,12 @@ String resolveSource(Tournament t, String src) {
     final rows = standings(t, g);
     return pos >= 1 && pos <= rows.length ? rows[pos - 1].team.id : '';
   }
-  if (src.startsWith('W:')) {
+  if (src.startsWith('W:') || src.startsWith('L:')) {
     final f = t.fixtures.where((x) => x.id == src.substring(2)).firstOrNull;
     if (f == null || f.status != 'done') return '';
     final w = f.winner ?? '';
-    return w == f.teamA || w == f.teamB ? w : '';
+    if (w != f.teamA && w != f.teamB) return '';
+    return src.startsWith('W:') ? w : (w == f.teamA ? f.teamB : f.teamA);
   }
   return '';
 }
@@ -264,18 +329,25 @@ String describeSource(Tournament t, String src) {
     final p = src.split(':');
     final pos = int.tryParse(p.last) ?? 0;
     final place = switch (pos) { 1 => 'Winner', 2 => '2nd', 3 => '3rd', _ => '${pos}th' };
+    if (!t.groups.contains(p[1])) return '${pos == 1 ? '1st' : place} ${superName(t, p[1])}';
     return t.groups.length > 1 ? '$place Group ${p[1]}' : (pos == 1 ? 'League 1st' : 'League $place');
   }
-  if (src.startsWith('W:')) {
+  if (src.startsWith('W:') || src.startsWith('L:')) {
     final f = t.fixtures.where((x) => x.id == src.substring(2)).firstOrNull;
     if (f == null) return 'TBD';
-    return 'Winner ${shortStage(t, f)}';
+    return '${src.startsWith('W:') ? 'Winner' : 'Loser'} ${shortStage(t, f)}';
   }
   return 'TBD';
 }
 
 /// "SF 1", "QF 3", "R16 2", "Final".
 String shortStage(Tournament t, Fixture f) {
+  if (f.round.isNotEmpty && isKnockout(f)) {
+    // "Qualifier 1" names one match; "Pre semi" with two matches gets a number.
+    final same = t.fixtures.where((x) => x.round == f.round && x.stage == f.stage).toList()
+      ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+    return same.length < 2 ? f.round : '${f.round} ${same.indexOf(f) + 1}';
+  }
   if (f.stage == 'final') return 'Final';
   final same = t.fixtures.where((x) => x.stage == f.stage).toList()
     ..sort((a, b) {
@@ -293,20 +365,24 @@ String shortStage(Tournament t, Fixture f) {
 /// something changed.
 bool resolveBracket(Tournament t) {
   var changed = false;
-  // Rounds feed later rounds, so go in bracket order.
-  final ko = t.fixtures.where(isKnockout).toList()
-    ..sort((a, b) => knockoutStages.indexOf(a.stage).compareTo(knockoutStages.indexOf(b.stage)));
-  for (final f in ko) {
-    if (f.srcA.isEmpty && f.srcB.isEmpty) continue;
-    if (f.status != 'scheduled' || f.matchId != null) continue;
-    final a = f.srcA.isEmpty ? f.teamA : resolveSource(t, f.srcA);
-    final b = f.srcB.isEmpty ? f.teamB : resolveSource(t, f.srcB);
-    if (a != f.teamA || b != f.teamB) {
-      f
-        ..teamA = a
-        ..teamB = b;
-      changed = true;
+  // Matches feed later matches (and Super leagues feed finals), so repeat
+  // until nothing moves. Each pass fills at least one more round.
+  final fed = t.fixtures.where((f) => f.srcA.isNotEmpty || f.srcB.isNotEmpty).toList();
+  for (var pass = 0; pass <= fed.length; pass++) {
+    var moved = false;
+    for (final f in fed) {
+      if (f.status != 'scheduled' || f.matchId != null) continue;
+      final a = f.srcA.isEmpty ? f.teamA : resolveSource(t, f.srcA);
+      final b = f.srcB.isEmpty ? f.teamB : resolveSource(t, f.srcB);
+      if (a != f.teamA || b != f.teamB) {
+        f
+          ..teamA = a
+          ..teamB = b;
+        moved = true;
+      }
     }
+    if (!moved) break;
+    changed = true;
   }
   return changed;
 }
@@ -316,6 +392,12 @@ bool resolveBracket(Tournament t) {
 /// sources and adds any missing rounds up to the final. Returns true when
 /// something changed.
 bool upgradeBracket(Tournament t, {required String Function() newId}) {
+  // Only tournaments from older versions: one built as it goes, or with
+  // stages this version added (named rounds, Super leagues, matches with
+  // no date), is never changed behind the organiser's back.
+  if (t.open || t.fixtures.any((f) => f.round.isNotEmpty || f.stage == 'ko' || f.stage == 'super' || f.noDate)) {
+    return false;
+  }
   final ko = t.fixtures.where(isKnockout).toList();
   if (ko.isEmpty || ko.any((f) => f.srcA.isNotEmpty || f.srcB.isNotEmpty)) return false;
   if (t.format == 'groups_knockout') {
@@ -367,7 +449,7 @@ List<Fixture> _laterRounds(List<String> seeds, DateTime from, String Function() 
 
 /// The champion's team id once the final has a winner.
 String? champion(Tournament t) {
-  final fin = t.fixtures.where((f) => f.stage == 'final' && f.status == 'done').firstOrNull;
+  final fin = _final(t);
   if (fin != null) {
     final w = fin.winner ?? '';
     return w == fin.teamA || w == fin.teamB ? w : null;
@@ -382,7 +464,7 @@ String? champion(Tournament t) {
 
 /// The beaten finalist, once the final has a winner.
 String? runnerUp(Tournament t) {
-  final fin = t.fixtures.where((f) => f.stage == 'final' && f.status == 'done').firstOrNull;
+  final fin = _final(t);
   if (fin != null) {
     final w = fin.winner ?? '';
     if (w == fin.teamA) return fin.teamB;
@@ -392,6 +474,33 @@ String? runnerUp(Tournament t) {
   if (!t.fixtures.any(isKnockout) && t.groups.length == 1 && groupFinished(t, t.groups.first)) {
     final rows = standings(t, t.groups.first);
     return rows.length < 2 ? null : rows[1].team.id;
+  }
+  return null;
+}
+
+/// The final once it has been played: the last match marked 'final'.
+Fixture? _final(Tournament t) {
+  final fs = t.fixtures.where((f) => f.stage == 'final').toList()..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+  return fs.isEmpty || fs.last.status != 'done' ? null : fs.last;
+}
+
+/// Third place, where the format decides one: the winner of a 3rd place
+/// match, the loser of IPL Qualifier 2, or the loser of the losers final.
+String? thirdPlace(Tournament t) {
+  final third = t.fixtures.where((f) => f.round.toLowerCase().contains('3rd') && f.status == 'done').firstOrNull;
+  if (third != null) {
+    final w = third.winner ?? '';
+    return w == third.teamA || w == third.teamB ? w : null;
+  }
+  final fin = _final(t);
+  if (fin == null) return null;
+  // The match whose winner went into the final from the weaker side.
+  for (final src in [fin.srcB, fin.srcA]) {
+    if (!src.startsWith('W:')) continue;
+    final f = t.fixtures.where((x) => x.id == src.substring(2)).firstOrNull;
+    if (f == null || f.stage == 'final' || f.status != 'done' || f.round.isEmpty) continue;
+    final l = resolveSource(t, 'L:${f.id}');
+    if (l.isNotEmpty && (f.round.startsWith('Qualifier 2') || f.round.startsWith('Losers'))) return l;
   }
   return null;
 }
@@ -436,4 +545,194 @@ String planSummary({required String format, required int teams, required int gro
   final first = format == 'league' ? '$groupMatches league matches' : '$g groups, $groupMatches group matches';
   if (through < 2) return '$first. Top of the table wins.';
   return '$first, then ${ko(through)}. ${groupMatches + through - 1} matches in all.';
+}
+
+// ------------------------------------------------------------ more formats
+
+/// Midnight [days] after the last of [fs] (or [start] when there are none).
+DateTime _dayAfter(List<Fixture> fs, DateTime start, int days) {
+  final last = fs.isEmpty ? start : fs.map((f) => f.startsAt).reduce((a, b) => a.isAfter(b) ? a : b);
+  return DateTime(last.year, last.month, last.day + days);
+}
+
+/// The return matches of a double league: every pairing again with the
+/// sides swapped, starting the day after the first leg ends.
+List<Fixture> secondLeg(List<Fixture> first, {List<String> grounds = const [], required String Function() newId}) {
+  final slots = _Slots(grounds, _dayAfter(first, DateTime.now(), 1));
+  return [
+    for (final f in first)
+      () {
+        final s = slots.next();
+        return Fixture(id: newId(), teamA: f.teamB, teamB: f.teamA, startsAt: s.at, ground: s.ground, group: f.group);
+      }(),
+  ];
+}
+
+/// IPL playoffs from a league table [group]: Qualifier 1 (1st v 2nd) and
+/// the Eliminator (3rd v 4th), then Qualifier 2 (loser of Q1 v winner of the
+/// Eliminator), then the final (winner of Q1 v winner of Q2).
+List<Fixture> iplPlayoffs(String group,
+    {required DateTime from, List<String> grounds = const [], required String Function() newId}) {
+  final g = grounds.isEmpty ? '' : grounds.first;
+  DateTime at(int day, int hour) => DateTime(from.year, from.month, from.day + day, hour);
+  final q1 = Fixture(
+      id: newId(), teamA: '', teamB: '', startsAt: at(0, 14), ground: g, stage: 'ko', group: '',
+      round: 'Qualifier 1', srcA: 'G:$group:1', srcB: 'G:$group:2');
+  final el = Fixture(
+      id: newId(), teamA: '', teamB: '', startsAt: at(1, 14), ground: g, stage: 'ko', group: '',
+      round: 'Eliminator', srcA: 'G:$group:3', srcB: 'G:$group:4');
+  final q2 = Fixture(
+      id: newId(), teamA: '', teamB: '', startsAt: at(2, 14), ground: g, stage: 'ko', group: '',
+      round: 'Qualifier 2', srcA: 'L:${q1.id}', srcB: 'W:${el.id}');
+  final fin = Fixture(
+      id: newId(), teamA: '', teamB: '', startsAt: at(4, 14), ground: g, stage: 'final', group: '',
+      round: 'Final', srcA: 'W:${q1.id}', srcB: 'W:${q2.id}');
+  return [q1, el, q2, fin];
+}
+
+/// A Super league for [seeds] (finishing places in the groups): everyone
+/// plays everyone once, then 1st and 2nd of the Super table meet in the final.
+List<Fixture> superLeague(List<String> seeds,
+    {required DateTime from,
+    List<String> grounds = const [],
+    required String Function() newId,
+    String group = 'S',
+    String? name,
+    bool withFinal = true}) {
+  if (seeds.length < 2) return [];
+  name ??= 'Super ${seeds.length}';
+  final slots = _Slots(grounds, from);
+  final out = <Fixture>[];
+  final ids = [...seeds];
+  if (ids.length.isOdd) ids.add('BYE');
+  final n = ids.length;
+  for (var round = 0; round < n - 1; round++) {
+    for (var k = 0; k < n ~/ 2; k++) {
+      final a = ids[k], b = ids[n - 1 - k];
+      if (a == 'BYE' || b == 'BYE') continue;
+      final s = slots.next();
+      out.add(Fixture(
+          id: newId(), teamA: '', teamB: '', startsAt: s.at, ground: s.ground, stage: 'super', group: group,
+          round: name, srcA: a, srcB: b));
+    }
+    ids.insert(1, ids.removeLast());
+  }
+  if (withFinal && seeds.length > 2) {
+    final last = _dayAfter(out, from, 2);
+    out.add(Fixture(
+        id: newId(), teamA: '', teamB: '', startsAt: DateTime(last.year, last.month, last.day, 14),
+        ground: grounds.isEmpty ? '' : grounds.first, stage: 'final', group: '', round: 'Final',
+        srcA: 'G:$group:1', srcB: 'G:$group:2'));
+  }
+  return out;
+}
+
+/// Team counts a double knockout can have.
+bool doubleKnockoutFits(int teams) => teams == 4 || teams == 8 || teams == 16;
+
+/// Double knockout (double elimination) for 4, 8 or 16 [seeds]: lose once
+/// and you drop into the losers bracket, lose twice and you are out. The
+/// winners bracket champion meets the losers bracket champion in the
+/// grand final.
+List<Fixture> buildDoubleKnockout(List<String> seeds,
+    {required DateTime from, List<String> grounds = const [], required String Function() newId}) {
+  final n = seeds.length;
+  if (!doubleKnockoutFits(n)) return [];
+  final order = bracketOrder(n);
+  final out = <Fixture>[];
+  final slots = _Slots(grounds, from);
+  var rounds = 0;
+  for (var k = n; k > 1; k ~/= 2) {
+    rounds++;
+  }
+
+  Fixture add(String round, String a, String b, {String stage = 'ko'}) {
+    final s = slots.next();
+    final f = Fixture(
+        id: newId(), teamA: '', teamB: '', startsAt: s.at, ground: s.ground, stage: stage, group: '',
+        round: round, srcA: a, srcB: b);
+    out.add(f);
+    return f;
+  }
+
+  // Winners bracket, round by round.
+  final wb = <List<Fixture>>[];
+  var current = [for (final s in order) seeds[s - 1]];
+  for (var r = 1; r <= rounds; r++) {
+    final name = r == rounds ? 'Winners final' : 'Winners round $r';
+    final ms = [for (var i = 0; i + 1 < current.length; i += 2) add(name, current[i], current[i + 1])];
+    wb.add(ms);
+    current = [for (final m in ms) 'W:${m.id}'];
+    slots.newDay();
+  }
+  // Losers bracket: losers of winners round 1 play each other, then each
+  // later winners round drops its losers in against the survivors.
+  var lbRound = 1;
+  String lbName(bool last) => last ? 'Losers final' : 'Losers round $lbRound';
+  final first = wb.first;
+  var lb = <String>[];
+  if (first.length == 1) {
+    lb = ['L:${first.first.id}'];
+  } else {
+    final ms = [
+      for (var i = 0; i + 1 < first.length; i += 2)
+        add(lbName(false), 'L:${first[i].id}', 'L:${first[i + 1].id}')
+    ];
+    lb = [for (final m in ms) 'W:${m.id}'];
+    lbRound++;
+    slots.newDay();
+  }
+  for (var r = 2; r <= rounds; r++) {
+    // Reversed so teams don't meet the side that just beat them.
+    final drop = [for (final m in wb[r - 1].reversed) 'L:${m.id}'];
+    final last = r == rounds;
+    final ms = [for (var i = 0; i < lb.length; i++) add(lbName(last && lb.length == 1), lb[i], drop[i])];
+    lb = [for (final m in ms) 'W:${m.id}'];
+    lbRound++;
+    slots.newDay();
+    if (lb.length > 1) {
+      final cs = [
+        for (var i = 0; i + 1 < lb.length; i += 2) add(lbName(false), lb[i], lb[i + 1])
+      ];
+      lb = [for (final m in cs) 'W:${m.id}'];
+      lbRound++;
+      slots.newDay();
+    }
+  }
+  add('Grand final', 'W:${wb.last.first.id}', lb.first, stage: 'final');
+  return out;
+}
+
+/// One line on how a format runs, for formats [planSummary] doesn't cover.
+String formatSummary({required String format, required int teams, required int groups, required int qualify}) {
+  int rr(int n) => n * (n - 1) ~/ 2;
+  switch (format) {
+    case 'custom':
+      return 'No matches yet. Add stages and matches yourself, before or during the tournament.';
+    case 'double_knockout':
+      if (!doubleKnockoutFits(teams)) return 'Double knockout needs 4, 8 or 16 teams. You have $teams.';
+      return 'Winners and losers brackets, then a grand final. ${2 * teams - 2} matches in all.';
+    case 'double_league':
+      if (teams < 2) return '';
+      final l = 2 * rr(teams);
+      final per = qualify.clamp(0, teams).toInt();
+      return per < 2
+          ? '$l league matches, home and away. Top of the table wins.'
+          : '$l league matches, home and away, then knockouts for the top $per. ${l + per - 1} matches in all.';
+    case 'ipl':
+      if (teams < 4) return 'League + playoffs needs at least 4 teams.';
+      return '${rr(teams)} league matches, then Qualifier 1, Eliminator, Qualifier 2 and the Final. ${rr(teams) + 4} matches in all.';
+    case 'super':
+      final g = groups.clamp(1, teams ~/ 2).toInt();
+      var gm = 0, smallest = teams;
+      for (var i = 0; i < g; i++) {
+        final k = teams ~/ g + (i < teams % g ? 1 : 0);
+        gm += rr(k);
+        if (k < smallest) smallest = k;
+      }
+      final through = g * qualify.clamp(1, smallest).toInt();
+      return '$g groups ($gm matches), then a Super $through league (${rr(through)} matches) and the final. ${gm + rr(through) + (through > 2 ? 1 : 0)} matches in all.';
+    default:
+      return planSummary(format: format, teams: teams, groups: groups, qualify: qualify);
+  }
 }

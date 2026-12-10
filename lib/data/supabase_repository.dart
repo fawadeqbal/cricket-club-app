@@ -624,21 +624,29 @@ class SupabaseRepository extends Repository {
       ..remove('fixtures')
       ..['club_id'] = clubId;
     await db.from('tournaments').upsert(row);
-    await Future.wait([
-      if (t.teams.isNotEmpty)
-        db.from('tournament_teams').upsert(
-            [for (final tm in t.teams) {...tm.toJson(), 'tournament_id': t.id}]),
-      if (t.fixtures.isNotEmpty)
-        db.from('fixtures').upsert([
-          for (final f in t.fixtures)
-            {
-              ...f.toJson(),
-              'tournament_id': t.id,
-              'team_a': f.teamA.isEmpty ? null : f.teamA,
-              'team_b': f.teamB.isEmpty ? null : f.teamB,
-            }
-        ]),
-    ]);
+    // Matches the organiser deleted from the schedule go from the server too.
+    final keep = [for (final f in t.fixtures) f.id];
+    final gone = db.from('fixtures').delete().eq('tournament_id', t.id);
+    await (keep.isEmpty ? gone : gone.not('id', 'in', '(${keep.join(',')})'));
+    // Teams first: fixtures point at them.
+    if (t.teams.isNotEmpty) {
+      await db.from('tournament_teams').upsert([for (final tm in t.teams) {...tm.toJson(), 'tournament_id': t.id}]);
+    }
+    if (t.fixtures.isNotEmpty) {
+      await db.from('fixtures').upsert([
+        for (final f in t.fixtures)
+          {
+            ...f.toJson(),
+            'tournament_id': t.id,
+            'team_a': f.teamA.isEmpty ? null : f.teamA,
+            'team_b': f.teamB.isEmpty ? null : f.teamB,
+          }
+      ]);
+    }
+    // Teams the organiser took out (only ever ones with no matches).
+    final teamIds = [for (final tm in t.teams) tm.id];
+    final out = db.from('tournament_teams').delete().eq('tournament_id', t.id);
+    await (teamIds.isEmpty ? out : out.not('id', 'in', '(${teamIds.join(',')})'));
   }
 
   @override

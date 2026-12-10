@@ -403,6 +403,12 @@ class MatchRecord {
   Map<String, dynamic>? publicCard;
   /// Sections hidden on the public page: 'commentary', 'squads'.
   List<String> publicHide;
+  /// Score typed in after a match played without ball-by-ball scoring
+  /// ("enter result only"): a_runs, a_wkts, a_balls, b_runs, b_wkts,
+  /// b_balls, winner ('A', 'B', 'tie', 'nr'). Null for scored matches.
+  Map<String, dynamic>? manualScore;
+  /// Optional match-day details: umpires, scorer, notes, reporting time.
+  Map<String, String> details;
 
   MatchRecord({
     required this.id,
@@ -441,7 +447,10 @@ class MatchRecord {
     this.xiSizeB,
     this.publicCard,
     List<String>? publicHide,
+    this.manualScore,
+    Map<String, String>? details,
   })  : awards = awards ?? {},
+        details = details ?? {},
         publicHide = publicHide ?? [],
         squadA = squadA ?? [],
         squadB = squadB ?? [],
@@ -661,7 +670,24 @@ class MatchRecord {
         'xi_size_b': xiSizeB,
         'public_card': publicCard,
         'public_hide': publicHide,
+        'manual_score': manualScore,
+        'details': details,
       };
+
+  /// True for a match whose result was typed in, not scored ball by ball.
+  bool get isManual => manualScore != null;
+
+  /// "142/6 (20)" for one side of a typed-in result.
+  String manualLine(String side) {
+    final ms = manualScore;
+    if (ms == null) return '';
+    final k = side == 'A' ? 'a' : 'b';
+    final r = (ms['${k}_runs'] as num?)?.toInt() ?? 0, w = (ms['${k}_wkts'] as num?)?.toInt() ?? 0;
+    final b = (ms['${k}_balls'] as num?)?.toInt() ?? 0;
+    final bpo = ballsPerOver <= 0 ? 6 : ballsPerOver;
+    final ov = '${b ~/ bpo}${b % bpo == 0 ? '' : '.${b % bpo}'}';
+    return b == 0 ? '$r/$w' : '$r/$w ($ov)';
+  }
 
   factory MatchRecord.fromJson(Map<String, dynamic> j) => MatchRecord(
         id: _s(j['id']),
@@ -708,6 +734,11 @@ class MatchRecord {
         xiSizeB: j['xi_size_b'] as int?,
         publicCard: j['public_card'] == null ? null : Map<String, dynamic>.from(j['public_card'] as Map),
         publicHide: List<String>.from(j['public_hide'] as List? ?? []),
+        manualScore: j['manual_score'] == null ? null : Map<String, dynamic>.from(j['manual_score'] as Map),
+        details: {
+          for (final e in (j['details'] as Map? ?? {}).entries)
+            if (e.value != null) '${e.key}': '${e.value}'
+        },
       );
 }
 
@@ -736,6 +767,12 @@ class Fixture {
   String? matchId;
   /// Knockout only: where each team comes from (see lib/tournament/bracket.dart).
   String srcA, srcB;
+  /// Name of the stage this match belongs to, as the organiser calls it:
+  /// "Qualifier 1", "Eliminator", "Pre semi", "Losers round 2". Empty for
+  /// older fixtures, whose name comes from [stage].
+  String round;
+  /// The date is not fixed yet (postponed, or planned without a date).
+  bool noDate;
   Fixture({
     required this.id,
     required this.teamA,
@@ -757,6 +794,8 @@ class Fixture {
     this.matchId,
     this.srcA = '',
     this.srcB = '',
+    this.round = '',
+    this.noDate = false,
   });
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -779,6 +818,8 @@ class Fixture {
         'match_id': matchId,
         'src_a': srcA,
         'src_b': srcB,
+        'round': round,
+        'no_date': noDate,
       };
   factory Fixture.fromJson(Map<String, dynamic> j) => Fixture(
         id: _s(j['id']),
@@ -801,11 +842,18 @@ class Fixture {
         matchId: j['match_id'] as String?,
         srcA: _s(j['src_a'] ?? ''),
         srcB: _s(j['src_b'] ?? ''),
+        round: _s(j['round'] ?? ''),
+        noDate: j['no_date'] as bool? ?? false,
       );
+
+  Fixture copy() => Fixture.fromJson(toJson());
 }
 
 class Tournament {
-  String id, name, format; // league, groups_knockout, knockout
+  /// league, double_league, groups_knockout, knockout, double_knockout,
+  /// ipl (league + Qualifier 1, Eliminator, Qualifier 2, Final), super
+  /// (groups, a Super league, final) or custom (stages added by hand).
+  String id, name, format;
   int overs;
   String ballType;
   DateTime startsOn;
@@ -826,6 +874,10 @@ class Tournament {
   bool awardsPublished;
   /// Ready-made public page data (see lib/public).
   Map<String, dynamic>? publicCard;
+  /// Built as it goes ("Start now"): matches are added one at a time, so
+  /// having every match played doesn't end it. It ends when its final is
+  /// played or the organiser marks it finished (which clears this).
+  bool open;
   Tournament({
     required this.id,
     required this.name,
@@ -844,12 +896,15 @@ class Tournament {
     Map<String, String>? awards,
     this.awardsPublished = false,
     this.publicCard,
+    this.open = false,
   })  : teams = teams ?? [],
         fixtures = fixtures ?? [],
         awards = awards ?? {};
 
   String status(DateTime now) {
-    if (fixtures.isNotEmpty && fixtures.every((f) => f.status == 'done')) {
+    if (fixtures.isNotEmpty &&
+        fixtures.every((f) => f.status == 'done') &&
+        (!open || fixtures.any((f) => f.stage == 'final'))) {
       return 'past';
     }
     if (startsOn.isAfter(now)) return 'upcoming';
@@ -880,6 +935,7 @@ class Tournament {
         'awards': awards,
         'awards_published': awardsPublished,
         'public_card': publicCard,
+        'open': open,
       };
   factory Tournament.fromJson(Map<String, dynamic> j) => Tournament(
         id: _s(j['id']),
@@ -903,6 +959,7 @@ class Tournament {
         awards: Map<String, String>.from(j['awards'] as Map? ?? {}),
         awardsPublished: j['awards_published'] as bool? ?? false,
         publicCard: j['public_card'] == null ? null : Map<String, dynamic>.from(j['public_card'] as Map),
+        open: j['open'] as bool? ?? false,
       );
 }
 
@@ -928,8 +985,18 @@ List<StandingRow> standings(Tournament t, String group, {int bpo = 6}) {
   final rows = {
     for (final tm in t.teams.where((x) => x.group == group)) tm.id: StandingRow(tm)
   };
+  // A second-stage league (Super 4, Super 6) has no teams of its own: its
+  // teams are the ones playing its matches.
+  if (rows.isEmpty) {
+    for (final f in t.fixtures.where((f) => f.stage == 'super' && f.group == group)) {
+      for (final id in [f.teamA, f.teamB]) {
+        final tm = t.teams.where((x) => x.id == id).firstOrNull;
+        if (tm != null) rows.putIfAbsent(id, () => StandingRow(tm));
+      }
+    }
+  }
   final quota = t.overs * bpo;
-  for (final f in t.fixtures.where((f) => f.stage == 'group' && f.status == 'done')) {
+  for (final f in t.fixtures.where((f) => (f.stage == 'group' || f.stage == 'super') && f.group == group && f.status == 'done')) {
     final a = rows[f.teamA], b = rows[f.teamB];
     if (a == null || b == null) continue;
     a.p++;
