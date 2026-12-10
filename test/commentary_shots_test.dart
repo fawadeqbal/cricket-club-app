@@ -95,6 +95,7 @@ void main() {
       final box = t.getRect(field);
       final at = box.center + Offset(box.width * .36, box.height * .16);
       final g = await t.startGesture(at);
+      await t.pump(const Duration(milliseconds: 100));
       await t.pump(const Duration(milliseconds: 400));
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
       await g.up();

@@ -234,7 +234,7 @@ class _BallRow extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         [
-                          context.tr('comm_runs', {'n': b.runs}),
+                          context.tr(b.runs == 1 ? 'comm_run' : 'comm_runs', {'n': b.runs}),
                           if (!b.boundary && b.dist != null) context.tr(l.spot!.deep ? 'shot_deep' : 'shot_inner'),
                         ].join(' · '),
                         style: T.inter(12.5, 500, C.muted),
