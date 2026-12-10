@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:cricket_club/data/fees.dart';
 import 'package:cricket_club/data/supabase_repository.dart';
 import 'package:cricket_club/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,9 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide Snapshot;
 /// switch for the internet.
 class FakeServer {
   bool online = true;
+
+  /// A database that doesn't have the member_fees migration yet.
+  bool oldSchema = false;
   int requests = 0;
   final tables = <String, Map<String, Map<String, dynamic>>>{
     'clubs': {
@@ -38,6 +42,14 @@ class FakeServer {
         case 'POST':
         case 'PATCH':
           final body = jsonDecode(req.body);
+          const newColumns = {...Member.feeColumns, 'admission_fee_pkr', 'weekly_fee_pkr'};
+          if (oldSchema && (body is List ? body : [body]).any((r) => (r as Map).keys.any(newColumns.contains))) {
+            return http.Response(
+                jsonEncode({'code': 'PGRST204', 'message': "Could not find the 'fee_plans' column", 'details': null, 'hint': null}),
+                400,
+                headers: {'content-type': 'application/json'},
+                request: req);
+          }
           for (final r in body is List ? body : [body]) {
             final row = Map<String, dynamic>.from(r as Map);
             final id = row['id'] as String? ?? '${row['match_id']}/${row['member_id']}';
@@ -154,6 +166,83 @@ void main() {
     expect(fresh, isNotNull);
     expect(fresh!.entries.map((e) => e.id).toSet(), {'other', 'mine'});
     expect(server.table('transactions').keys, containsAll(['other', 'mine']));
+    repo.close();
+  });
+
+  test('membership fees work offline and reach the server later', () async {
+    final server = FakeServer();
+    final repo = SupabaseRepository('c1', client: server.client);
+    final snap = await repo.load();
+    server.online = false;
+
+    // The owner sets the club's fees, adds a member who pays admission on
+    // the spot and is on the weekly fee, all with no internet.
+    snap.club
+      ..admissionFee = 2000
+      ..weeklyFee = 300
+      ..newMemberPeriod = FeePeriod.weekly;
+    await repo.saveClub(snap.club);
+    final ali = Member(
+      id: 'm1',
+      name: 'Ali Raza',
+      joinedOn: DateTime(2026, 12, 10),
+      admissionFee: 2000,
+      plans: [FeePlan(FeePeriod.weekly, 300)],
+    );
+    await repo.saveMember(ali);
+    await repo.saveEntry(MoneyEntry(
+      id: 'adm1',
+      direction: Direction.inflow,
+      amount: 2000,
+      partyType: PartyType.member,
+      memberId: 'm1',
+      partyName: 'Ali Raza',
+      category: kAdmissionFee,
+      date: DateTime(2026, 12, 10),
+    ));
+    expect(repo.pending, 3);
+    expect(await repo.sync(), isFalse);
+
+    // The phone already knows where Ali stands.
+    final onPhone = repo.cache.current!;
+    expect(onPhone.club.admissionFee, 2000);
+    final st = feeStatus(onPhone.members.single, onPhone.entries, DateTime(2026, 12, 10));
+    expect(st.admissionDue, isFalse);
+    expect(st.weeksOwed, 1);
+
+    // A plan change while still offline joins the outbox too.
+    final later = feeStatus(onPhone.members.single, onPhone.entries, DateTime(2026, 12, 10));
+    applyPlan(onPhone.members.single, FeePlan(FeePeriod.monthly, 1000, from: DateTime(2027, 1, 1)), later);
+    await repo.saveMember(onPhone.members.single);
+    expect(repo.pending, 3); // the same member row, sent once with its newest version
+
+    server.online = true;
+    expect(await repo.sync(), isTrue);
+    expect(repo.pending, 0);
+    expect(server.table('clubs').values.any((r) => r['admission_fee_pkr'] == 2000 && r['weekly_fee_pkr'] == 300),
+        isTrue);
+    final row = server.table('club_members')['m1']!;
+    expect(row['admission_fee'], 2000);
+    expect((row['fee_plans'] as List).length, 2);
+    expect(row['fee_period'], 'monthly');
+    expect(server.table('transactions')['adm1']!['category'], kAdmissionFee);
+
+    // Read back from the server, the member has the same timeline.
+    final back = Member.fromJson(Map<String, dynamic>.from(row));
+    expect(back.plans.map((p) => p.period), [FeePeriod.weekly, FeePeriod.monthly]);
+    repo.close();
+  });
+
+  test('a server without the fee columns still gets the rest of the member', () async {
+    final server = FakeServer()..oldSchema = true;
+    final repo = SupabaseRepository('c1', client: server.client);
+    final snap = await repo.load();
+    snap.club.admissionFee = 1500;
+    await repo.saveClub(snap.club);
+    await repo.saveMember(Member(id: 'm2', name: 'Bilal Khan', plans: [FeePlan(FeePeriod.weekly, 300)]));
+    expect(await repo.sync(), isTrue);
+    expect(server.table('club_members')['m2']!['name'], 'Bilal Khan');
+    expect(server.table('club_members')['m2']!.containsKey('fee_plans'), isFalse);
     repo.close();
   });
 }

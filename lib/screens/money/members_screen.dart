@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/app_state.dart';
+import '../../data/fees.dart';
 import '../../data/seed.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
+import 'fee_ui.dart';
 import 'ledger_screen.dart';
 
 class MembersScreen extends StatefulWidget {
@@ -23,18 +24,19 @@ class _MembersScreenState extends State<MembersScreen> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final now = DateTime.now();
-    final month = DateTime(now.year, now.month, 1);
-    final dues = {for (final d in s.duesFor(month)) d.member.id: d};
     final all = List.of(s.data.members)..sort((a, b) => a.name.compareTo(b.name));
+    final status = {for (final m in all) m.id: s.feeStatusOf(m)};
     final active = all.where((m) => m.active).toList();
+    final owing = active.where((m) => status[m.id]!.owes).toList();
+    final paying = active.where((m) => !status[m.id]!.owes && status[m.id]!.current.paying).toList();
+    final admission = active.where((m) => status[m.id]!.admissionDue).toList();
     final list = switch (filter) {
-      1 => active.where((m) => dues.containsKey(m.id)).toList(),
-      2 => active.where((m) => !dues.containsKey(m.id)).toList(),
-      3 => all.where((m) => !m.active).toList(),
+      1 => owing,
+      2 => paying,
+      3 => admission,
+      4 => all.where((m) => !m.active).toList(),
       _ => active,
     };
-    final monthName = DateFormat.MMM(s.lang).format(now);
 
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('members'))),
@@ -57,9 +59,10 @@ class _MembersScreenState extends State<MembersScreen> {
           child: Row(children: [
             for (final (i, label) in [
               (0, '${context.tr('all')} ${active.length}'),
-              (1, '${context.tr('due')} ${dues.length}'),
-              (2, '${context.tr('paid')} ${active.length - dues.length}'),
-              (3, context.tr('inactive')),
+              (1, '${context.tr('due_filter')} ${owing.length}'),
+              (2, '${context.tr('paid_filter')} ${paying.length}'),
+              if (admission.isNotEmpty || filter == 3) (3, '${context.tr('admission_due_filter')} ${admission.length}'),
+              (4, context.tr('inactive')),
             ])
               Padding(
                 padding: const EdgeInsetsDirectional.only(end: 8),
@@ -68,23 +71,24 @@ class _MembersScreenState extends State<MembersScreen> {
           ]),
         ),
         const SizedBox(height: 12),
-        ListGroup(children: [
-          for (final m in list)
-            ListRow(
-              leading: Avatar(m.initials),
-              title: m.name,
-              subtitle: '${_role(m.role)} · '
-                  '${dues[m.id] != null ? context.tr('owes', {'amt': pkr(dues[m.id]!.owed)}) : context.tr('paid_for', {'month': monthName})}',
-              trailing: !m.active
-                  ? StatusBadge(context.tr('inactive').toUpperCase(), BadgeKind.voided)
-                  : dues[m.id] == null
-                      ? StatusBadge(context.tr('paid'), BadgeKind.paid)
-                      : StatusBadge(context.tr(dues[m.id]!.overdue ? 'overdue' : 'due'),
-                          dues[m.id]!.overdue ? BadgeKind.over : BadgeKind.due),
-              onTap: () => Navigator.push(
-                  context, MaterialPageRoute(builder: (_) => MemberProfileScreen(memberId: m.id))),
-            ),
-        ]),
+        if (list.isEmpty)
+          EmptyState(icon: Icons.groups_outlined, title: context.tr('no_members_here'), subtitle: '')
+        else
+          ListGroup(children: [
+            for (final m in list)
+              ListRow(
+                leading: Avatar(m.initials),
+                title: m.name,
+                subtitle: [
+                  _role(m.role),
+                  planShort(s.lang, status[m.id]!.current),
+                  if (m.active) feeLine(s.lang, status[m.id]!),
+                ].where((x) => x.isNotEmpty).join(' · '),
+                trailing: feeBadge(context, m, status[m.id]!),
+                onTap: () => Navigator.push(
+                    context, MaterialPageRoute(builder: (_) => MemberProfileScreen(memberId: m.id))),
+              ),
+          ]),
         const SizedBox(height: 12),
         if (!s.isPro)
           Text(context.tr('free_members', {'n': active.length}), style: T.sub, textAlign: TextAlign.center),
@@ -108,14 +112,15 @@ class MemberProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final m = s.member(memberId)!;
-    final now = DateTime.now();
-    final due = s.duesFor(DateTime(now.year, now.month, 1)).where((d) => d.member.id == m.id);
+    final m = s.member(memberId);
+    if (m == null) return const Scaffold();
+    final st = s.feeStatusOf(m);
     final payments = s.entriesNewestFirst.where((e) => e.memberId == m.id).toList();
     final total = payments.where((e) => !e.voided && e.isIn).fold<int>(0, (a, e) => a + e.amount);
     return Scaffold(
       appBar: AppBar(title: Text(m.name), actions: [
         IconButton(
+          tooltip: context.tr('edit'),
           icon: const Icon(Icons.edit_outlined),
           onPressed: () => Navigator.push(
               context, MaterialPageRoute(builder: (_) => MemberEditScreen(member: m))),
@@ -129,36 +134,44 @@ class MemberProfileScreen extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(m.name, style: T.h2),
-                Text('${_role(m.role)} · ${m.phone}', style: T.sub),
+                Text(
+                  [
+                    _role(m.role),
+                    if (m.phone.isNotEmpty) m.phone,
+                    context.tr('joined_on', {'date': feeShortDay(s.lang, m.joinedOn)}),
+                  ].join(' · '),
+                  style: T.sub,
+                ),
               ]),
             ),
           ]),
         ),
         const SizedBox(height: 12),
-        AppCard(
-          color: due.isEmpty ? C.paidBg : C.dueCardBg,
-          borderColor: due.isEmpty ? C.paidBg : C.dueCardLine,
+        FeeStateCard(member: m, status: st),
+        const SizedBox(height: 12),
+        FeePlanCard(member: m, status: st),
+        const SizedBox(height: 12),
+        FeeHistoryCard(member: m, status: st),
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 8),
           child: Row(children: [
-            Expanded(
-              child: Text(
-                due.isEmpty
-                    ? context.tr('paid_for', {'month': DateFormat.MMMM(s.lang).format(now)})
-                    : context.tr('owes', {'amt': 'PKR ${pkr(due.first.owed)}'}),
-                style: T.title,
-              ),
-            ),
-            Text('${context.tr('total')} ${pkr(total)}', style: T.sub),
+            Expanded(child: SectionLabel(context.tr('payments'))),
+            if (total > 0) Text('${context.tr('total')} ${pkr(total)}', style: T.sub),
           ]),
         ),
-        const SizedBox(height: 12),
-        SectionLabel(context.tr('payments')),
-        const SizedBox(height: 8),
-        ListGroup(children: [for (final e in payments) EntryRow(entry: e)]),
+        if (payments.isEmpty)
+          AppCard(child: Text(context.tr('no_payments_yet'), style: T.sub, textAlign: TextAlign.center))
+        else
+          ListGroup(children: [for (final e in payments) EntryRow(entry: e)]),
       ]),
     );
   }
 }
 
+enum _Admission { now, later, none }
+
+/// Adds a member (with their fees), or edits name, phone, role and whether
+/// they are active. Fees of an existing member change on their profile.
 class MemberEditScreen extends StatefulWidget {
   final Member? member;
   const MemberEditScreen({super.key, this.member});
@@ -167,9 +180,16 @@ class MemberEditScreen extends StatefulWidget {
 }
 
 class _MemberEditScreenState extends State<MemberEditScreen> {
+  late final AppState s = context.read<AppState>();
   late final name = TextEditingController(text: widget.member?.name);
   late final phone = TextEditingController(text: widget.member?.phone);
-  late final fee = TextEditingController(text: '${widget.member?.monthlyFee ?? 1000}');
+
+  // Fees of a new member start from the club's fees.
+  late final admissionFee =
+      TextEditingController(text: s.club.admissionFee > 0 ? '${s.club.admissionFee}' : '');
+  late _Admission admission = s.club.admissionFee > 0 ? _Admission.later : _Admission.none;
+  late FeePeriod period = _firstPeriod();
+  late final fee = TextEditingController(text: _clubAmount(period));
 
   /// One new member per screen, however many times Save is tapped.
   late final String _newId = newId();
@@ -178,17 +198,40 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
   late bool active = widget.member?.active ?? true;
   bool tried = false;
 
+  bool get _adding => widget.member == null;
+  bool get _owner => s.canEditFees;
+
+  FeePeriod _firstPeriod() {
+    final p = s.club.newMemberPeriod;
+    if (s.club.feeFor(p) > 0 || s.canEditFees) return p;
+    for (final q in [FeePeriod.monthly, FeePeriod.weekly]) {
+      if (s.club.feeFor(q) > 0) return q;
+    }
+    return FeePeriod.none;
+  }
+
+  String _clubAmount(FeePeriod p) {
+    final v = s.club.feeFor(p);
+    return v > 0 ? '$v' : '';
+  }
+
+  int _num(TextEditingController c) => int.tryParse(c.text.replaceAll(',', '').trim()) ?? 0;
+
   @override
   Widget build(BuildContext context) {
+    final nameErr = tried && name.text.trim().isEmpty;
+    final feeErr = tried && period != FeePeriod.none && _num(fee) <= 0;
+    final admissionErr = tried && admission != _Admission.none && _num(admissionFee) <= 0;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.member == null ? context.tr('add_member') : context.tr('edit'))),
+      appBar: AppBar(title: Text(_adding ? context.tr('add_member') : context.tr('edit'))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         FieldBlock(
           label: context.tr('name'),
           child: TextField(
+            key: const Key('member_name'),
             controller: name,
-            decoration: InputDecoration(
-                errorText: tried && name.text.trim().isEmpty ? context.tr('name_error') : null),
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(errorText: nameErr ? context.tr('name_error') : null),
           ),
         ),
         const SizedBox(height: 12),
@@ -212,11 +255,10 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        FieldBlock(
-          label: context.tr('monthly_fee'),
-          child: TextField(controller: fee, keyboardType: TextInputType.number),
-        ),
+        if (_adding) ...[
+          const SizedBox(height: 16),
+          _feesCard(context, feeErr: feeErr, admissionErr: admissionErr),
+        ],
         const SizedBox(height: 4),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -224,26 +266,188 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
           value: active,
           onChanged: (v) => setState(() => active = v),
         ),
+        if (!_adding) ...[
+          const SizedBox(height: 4),
+          Text(context.tr('fees_on_profile'), style: T.help),
+        ],
         const SizedBox(height: 16),
         FilledButton(
-          onPressed: () {
-            if (_saved) return; // second tap while the screen closes
-            setState(() => tried = true);
-            if (name.text.trim().isEmpty) return;
-            _saved = true;
-            final m = widget.member ?? Member(id: _newId, name: '', joinedOn: DateTime.now());
-            m
-              ..name = name.text.trim()
-              ..phone = phone.text.trim()
-              ..role = role
-              ..monthlyFee = int.tryParse(fee.text.trim()) ?? 0
-              ..active = active;
-            context.read<AppState>().saveMember(m);
-            Navigator.pop(context);
-          },
-          child: Text(context.tr('save')),
+          key: const Key('save_member'),
+          onPressed: _save,
+          child: Text(_adding && admission == _Admission.now && _num(admissionFee) > 0
+              ? context.tr('save_and_record', {'amt': pkr(_num(admissionFee))})
+              : _adding
+                  ? context.tr('save_member')
+                  : context.tr('save')),
         ),
       ]),
     );
+  }
+
+  Widget _feesCard(BuildContext context, {required bool feeErr, required bool admissionErr}) {
+    final owner = _owner;
+    final clubAdmission = s.club.admissionFee;
+    final periods = [
+      for (final p in FeePeriod.values)
+        if (owner || (p != FeePeriod.none && s.club.feeFor(p) > 0)) p,
+    ];
+    if (!periods.contains(period)) period = periods.isEmpty ? FeePeriod.none : periods.first;
+    final showAdmission = owner || clubAdmission > 0;
+    String helper() {
+      if (period == FeePeriod.none) return context.tr('no_fee_help');
+      final key = period == FeePeriod.weekly ? 'weekly' : 'monthly';
+      return switch (admission) {
+        _Admission.now => context.tr('${key}_starts_today_paid'),
+        _Admission.later => context.tr('${key}_starts_when_paid'),
+        _Admission.none => context.tr('${key}_starts_today'),
+      };
+    }
+
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SectionLabel(context.tr('fees')),
+        if (!owner) ...[
+          const SizedBox(height: 10),
+          feeNote(context.tr('only_owner_fees_short')),
+        ],
+        if (showAdmission) ...[
+          const SizedBox(height: 12),
+          if (admission != _Admission.none || owner)
+            FieldBlock(
+              label: context.tr('admission_fee'),
+              child: TextField(
+                key: const Key('admission_fee'),
+                controller: admissionFee,
+                enabled: owner && admission != _Admission.none,
+                keyboardType: TextInputType.number,
+                style: T.grotesk(20, 700, admission == _Admission.none ? C.muted : C.ink),
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  prefixText: 'PKR ',
+                  errorText: admissionErr ? context.tr('admission_fee_error') : null,
+                  errorMaxLines: 2,
+                ),
+              ),
+            ),
+          const SizedBox(height: 10),
+          ChoiceChips<_Admission>(
+            value: admission,
+            onChanged: (v) => setState(() {
+              admission = v;
+              if (v != _Admission.none && _num(admissionFee) <= 0 && clubAdmission > 0) {
+                admissionFee.text = '$clubAdmission';
+              }
+            }),
+            options: [
+              (_Admission.now, context.tr('paid_now')),
+              (_Admission.later, context.tr('pay_later')),
+              if (owner) (_Admission.none, context.tr('no_admission')),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const Divider(height: 1, color: C.line),
+        ] else ...[
+          const SizedBox(height: 10),
+          Text(context.tr('no_admission_fee'), style: T.sub),
+        ],
+        const SizedBox(height: 12),
+        Text(context.tr('regular_fee'), style: T.inter(14, 600, C.ink)),
+        const SizedBox(height: 6),
+        if (periods.length > 1)
+          Segmented(
+            options: [
+              for (final p in periods)
+                context.tr(switch (p) {
+                  FeePeriod.monthly => 'fee_monthly',
+                  FeePeriod.weekly => 'fee_weekly',
+                  FeePeriod.none => 'no_fee',
+                })
+            ],
+            index: periods.indexOf(period),
+            onChanged: (i) => setState(() {
+              period = periods[i];
+              fee.text = _clubAmount(period);
+            }),
+          ),
+        if (period != FeePeriod.none) ...[
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('regular_fee'),
+            controller: fee,
+            enabled: owner,
+            keyboardType: TextInputType.number,
+            style: T.grotesk(20, 700, C.ink),
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              prefixText: 'PKR ',
+              suffixText: context.tr(period == FeePeriod.weekly ? 'per_week' : 'per_month'),
+              errorText: feeErr
+                  ? context.tr(period == FeePeriod.weekly ? 'weekly_fee_error' : 'monthly_fee_error')
+                  : null,
+              errorMaxLines: 2,
+            ),
+          ),
+        ],
+        const SizedBox(height: 6),
+        Text(helper(), style: T.help),
+      ]),
+    );
+  }
+
+  Future<void> _save() async {
+    if (_saved) return; // second tap while the screen closes
+    setState(() => tried = true);
+    if (name.text.trim().isEmpty) return;
+    if (_adding) {
+      if (period != FeePeriod.none && _num(fee) <= 0) return;
+      if (admission != _Admission.none && _num(admissionFee) <= 0) return;
+    }
+    _saved = true;
+    final nav = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final m = widget.member ?? Member(id: _newId, name: '', joinedOn: DateTime.now());
+    m
+      ..name = name.text.trim()
+      ..phone = phone.text.trim()
+      ..role = role
+      ..active = active;
+    if (_adding) {
+      m
+        ..plans = [FeePlan(period, period == FeePeriod.none ? 0 : _num(fee), setOn: DateTime.now())]
+        ..admissionFee = admission == _Admission.none ? 0 : _num(admissionFee);
+    }
+    await s.saveMember(m);
+    final paidNow = _adding && admission == _Admission.now && m.admissionFee > 0;
+    if (paidNow) {
+      await s.saveEntry(MoneyEntry(
+        id: newId(),
+        direction: Direction.inflow,
+        amount: m.admissionFee,
+        partyType: PartyType.member,
+        memberId: m.id,
+        partyName: m.name,
+        category: kAdmissionFee,
+        date: DateTime.now(),
+      ));
+    }
+    nav.pop();
+    if (_adding) {
+      messenger.showSnackBar(SnackBar(
+        content: Text(translate(
+          s.lang,
+          paidNow
+              ? 'member_added_paid'
+              : m.admissionFee > 0
+                  ? 'member_added_due'
+                  : 'member_added',
+          {'name': m.name, 'amt': pkr(m.admissionFee)},
+        )),
+        action: SnackBarAction(
+          label: translate(s.lang, 'view'),
+          onPressed: () => nav.push(MaterialPageRoute(builder: (_) => MemberProfileScreen(memberId: m.id))),
+        ),
+      ));
+    }
   }
 }
