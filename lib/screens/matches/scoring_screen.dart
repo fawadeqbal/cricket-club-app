@@ -30,6 +30,7 @@ import 'innings_summary_screen.dart';
 import 'score_feedback.dart';
 import 'stream_dock.dart';
 import 'stream_graphics.dart';
+import '../../widgets/charts.dart' show Shot;
 import 'shot_picker.dart';
 import '../../stats/stats.dart';
 import '../../widgets/pro_gate.dart';
@@ -72,17 +73,26 @@ class _ScoringScreenState extends State<ScoringScreen> {
   /// Scores [r] off the bat, asking first where it went when that is on.
   Future<void> _runs(int r) async {
     final boundary = r == 4 || r == 6;
-    int? dir;
+    ShotPick? shot;
     if (_shotDirs && r > 0 && inn.striker != null) {
       final id = inn.striker!;
-      final earlier = [
+      final app = context.read<AppState>();
+      final earlier = <Shot>[
         for (final l in inn.log)
-          if (l.striker == id && l.ball.dir != null && l.ball.extra == Extra.none) (l.ball.dir!, l.ball.runs)
+          if (l.striker == id && l.ball.dir != null && l.ball.extra == Extra.none)
+            (l.ball.dir!, l.ball.runs, l.ball.dist),
       ];
-      dir = await pickShotDirection(context, r, earlier: earlier);
+      final lefty = m.leftHanded(id, app.data.matches);
+      shot = await pickShotDirection(context, r,
+          earlier: earlier, batter: m.playerName(id).split(' ').first, leftHanded: lefty);
       if (!mounted) return;
+      final p = m.playerById(id);
+      if (shot != null && p != null && (p.leftHanded ?? false) != shot.leftHanded) {
+        // Saved with the match, and used for this batter's next matches.
+        p.leftHanded = shot.leftHanded;
+      }
     }
-    _add(Ball(runs: r, boundary: boundary, dir: dir));
+    _add(Ball(runs: r, boundary: boundary, dir: shot?.dir, dist: shot?.dist));
   }
 
   // Full graphics (scorecards, charts) the scorer puts on a camera link stream.

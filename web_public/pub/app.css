@@ -115,6 +115,13 @@ a.li:hover,a.card:hover{background:var(--g50)}
 .li.top-al{align-items:flex-start}
 .li .ov{width:40px;flex:none;font:600 15px "Space Grotesk",Inter,sans-serif}
 .li.band{background:var(--g50);min-height:0;font-size:13px;color:var(--muted);padding:8px 16px}
+.li.comm .head{font-size:14.5px;font-weight:600;line-height:20px}
+.li.comm .head b.c4{color:#1F5FD1}.li.comm .head b.c6{color:#C2570C}.li.comm .head b.cw{color:#C62828}
+.li.comm .body{margin-top:2px;line-height:20px}
+.li.comm .dis{margin-top:6px;background:#FDE2E1;color:#A61E1E;border-radius:8px;padding:6px 10px;font-size:12.5px;font-weight:600}
+.li.comm.wkt{background:#FFF6F6;box-shadow:inset 4px 0 0 #C62828}
+.li.comm .mini{flex:none}
+.li.mile{background:#FFF8E8;box-shadow:inset 4px 0 0 #F6C453;color:#7A4800;font-weight:600;font-size:13.5px;min-height:0;padding:10px 16px}
 .li.inn{background:var(--g900);color:#fff;min-height:0;font:600 14px Inter,sans-serif;padding:10px 16px}
 .dark-card{background:var(--ink);color:#fff;border:0}
 .dark-card .sub{color:#C9D6D0}
