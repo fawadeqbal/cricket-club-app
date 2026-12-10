@@ -1,5 +1,5 @@
-// Renders Pro (trial and paying by hand) and the admin's Payments page to
-// PNG files in test/shots/.
+// Renders Pro (trial and paying by hand) to PNG files in test/shots/. The
+// admin panel's screenshots come from admin_web/scripts/tour.mjs.
 // Run: flutter test test/pro_shots_test.dart --update-goldens
 @Tags(['screenshots'])
 library;
@@ -17,8 +17,6 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-import 'admin_test.dart' show bootAdmin;
 
 Future<void> _font(String family, String path) async {
   final l = FontLoader(family)..addFont(Future.value(ByteData.sublistView(File(path).readAsBytesSync())));
@@ -100,12 +98,4 @@ void main() {
             id: 'p1', period: 'year', status: 'pending', amount: 9999, createdAt: DateTime.now(), payerName: 'Fawad'),
       ]));
   testWidgets('pro_urdu', (t) => pro(t, 'pro_urdu', lang: 'ur'));
-
-  testWidgets('admin_payments', (t) async {
-    await bootAdmin(t, const Size(1440, 1400));
-    await t.tap(find.text('Payments').first);
-    await t.pumpAndSettle();
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/admin_payments.png'));
-    addTearDown(t.view.reset);
-  });
 }
