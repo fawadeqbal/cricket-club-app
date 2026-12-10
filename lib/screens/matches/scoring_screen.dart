@@ -152,8 +152,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
   CameraStatus? _lastCam;
   void _onCam() {
     if (!mounted) return;
-    final st = _cam?.active?.status();
-    // A camera that just came on air gets the strip as it is now.
+    final st = _cam?.streamStatus;
+    // A live that just came on air (camera or studio) gets the strip as it is now.
     if (st != _lastCam && st == CameraStatus.live) _pushOverlay();
     _lastCam = st;
     setState(() {});
@@ -1037,7 +1037,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
                 value: 'camera',
                 icon: Icons.videocam_outlined,
                 label: context.tr('cam_menu'),
-                sub: context.tr(switch (_cam!.active?.status()) {
+                sub: context.tr(switch (_cam!.streamStatus) {
                   null || CameraStatus.ended => 'menu_cam_none',
                   CameraStatus.waiting => 'menu_cam_waiting',
                   CameraStatus.live => 'menu_cam_live',
@@ -1443,7 +1443,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
                             director: _gfx,
                             match: m,
                             innings: n,
-                            camera: _cam!.active?.status(),
+                            camera: _cam!.streamStatus,
                             room: left,
                           ),
                         ),

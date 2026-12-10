@@ -291,6 +291,17 @@ class CameraLinkController extends ChangeNotifier {
   /// The link to show: none once it has ended.
   CameraLink? get active => link == null || link!.status() == CameraStatus.ended ? null : link;
 
+  /// The live as viewers have it: live while the camera streams, and also
+  /// while the studio sends the live without one (the score screen or the
+  /// held picture), so cards and the strip keep going. Null with no link.
+  CameraStatus? get streamStatus {
+    final l = active;
+    if (l == null) return null;
+    final st = l.status();
+    if (st != CameraStatus.live && studioOn && l.studioLive()) return CameraStatus.live;
+    return st;
+  }
+
   Future<void> init() async {
     if (!available) return;
     await _loadFanSettings();

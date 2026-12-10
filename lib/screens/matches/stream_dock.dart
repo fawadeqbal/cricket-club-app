@@ -26,7 +26,8 @@ class StreamDock extends StatefulWidget {
   final MatchRecord match;
   final int innings;
 
-  /// The camera link's state; null when this phone streams.
+  /// The camera link's state, live too while the studio sends the live
+  /// without a camera; null when this phone streams.
   final CameraStatus? camera;
 
   /// The height left for the panel under the score, so it never pushes
