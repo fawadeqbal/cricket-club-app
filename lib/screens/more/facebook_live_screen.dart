@@ -112,7 +112,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
   /// in as someone else (another Facebook account).
   Future<void> _connect({bool fresh = false}) async {
     final r = repo;
-    if (r == null || _busy || !await requirePro(context)) return;
+    if (r == null || _busy || !await requirePro(context, 'live_stream')) return;
     setState(() => _busy = true);
     try {
       final state = await r.fbConnectStart();

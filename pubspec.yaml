@@ -49,6 +49,7 @@ dependencies:
   uuid: ^4.6.0
   http: ^1.6.0
   flutter_web_auth_2: ^5.1.0
+  image_picker: ^1.2.3
 
 dev_dependencies:
   flutter_test:

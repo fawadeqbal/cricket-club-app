@@ -105,7 +105,7 @@ class _FacebookStartCardState extends State<FacebookStartCard> {
         ..club = club
         ..pages = pages
         ..dest = pages.where((d) => d.id == club.destinationId).firstOrNull ?? pages.first
-        ..on = club.autoStart && app.isPro
+        ..on = club.autoStart && app.can('live_stream')
         ..changed();
       // The camera page reports every few seconds while it is open.
       _poll = Timer.periodic(const Duration(seconds: 8), (_) => _refreshCamera(repo));
@@ -126,7 +126,7 @@ class _FacebookStartCardState extends State<FacebookStartCard> {
   }
 
   Future<void> _toggle(bool v) async {
-    if (v && !await requirePro(context)) return;
+    if (v && !await requirePro(context, 'live_stream')) return;
     ch
       ..on = v
       ..changed();

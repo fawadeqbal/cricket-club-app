@@ -21,8 +21,9 @@ class TournamentsScreen extends StatelessWidget {
     final s = context.read<AppState>();
     final now = DateTime.now();
     final active = s.data.tournaments.where((t) => t.organiser && t.status(now) != 'past').length;
-    // Free: 1 active tournament.
-    if (!s.isPro && active >= 1 && !await requirePro(context)) return;
+    // Free: the plan's number of active tournaments.
+    final lim = s.plan.maxActiveTournaments;
+    if (lim != null && active >= lim && !await requirePro(context)) return;
     if (context.mounted) {
       Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateTournamentScreen()));
     }
@@ -127,7 +128,8 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
   final teams = TextEditingController();
   final grounds = TextEditingController();
   final fee = TextEditingController(text: '0');
-  String format = 'groups_knockout';
+  // Groups and knockouts are Pro: Free starts on a league.
+  late String format = context.read<AppState>().can('brackets') ? 'groups_knockout' : 'league';
   int overs = 20;
   int groupCount = 2;
   int perGroup = 2;
@@ -163,7 +165,10 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
       setState(() => err = context.tr('overs_range'));
       return;
     }
-    if (!s.isPro && names.length > 8 && !await requirePro(context)) return;
+    final maxTeams = s.plan.maxTournamentTeams;
+    if (maxTeams != null && names.length > maxTeams && !await requirePro(context)) return;
+    if (!mounted) return;
+    if (format != 'league' && !await requirePro(context, 'brackets')) return;
     if (!mounted) return;
     final t = Tournament(
       id: _id,
@@ -252,7 +257,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
               [
                 context.tr('n_teams_listed', {'n': n}),
                 if (format == 'knockout') context.tr('seeded_note'),
-                if (!s.isPro) context.tr('free_8_teams'),
+                if (s.plan.maxTournamentTeams != null) context.tr('free_n_teams', {'n': s.plan.maxTournamentTeams!}),
               ].join(' · '),
               style: T.help),
         ),

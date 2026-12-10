@@ -46,7 +46,7 @@ class _StatementScreenState extends State<StatementScreen> {
             options: [context.tr('this_month'), context.tr('season'), context.tr('all_time')],
             index: range,
             onChanged: (i) async {
-              if (i != 0 && !await requirePro(context)) return;
+              if (i != 0 && !await requirePro(context, 'exports')) return;
               setState(() => range = i);
             },
           ),
@@ -98,7 +98,7 @@ class _StatementScreenState extends State<StatementScreen> {
                 icon: const Icon(Icons.picture_as_pdf_outlined),
                 label: Row(mainAxisSize: MainAxisSize.min, children: [
                   const Text('PDF'),
-                  if (!s.isPro) ...[const SizedBox(width: 6), const StatusBadge.pro()],
+                  if (!s.can('exports')) ...[const SizedBox(width: 6), const StatusBadge.pro()],
                 ]),
                 onPressed: () => showAppSheet(context, ExportSheet(data: d, cardKey: cardKey)),
               ),
@@ -141,7 +141,7 @@ class _ExportSheetState extends State<ExportSheet> {
       '${widget.data.club.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')}_${widget.data.period.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')}';
 
   Future<void> _run(Future<void> Function() f, {bool pro = false}) async {
-    if (pro && !await requirePro(context)) return;
+    if (pro && !await requirePro(context, 'exports')) return;
     setState(() => busy = true);
     try {
       await f();
@@ -160,7 +160,7 @@ class _ExportSheetState extends State<ExportSheet> {
           leading: IconCircle(icon),
           title: title,
           subtitle: sub,
-          trailing: pro && !s.isPro ? const StatusBadge.pro() : const Icon(Icons.chevron_right, color: C.muted),
+          trailing: pro && !s.can('exports') ? const StatusBadge.pro() : const Icon(Icons.chevron_right, color: C.muted),
           onTap: busy ? null : onTap,
         );
     return Padding(
