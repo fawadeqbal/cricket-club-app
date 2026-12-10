@@ -6,6 +6,7 @@ import 'package:cricket_club/services/export_service.dart';
 import 'package:cricket_club/stats/stats.dart';
 import 'package:cricket_club/stats/tournament_report.dart';
 import 'package:cricket_club/tournament/bracket.dart';
+import 'package:cricket_club/tournament/stages.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Tournament make(String format, int teams, {int groups = 2, int qualify = 2, int overs = 20}) {
@@ -265,7 +266,30 @@ void main() {
     expect(champion(t), 'T0');
     expect(runnerUp(t), 'T1');
     expect(thirdPlace(t), 'T2');
-    expect(describeSource(t, q2.srcA), 'Loser Qualifier 1');
+    expect(describeSource(t, q2.srcA), 'Loser of Qualifier 1');
+  });
+
+  test('places still to be decided read in cricket words', () {
+    final g = grouped('groups_knockout', 8, groups: 2);
+    final semis = g.fixtures.where((f) => f.stage == 'semi').toList();
+    final fin = g.fixtures.firstWhere((f) => f.stage == 'final');
+    expect([describeSource(g, semis[0].srcA), describeSource(g, semis[0].srcB)], ['Group A winner', 'Group B runner-up']);
+    expect(describeSource(g, 'G:A:3'), 'Group A 3rd');
+    expect([describeSource(g, fin.srcA), describeSource(g, fin.srcB)], ['Winner of Semi-final 1', 'Winner of Semi-final 2']);
+    expect(describeSource(g, 'L:${semis[1].id}'), 'Loser of Semi-final 2');
+    final l = grouped('league', 6, groups: 1, qualify: 4);
+    expect(describeSource(l, l.fixtures.firstWhere((f) => f.stage == 'semi').srcB), '4th in League');
+    final s = grouped('super', 8, groups: 2);
+    final sf = s.fixtures.firstWhere((f) => f.stage == 'final');
+    expect([describeSource(s, sf.srcA), describeSource(s, sf.srcB)], ['1st in Super 4', '2nd in Super 4']);
+    expect(shortStage(s, s.fixtures.firstWhere((f) => f.stage == 'super')), 'Super 4');
+    final d = make('double_knockout', 4);
+    final r1 = d.fixtures.where((f) => f.round == 'Round 1').toList();
+    expect([for (final f in r1) fixtureTitle(d, f)], ['Round 1, match\u00A01', 'Round 1, match\u00A02']);
+    expect(describeSource(d, 'L:${r1[1].id}'), 'Loser of Round 1, match\u00A02');
+    expect([describeSource(g, 'W:missing'), describeSource(g, 'G:A'), describeSource(g, 'X')], ['TBD', 'TBD', 'TBD']);
+    expect([for (final n in [1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111, 112]) ordinal(n)],
+        ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '23rd', '101st', '111th', '112th']);
   });
 
   for (final n in [4, 8, 16]) {

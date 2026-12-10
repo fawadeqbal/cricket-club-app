@@ -93,7 +93,7 @@ class BracketScreen extends StatelessWidget {
         child: Row(children: [
           Expanded(
             child: Text(sideName(context, t, f, side),
-                style: T.inter(13, won ? 700 : 500, id.isEmpty ? C.muted : C.ink), overflow: TextOverflow.ellipsis),
+                style: T.inter(13, won ? 700 : 500, id.isEmpty ? C.muted : C.ink), maxLines: 2, overflow: TextOverflow.ellipsis),
           ),
           if (f.status == 'done' && f.winner != 'nr') Text('$r/$w', style: T.grotesk(13, 700, C.ink)),
         ]),
@@ -116,7 +116,7 @@ class BracketScreen extends StatelessWidget {
               width: double.infinity,
               color: C.g50,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-              child: Text(shortStage(t, f), style: T.inter(11, 600, C.muted)),
+              child: Text(fixtureTitle(t, f), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(11, 600, C.muted)),
             ),
           team('A'),
           const Divider(height: 1),

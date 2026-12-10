@@ -165,10 +165,10 @@ class StagePreset {
 
 const stagePresets = [
   StagePreset('r32', 'Round of 32', 'r32', 16),
-  StagePreset('pre_quarter', 'Pre quarter', 'r16', 8),
-  StagePreset('quarter', 'Quarter final', 'quarter', 4),
-  StagePreset('pre_semi', 'Pre semi', 'ko', 2),
-  StagePreset('semi', 'Semi final', 'semi', 2),
+  StagePreset('pre_quarter', 'Pre-quarter final', 'r16', 8),
+  StagePreset('quarter', 'Quarter-final', 'quarter', 4),
+  StagePreset('pre_semi', 'Pre-semi final', 'ko', 2),
+  StagePreset('semi', 'Semi-final', 'semi', 2),
   StagePreset('final', 'Final', 'final', 1),
   StagePreset('third', '3rd place', 'ko', 1),
   StagePreset('qualifier', 'Qualifier', 'ko', 1),
@@ -411,10 +411,10 @@ Fixture fixtureForNewStage(String name, {required DateTime at, required String F
   final preset = stagePresets.where((p) => !p.table && p.id != 'match' && plain(p.name) == plain(n)).firstOrNull;
   final code = preset?.code ??
       switch (plain(n)) {
-        'semifinal' || 'semifinals' || 'semis' => 'semi',
-        'quarterfinal' || 'quarterfinals' || 'quarters' => 'quarter',
+        'semi' || 'semifinal' || 'semifinals' || 'semis' => 'semi',
+        'quarter' || 'quarterfinal' || 'quarterfinals' || 'quarters' => 'quarter',
         'grandfinal' => 'final',
-        'prequarterfinal' || 'prequarters' || 'roundof16' => 'r16',
+        'prequarter' || 'prequarterfinal' || 'prequarterfinals' || 'prequarters' || 'roundof16' => 'r16',
         _ => 'ko',
       };
   return Fixture(id: newId(), teamA: '', teamB: '', startsAt: at, stage: code, group: '', round: n);

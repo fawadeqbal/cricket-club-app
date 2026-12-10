@@ -16,7 +16,11 @@ class PickerItem {
 
   /// Small tag after the name, such as "Your club".
   final String? tag;
-  const PickerItem(this.id, this.name, {this.subtitle, this.leading, this.disabledReason, this.tag});
+
+  /// A heading to list it under. When items have sections the list keeps
+  /// the order given, under each heading, instead of A to Z.
+  final String? section;
+  const PickerItem(this.id, this.name, {this.subtitle, this.leading, this.disabledReason, this.tag, this.section});
 }
 
 /// What the person picked: a listed item, a new name to add, or "not
@@ -255,7 +259,8 @@ class _PickerSheetState extends State<_PickerSheet> {
     final text = q.text.trim();
     final lower = text.toLowerCase();
     final items = widget.items;
-    final byName = List.of(items)..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final sectioned = items.any((i) => i.section != null);
+    final byName = sectioned ? List.of(items) : (List.of(items)..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())));
     final recent = [
       for (final id in widget.recentIds)
         if (items.any((i) => i.id == id)) items.firstWhere((i) => i.id == id)
@@ -292,6 +297,13 @@ class _PickerSheetState extends State<_PickerSheet> {
           title: widget.emptyTitle ?? context.tr('picker_empty'),
           subtitle: widget.emptySub ?? context.tr(widget.allowCreate ? 'picker_empty_sub' : 'picker_empty_sub_no_add'),
         ));
+      } else if (sectioned) {
+        String? last;
+        for (final it in items) {
+          if (it.section != last) rows.add(_label(it.section ?? ''));
+          last = it.section;
+          rows.add(_row(it));
+        }
       } else if (items.isNotEmpty) {
         if (recent.isNotEmpty && items.length > 5) {
           rows.add(_label(context.tr('recent')));
@@ -301,19 +313,23 @@ class _PickerSheetState extends State<_PickerSheet> {
         rows.addAll(byName.map(_row));
       }
     } else {
-      if (widget.allowCreate && exact == null && !exactNew) {
-        rows.add(ListRow(
-          onTap: tooLong ? null : () => multi ? _addNew(text) : _pick(PickerChoice.create(text)),
-          leading: IconCircle(Icons.add, bg: tooLong ? C.segBg : C.g100, fg: tooLong ? C.disabledFg : C.g700),
-          title: context.tr(widget.createKey, {'name': text}),
-          titleStyle: T.inter(15, 600, tooLong ? C.disabledFg : C.g700),
-          subtitle: tooLong
-              ? context.tr('picker_too_long', {'n': widget.maxNameLength})
-              : similar != null
-                  ? context.tr('picker_similar', {'name': similar.name})
-                  : widget.createSub,
-        ));
-      }
+      final create = widget.allowCreate && exact == null && !exactNew
+          ? ListRow(
+              onTap: tooLong ? null : () => multi ? _addNew(text) : _pick(PickerChoice.create(text)),
+              leading: IconCircle(Icons.add, bg: tooLong ? C.segBg : C.g100, fg: tooLong ? C.disabledFg : C.g700),
+              title: context.tr(widget.createKey, {'name': text}),
+              titleStyle: T.inter(15, 600, tooLong ? C.disabledFg : C.g700),
+              subtitle: tooLong
+                  ? context.tr('picker_too_long', {'n': widget.maxNameLength})
+                  : similar != null
+                      ? context.tr('picker_similar', {'name': similar.name})
+                      : widget.createSub,
+            )
+          : null;
+      // A list with sections (a team, a place in the table, a winner) shows
+      // what it found first, and adding a new team last.
+      final createLast = sectioned && found.isNotEmpty;
+      if (create != null && !createLast) rows.add(create);
       if (found.isEmpty) {
         rows.add(Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -323,6 +339,7 @@ class _PickerSheetState extends State<_PickerSheet> {
         rows.add(_label(context.tr('picker_matches', {'n': found.length})));
         rows.addAll(found.map(_row));
       }
+      if (create != null && createLast) rows.add(create);
     }
 
     final h = MediaQuery.of(context).size.height;

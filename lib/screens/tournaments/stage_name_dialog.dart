@@ -6,9 +6,9 @@ import '../../theme/tokens.dart';
 import '../../tournament/stages.dart';
 import '../../widgets/ds.dart';
 
-/// Asks for the name of a new knockout stage: a quick pick (Pre quarter,
-/// Quarter final, Pre semi, Semi final, Final, Qualifier, Eliminator, 3rd
-/// place) or any name typed in. Gives back the stage key to use: an
+/// Asks for the name of a new knockout stage: a quick pick (Pre-quarter
+/// final, Quarter-final, Pre-semi final, Semi-final, Final, Qualifier,
+/// Eliminator, 3rd place) or any name typed in. Gives back the stage key to use: an
 /// existing stage when the name is already taken, else `round:name`.
 Future<String?> askStageKey(BuildContext context, Tournament t) async {
   final c = TextEditingController();

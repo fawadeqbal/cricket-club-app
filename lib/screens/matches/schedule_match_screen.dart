@@ -13,6 +13,7 @@ import '../../widgets/ds.dart';
 import '../../widgets/search_picker.dart';
 import '../../widgets/tap_guard.dart';
 import '../teams/team_picker.dart';
+import '../tournaments/fixture_sheets.dart' show sourceLabel;
 import '../tournaments/stage_name_dialog.dart';
 import '../teams/teams_screens.dart';
 
@@ -421,7 +422,7 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
       ],
       selectedId: side == 'A' ? tTeamA : tTeamB,
       noneLabel: context.tr('not_decided'),
-      noneSub: src.isEmpty ? context.tr('not_decided_sub') : describeSource(t, src),
+      noneSub: src.isEmpty ? context.tr('not_decided_sub') : sourceLabel(context, t, src),
       createKey: 'picker_add_team',
       createSub: context.tr('adds_to_tournament'),
       emptyTitle: context.tr('no_teams_yet'),
@@ -644,7 +645,7 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
         final src = f == null ? '' : (side == 'A' ? f.srcA : f.srcB);
         return PickerField(
           value: id == null ? null : t.teamName(id),
-          hint: src.isNotEmpty && id == null ? describeSource(t, src) : context.tr('not_decided_tap'),
+          hint: src.isNotEmpty && id == null ? sourceLabel(context, t, src) : context.tr('not_decided_tap'),
           dashed: id == null,
           onClear: id == null || widget.resultOnly ? null : () => setState(() => side == 'A' ? tTeamA = null : tTeamB = null),
           onTap: () => _pickTournamentTeam(s, t, side),

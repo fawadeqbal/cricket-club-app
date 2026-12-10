@@ -22,6 +22,7 @@ import 'package:cricket_club/screens/tournaments/tournament_screen.dart';
 import 'package:cricket_club/services/weather.dart';
 import 'package:cricket_club/tournament/bracket.dart';
 import 'package:cricket_club/widgets/ds.dart';
+import 'package:cricket_club/widgets/search_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -243,7 +244,7 @@ void main() {
         await push(t, const StagesScreen(tournamentId: 'tour1'));
         showAppSheet(top(t), AddStageSheet(t: s.tournament('tour1')!));
         await t.pumpAndSettle();
-        await tapText(t, 'Pre semi');
+        await tapText(t, 'Pre-semi final');
       }));
   testWidgets('t_fixture_actions', (t) => shot(t, 't_fixture_actions', then: (t, s) async {
         final tour = s.tournament('tour1')!;
@@ -254,6 +255,38 @@ void main() {
         final tour = s.tournament('tour1')!;
         await push(t, const TournamentScreen(tournamentId: 'tour1'));
         showAppSheet(top(t), FixtureEditSheet(t: tour, f: tour.fixtures.firstWhere((f) => f.stage == 'semi'), teamsFirst: true));
+      }));
+  // One list per side: teams, places in the points table, winners and
+  // losers of earlier matches.
+  Future<void> sidePicker(WidgetTester t, AppState s, String stage, {String? search, String? scrollTo}) async {
+    final tour = s.tournament('tour1')!;
+    await push(t, const TournamentScreen(tournamentId: 'tour1'));
+    showAppSheet(top(t), FixtureEditSheet(t: tour, f: tour.fixtures.firstWhere((f) => f.stage == stage), teamsFirst: true));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(PickerField).first);
+    await t.pumpAndSettle();
+    if (search != null) {
+      await t.enterText(find.byType(TextField).last, search);
+      await t.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
+    if (scrollTo != null) {
+      final list = find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)).first;
+      await t.scrollUntilVisible(find.text(scrollTo), 300, scrollable: list);
+      await Scrollable.ensureVisible(t.element(find.text(scrollTo)));
+    }
+  }
+
+  testWidgets('t_side_picker_table', (t) => shot(t, 't_side_picker_table', then: (t, s) async {
+        await sidePicker(t, s, 'semi', scrollTo: 'FROM THE POINTS TABLE');
+      }));
+  testWidgets('t_side_picker_winners', (t) => shot(t, 't_side_picker_winners', then: (t, s) async {
+        await sidePicker(t, s, 'final', search: 'semi');
+      }));
+  testWidgets('t_fixture_edit_urdu', (t) => shot(t, 't_fixture_edit_urdu', lang: 'ur', then: (t, s) async {
+        final tour = s.tournament('tour1')!;
+        await push(t, const TournamentScreen(tournamentId: 'tour1'));
+        showAppSheet(top(t), FixtureEditSheet(t: tour, f: tour.fixtures.firstWhere((f) => f.stage == 'final'), teamsFirst: true));
       }));
   testWidgets('t_bracket', (t) => shot(t, 't_bracket', then: (t, s) async {
         await push(t, const TournamentScreen(tournamentId: 'tour1'));

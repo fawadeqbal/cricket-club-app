@@ -26,6 +26,20 @@ void main() {
     await keep('fixtures_demo', pdf);
   });
 
+  test('a double knockout prints its "Winner of Round 1, match 2" places', () async {
+    final t = Tournament(
+      id: newId(),
+      name: 'Double Trouble Cup',
+      format: 'double_knockout',
+      startsOn: DateTime(2026, 12, 10),
+      teams: [for (final (i, n) in ['Lions', 'Eagles', 'Falcons', 'Tigers'].indexed) TournamentTeam(id: 'd$i', name: n)],
+    );
+    generateFixtures(t, t.startsOn, ['Model Town ground'], newId: newId);
+    final pdf = await buildFixturesPdf(t, organiser: 'Model Town CC', now: DateTime(2026, 12, 10));
+    expect(String.fromCharCodes(pdf.take(5)), '%PDF-');
+    await keep('fixtures_double', pdf);
+  });
+
   test('a custom tournament with undated matches, a typed-in result and non-Latin names still prints', () async {
     final t = Tournament(
       id: newId(),
