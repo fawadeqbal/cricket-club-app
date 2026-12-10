@@ -18,7 +18,16 @@ export function UserCell({
   link = true,
   className,
 }: {
-  user: { id: string; name: string; avatarUrl?: string; verified?: boolean; isBot?: boolean; countryCode?: string; vipUntil?: string | null; online?: boolean } | null;
+  user: {
+    id: string;
+    name: string;
+    avatarUrl?: string;
+    verified?: boolean;
+    isBot?: boolean;
+    countryCode?: string;
+    vipUntil?: string | null;
+    online?: boolean;
+  } | null;
   sub?: React.ReactNode;
   size?: number;
   link?: boolean;
@@ -37,7 +46,11 @@ export function UserCell({
           {user.verified && <BadgeCheck className="size-3.5 shrink-0 text-trust" aria-label="Verified" />}
           {user.vipUntil && <Crown className="size-3.5 shrink-0 text-money" aria-label="VIP" />}
           {user.isBot && <Bot className="size-3.5 shrink-0 text-muted" aria-label="Dev bot" />}
-          {user.countryCode && <span className="text-xs" aria-hidden>{flag(user.countryCode)}</span>}
+          {user.countryCode && (
+            <span className="text-xs" aria-hidden>
+              {flag(user.countryCode)}
+            </span>
+          )}
         </span>
         {sub && <span className="block truncate text-xs text-muted">{sub}</span>}
       </span>
@@ -67,7 +80,9 @@ export function Time({ iso, mode = "ago", className }: { iso: string | null | un
 
 export function Coins({ value, signed, className }: { value: number; signed?: boolean; className?: string }) {
   return (
-    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap tabular", signed && value < 0 && "text-bad", signed && value > 0 && "text-ok", className)}>
+    <span
+      className={cn("inline-flex items-center gap-1 whitespace-nowrap tabular", signed && value < 0 && "text-bad", signed && value > 0 && "text-ok", className)}
+    >
       <span className="size-2.5 rounded-full bg-money" aria-hidden />
       {signed ? format.signed(value) : format.number(value)}
       <span className="sr-only"> coins</span>
@@ -77,7 +92,9 @@ export function Coins({ value, signed, className }: { value: number; signed?: bo
 
 export function Gems({ value, signed, className }: { value: number; signed?: boolean; className?: string }) {
   return (
-    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap tabular", signed && value < 0 && "text-bad", signed && value > 0 && "text-ok", className)}>
+    <span
+      className={cn("inline-flex items-center gap-1 whitespace-nowrap tabular", signed && value < 0 && "text-bad", signed && value > 0 && "text-ok", className)}
+    >
       <Gem className="size-3 text-trust" aria-hidden />
       {signed ? format.signed(value) : format.number(value)}
       <span className="sr-only"> gems</span>
@@ -98,7 +115,10 @@ export function IdChip({ id, label, className }: { id: string; label?: string; c
         toast.success(`${label ?? "ID"} copied`);
         setTimeout(() => setDone(false), 1200);
       }}
-      className={cn("inline-flex max-w-full items-center gap-1 rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-text-2 hover:bg-surface-3", className)}
+      className={cn(
+        "inline-flex max-w-full items-center gap-1 rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-text-2 hover:bg-surface-3",
+        className,
+      )}
       title="Copy"
     >
       <span className="truncate">{id}</span>
@@ -108,7 +128,19 @@ export function IdChip({ id, label, className }: { id: string; label?: string; c
 }
 
 /** Small "copy" button for a value that isn't an id (URLs, env lines). */
-export function CopyButton({ value, label = "Copied", title = "Copy", className, children }: { value: string; label?: string; title?: string; className?: string; children?: React.ReactNode }) {
+export function CopyButton({
+  value,
+  label = "Copied",
+  title = "Copy",
+  className,
+  children,
+}: {
+  value: string;
+  label?: string;
+  title?: string;
+  className?: string;
+  children?: React.ReactNode;
+}) {
   const [done, setDone] = React.useState(false);
   return (
     <button
@@ -120,7 +152,10 @@ export function CopyButton({ value, label = "Copied", title = "Copy", className,
         toast.success(label);
         setTimeout(() => setDone(false), 1200);
       }}
-      className={cn("inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted hover:bg-surface-2 hover:text-text", className)}
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted hover:bg-surface-2 hover:text-text",
+        className,
+      )}
       title={title}
       aria-label={title}
     >
@@ -134,7 +169,16 @@ export function CopyButton({ value, label = "Copied", title = "Copy", className,
 export function JsonBlock({ value, className }: { value: unknown; className?: string }) {
   if (value === null || value === undefined) return <p className="text-sm text-muted">—</p>;
   const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
-  return <pre className={cn("max-h-80 overflow-auto rounded-lg border border-line bg-surface-2 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-text-2", className)}>{text}</pre>;
+  return (
+    <pre
+      className={cn(
+        "max-h-80 overflow-auto rounded-lg border border-line bg-surface-2 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-text-2",
+        className,
+      )}
+    >
+      {text}
+    </pre>
+  );
 }
 
 export function YesNo({ value, yes = "Yes", no = "No" }: { value: boolean; yes?: string; no?: string }) {
@@ -145,7 +189,9 @@ export function YesNo({ value, yes = "Yes", no = "No" }: { value: boolean; yes?:
 export function ClubCell({ club, sub, link = true }: { club: { id: string; name: string }; sub?: React.ReactNode; link?: boolean }) {
   const inner = (
     <span className="flex min-w-0 items-center gap-2.5">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-xs font-semibold text-primary">{format.initials(club.name)}</span>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-xs font-semibold text-primary">
+        {format.initials(club.name)}
+      </span>
       <span className="min-w-0">
         <span className="block truncate text-sm font-medium text-text">{club.name}</span>
         {sub && <span className="block truncate text-xs text-muted">{sub}</span>}

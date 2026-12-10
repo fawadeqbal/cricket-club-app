@@ -10,7 +10,10 @@ import { toast } from "sonner";
  *   const ban = useAction((b: BanInput) => api.post(`admin/users/${id}/ban`, b), {
  *     success: "Banned", invalidate: [userKeys.detail(id), userKeys.lists()] })
  */
-export function useAction<TInput = void, TResult = unknown>(fn: (input: TInput) => Promise<TResult>, opts: { success?: string | ((r: TResult) => string); invalidate?: QueryKey[]; onSuccess?: (r: TResult, input: TInput) => void } = {}) {
+export function useAction<TInput = void, TResult = unknown>(
+  fn: (input: TInput) => Promise<TResult>,
+  opts: { success?: string | ((r: TResult) => string); invalidate?: QueryKey[]; onSuccess?: (r: TResult, input: TInput) => void } = {},
+) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,

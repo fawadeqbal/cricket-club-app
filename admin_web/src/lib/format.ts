@@ -20,7 +20,9 @@ export const format = {
   money: (minor: number | null | undefined, currency: string) => {
     if (minor == null) return "—";
     try {
-      return new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: minor % 100 ? 2 : 0, maximumFractionDigits: 2 }).format(minor / 100);
+      return new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: minor % 100 ? 2 : 0, maximumFractionDigits: 2 }).format(
+        minor / 100,
+      );
     } catch {
       return `${currency} ${nf.format(minor / 100)}`;
     }
@@ -33,7 +35,8 @@ export const format = {
   ago: (iso: string | null | undefined) => (iso ? `${formatDistanceToNowStrict(new Date(iso))} ago` : "—"),
   until: (iso: string | null | undefined) => (iso ? `in ${formatDistanceToNowStrict(new Date(iso))}` : "—"),
   /** "3 hours ago" or "in 2 days", whichever side of now it is. */
-  relative: (iso: string | null | undefined) => (!iso ? "—" : new Date(iso).getTime() > Date.now() ? `in ${formatDistanceToNowStrict(new Date(iso))}` : `${formatDistanceToNowStrict(new Date(iso))} ago`),
+  relative: (iso: string | null | undefined) =>
+    !iso ? "—" : new Date(iso).getTime() > Date.now() ? `in ${formatDistanceToNowStrict(new Date(iso))}` : `${formatDistanceToNowStrict(new Date(iso))} ago`,
   duration: (seconds: number | null | undefined) => {
     if (seconds == null) return "—";
     const s = Math.round(seconds);

@@ -1,4 +1,25 @@
-import { Banknote, Building2, CalendarDays, CreditCard, FileClock, Globe, Layers, LayoutDashboard, Megaphone, Radio, Receipt, Settings, ShieldCheck, Shirt, Trophy, UserRound, Users, Video, Wallet, type LucideIcon } from "lucide-react";
+import {
+  Banknote,
+  Building2,
+  CalendarDays,
+  CreditCard,
+  FileClock,
+  Globe,
+  Layers,
+  LayoutDashboard,
+  Megaphone,
+  Radio,
+  Receipt,
+  Settings,
+  ShieldCheck,
+  Shirt,
+  Trophy,
+  UserRound,
+  Users,
+  Video,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
 
 export interface NavItem {
   href: string;

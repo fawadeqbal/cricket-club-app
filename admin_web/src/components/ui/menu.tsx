@@ -17,7 +17,10 @@ export function MenuContent({ className, align = "end", ...props }: React.Compon
         sideOffset={6}
         collisionPadding={8}
         // Never taller than the space left on screen (phones): long lists scroll inside the menu.
-        className={cn("z-50 max-h-[min(var(--radix-dropdown-menu-content-available-height),24rem)] min-w-48 overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface p-1 shadow-pop data-[state=open]:animate-in", className)}
+        className={cn(
+          "z-50 max-h-[min(var(--radix-dropdown-menu-content-available-height),24rem)] min-w-48 overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface p-1 shadow-pop data-[state=open]:animate-in",
+          className,
+        )}
         {...props}
       />
     </M.Portal>
@@ -42,7 +45,13 @@ export function MenuItem({ className, tone, icon, children, ...props }: React.Co
 
 export function MenuCheckboxItem({ className, children, ...props }: React.ComponentProps<typeof M.CheckboxItem>) {
   return (
-    <M.CheckboxItem className={cn("flex cursor-pointer items-center gap-2 rounded-md py-1.5 pr-2 pl-7 text-sm text-text outline-none select-none data-[highlighted]:bg-surface-2 relative", className)} {...props}>
+    <M.CheckboxItem
+      className={cn(
+        "flex cursor-pointer items-center gap-2 rounded-md py-1.5 pr-2 pl-7 text-sm text-text outline-none select-none data-[highlighted]:bg-surface-2 relative",
+        className,
+      )}
+      {...props}
+    >
       <M.ItemIndicator className="absolute left-2">
         <Check className="size-4 text-primary" />
       </M.ItemIndicator>

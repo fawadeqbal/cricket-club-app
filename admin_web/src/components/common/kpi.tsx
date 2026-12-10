@@ -8,7 +8,18 @@ import { format } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export function DaysSwitch({ value, onChange, today = true }: { value: number; onChange: (d: number) => void; today?: boolean }) {
-  return <Segmented value={value} onChange={onChange} options={[...(today ? [{ value: 1, label: "Today" }] : []), { value: 7, label: "7 days" }, { value: 30, label: "30 days" }, { value: 90, label: "90 days" }]} />;
+  return (
+    <Segmented
+      value={value}
+      onChange={onChange}
+      options={[
+        ...(today ? [{ value: 1, label: "Today" }] : []),
+        { value: 7, label: "7 days" },
+        { value: 30, label: "30 days" },
+        { value: 90, label: "90 days" },
+      ]}
+    />
+  );
 }
 
 /** ▲ 12% / ▼ 30% against the window before. Green when the move is good; flat under 3%. */
@@ -35,7 +46,23 @@ export const trend = (cur: number, prev: number): "good" | "warn" | "bad" | null
 };
 
 /** A health number: big value, ▲▼ vs before, a coloured edge (green / amber / red). */
-export function KpiCard({ label, value, sub, delta, status, loading, help }: { label: string; value: React.ReactNode; sub?: React.ReactNode; delta?: React.ReactNode; status?: "good" | "warn" | "bad" | null; loading?: boolean; help?: string }) {
+export function KpiCard({
+  label,
+  value,
+  sub,
+  delta,
+  status,
+  loading,
+  help,
+}: {
+  label: string;
+  value: React.ReactNode;
+  sub?: React.ReactNode;
+  delta?: React.ReactNode;
+  status?: "good" | "warn" | "bad" | null;
+  loading?: boolean;
+  help?: string;
+}) {
   return (
     <div
       className={cn(
@@ -48,7 +75,11 @@ export function KpiCard({ label, value, sub, delta, status, loading, help }: { l
       title={help}
     >
       <p className="text-xs font-medium text-muted">{label}</p>
-      {loading ? <Skeleton className="mt-2 h-8 w-24" /> : <p className="mt-1 text-2xl leading-tight font-semibold tracking-tight break-words text-text tabular-nums sm:text-[28px]">{value}</p>}
+      {loading ? (
+        <Skeleton className="mt-2 h-8 w-24" />
+      ) : (
+        <p className="mt-1 text-2xl leading-tight font-semibold tracking-tight break-words text-text tabular-nums sm:text-[28px]">{value}</p>
+      )}
       {!loading && sub ? <p className="mt-0.5 line-clamp-2 text-xs text-text-2">{sub}</p> : null}
       {!loading && delta ? <p className="mt-1.5">{delta}</p> : null}
     </div>

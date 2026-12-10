@@ -41,6 +41,7 @@ export interface Member {
   monthlyFee: number;
   joinedOn: string;
   hasAccount: boolean;
+  email: string;
 }
 
 export interface Match {
@@ -62,6 +63,8 @@ export interface Match {
   isPublic: boolean;
   streaming: boolean;
   viewers: number;
+  publicCode: string | null;
+  kind: "match" | "practice";
 }
 
 export interface Tournament {
@@ -77,6 +80,8 @@ export interface Tournament {
   startDate: string;
   entryFee: number;
   isPublic: boolean;
+  organiserName: string;
+  ballType: string;
 }
 
 export interface Payment {
@@ -93,6 +98,7 @@ export interface Payment {
   proUntil: string | null;
   createdAt: string;
   decidedAt: string | null;
+  receiptPath: string;
 }
 
 export interface Plan {
@@ -112,15 +118,6 @@ export interface Plan {
   playerStats: boolean;
   brackets: boolean;
   clubs: number;
-}
-
-export interface AuditRow {
-  id: string;
-  at: string;
-  actor: string;
-  action: string;
-  target: string;
-  summary: string;
 }
 
 export interface DashboardDay {
@@ -145,4 +142,147 @@ export interface Dashboard {
 export interface Page<T> {
   items: T[];
   total: number;
+}
+
+export interface ClubDetail {
+  club: Club;
+  members: Member[];
+  matches: Match[];
+  payments: Payment[];
+  tournaments: Tournament[];
+  billing: BillingEvent[];
+  teams: Team[];
+}
+
+export interface Player {
+  id: string;
+  clubId: string;
+  clubName: string;
+  name: string;
+  role: "" | "batter" | "bowler" | "allrounder" | "keeper";
+  team: string | null;
+  teamId: string | null;
+  phone: string;
+  status: "active" | "inactive" | "merged";
+  createdAt: string;
+}
+
+export interface Team {
+  id: string;
+  clubId: string;
+  clubName: string;
+  name: string;
+  shortName: string;
+  color: string;
+  isOwn: boolean;
+  players: number;
+  createdAt: string;
+}
+
+export interface BillingEvent {
+  id: string;
+  clubId: string;
+  clubName: string;
+  kind: string;
+  amount: number;
+  note: string;
+  at: string;
+}
+
+export interface Transaction {
+  id: string;
+  clubId: string;
+  clubName: string;
+  direction: "in" | "out";
+  amount: number;
+  date: string;
+  category: string;
+  partyName: string;
+  method: string;
+  note: string;
+  status: "active" | "void";
+  voidReason: string;
+  createdAt: string;
+}
+
+export interface FundGoal {
+  id: string;
+  clubId: string;
+  clubName: string;
+  title: string;
+  target: number;
+  raised: number;
+  deadline: string | null;
+}
+
+export interface Announcement {
+  id: string;
+  title: string;
+  body: string;
+  audience: "all" | "free" | "pro";
+  published: boolean;
+  createdAt: string;
+}
+
+export interface SiteSettings {
+  apkUrl: string;
+  playUrl: string;
+  appVersion: string;
+  apkSize: string;
+  updatedAt: string | null;
+}
+
+export interface PayMethod {
+  kind: string;
+  title: string;
+  accountName: string;
+  accountNumber: string;
+}
+
+export interface PayInfo {
+  methods: PayMethod[];
+  note: string;
+  whatsapp: string;
+}
+
+export interface Stream {
+  id: string;
+  clubId: string;
+  clubName: string;
+  matchId: string;
+  title: string;
+  subtitle: string;
+  state: "waiting" | "live" | "reconnecting" | "ended";
+  destination: string | null;
+  destinationKind: string | null;
+  device: string;
+  battery: number | null;
+  cameraSeenAt: string | null;
+  relayState: string;
+  liveSince: string | null;
+  stopRequested: boolean;
+  createdAt: string;
+  endedAt: string | null;
+}
+
+export type AdminRole = "owner" | "billing" | "support";
+
+export interface Admin {
+  userId: string;
+  email: string;
+  name: string;
+  role: AdminRole;
+  createdAt: string;
+  lastSignInAt: string | null;
+}
+
+export interface AdminAction {
+  id: string;
+  at: string;
+  actor: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  targetName: string;
+  summary: string;
 }

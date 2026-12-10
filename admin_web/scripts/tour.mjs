@@ -14,9 +14,23 @@ const shots = [
   ["clubs", "/clubs/"],
   ["club", "/club/?id=club_0003"],
   ["payments", "/payments/"],
-  ["payment-sheet", "/payments/", async () => { await p.locator("tbody tr[tabindex]").first().click(); }],
+  [
+    "payment-sheet",
+    "/payments/",
+    async () => {
+      await p.locator("tbody tr[tabindex]").first().click();
+    },
+  ],
   ["matches", "/matches/"],
-  ["palette", "/clubs/", async () => { await p.keyboard.press("Control+k"); await p.keyboard.type("lahore"); await p.waitForTimeout(700); }],
+  [
+    "palette",
+    "/clubs/",
+    async () => {
+      await p.keyboard.press("Control+k");
+      await p.keyboard.type("lahore");
+      await p.waitForTimeout(700);
+    },
+  ],
 ];
 for (const theme of ["light", "dark"]) {
   await p.goto(`${BASE}/`);
@@ -24,7 +38,10 @@ for (const theme of ["light", "dark"]) {
   for (const [name, path, act] of shots) {
     await p.goto(`${BASE}${path}`);
     await p.waitForTimeout(900);
-    if (act) { await act(); await p.waitForTimeout(500); }
+    if (act) {
+      await act();
+      await p.waitForTimeout(500);
+    }
     await p.screenshot({ path: `${OUT}/${theme}-${name}.png` });
   }
 }

@@ -22,7 +22,13 @@ export const badgeVariants = cva("inline-flex h-5.5 shrink-0 items-center gap-1 
 
 export type Tone = NonNullable<VariantProps<typeof badgeVariants>["tone"]>;
 
-export function Badge({ className, tone, dot, children, ...props }: React.HTMLAttributes<HTMLSpanElement> & VariantProps<typeof badgeVariants> & { dot?: boolean }) {
+export function Badge({
+  className,
+  tone,
+  dot,
+  children,
+  ...props
+}: React.HTMLAttributes<HTMLSpanElement> & VariantProps<typeof badgeVariants> & { dot?: boolean }) {
   return (
     <span className={cn(badgeVariants({ tone }), className)} {...props}>
       {dot && <span className="size-1.5 rounded-full bg-current" aria-hidden />}

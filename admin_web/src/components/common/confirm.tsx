@@ -105,11 +105,24 @@ function ConfirmDialog({ opts, onClose }: { opts: ConfirmOptions; onClose: (v: {
         <form onSubmit={submit} className="space-y-3">
           {opts.reason && (
             <Field label={opts.reason.label ?? "Reason"} hint="Saved in the audit log." optional={opts.reason.required === false}>
-              <Textarea autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder={opts.reason.placeholder ?? "Why?"} rows={2} maxLength={200} />
+              <Textarea
+                autoFocus
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder={opts.reason.placeholder ?? "Why?"}
+                rows={2}
+                maxLength={200}
+              />
             </Field>
           )}
           {opts.typeToConfirm && (
-            <Field label={<>Type <span className="font-mono text-bad">{opts.typeToConfirm}</span> to confirm</>}>
+            <Field
+              label={
+                <>
+                  Type <span className="font-mono text-bad">{opts.typeToConfirm}</span> to confirm
+                </>
+              }
+            >
               <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoFocus={!opts.reason} />
             </Field>
           )}

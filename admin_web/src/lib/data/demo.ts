@@ -1,4 +1,24 @@
-import type { AuditRow, Club, Dashboard, DashboardDay, Match, Member, Payment, Plan, Tournament } from "./types";
+import type {
+  AdminAction,
+  Admin,
+  Announcement,
+  BillingEvent,
+  Club,
+  Dashboard,
+  DashboardDay,
+  FundGoal,
+  Match,
+  Member,
+  Payment,
+  PayInfo,
+  Plan,
+  Player,
+  SiteSettings,
+  Stream,
+  Team,
+  Tournament,
+  Transaction,
+} from "./types";
 
 /**
  * Sample data so the panel can be explored (and screenshotted) without a
@@ -6,7 +26,7 @@ import type { AuditRow, Club, Dashboard, DashboardDay, Match, Member, Payment, P
  */
 let seed = 11;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-const pick = <T,>(a: readonly T[]) => a[Math.floor(rnd() * a.length)];
+const pick = <T>(a: readonly T[]) => a[Math.floor(rnd() * a.length)];
 const int = (lo: number, hi: number) => lo + Math.floor(rnd() * (hi - lo + 1));
 const DAY = 86_400_000;
 const now = Date.now();
@@ -14,9 +34,59 @@ const ago = (d: number) => new Date(now - d * DAY).toISOString();
 const ahead = (d: number) => new Date(now + d * DAY).toISOString();
 const id = (p: string, i: number) => `${p}_${(i + 1).toString(36).padStart(4, "0")}`;
 
-const CLUB_NAMES = ["Lahore Lions CC", "Karachi Kings Club", "Shaheen Cricket Club", "Model Town Gymkhana", "Rawalpindi Express", "Faisalabad Falcons", "Multan Sultans XI", "Peshawar Zalmi Club", "Sialkot Stallions", "Quetta Gladiators CC", "Gujranwala Warriors", "Bahawalpur Stags", "Islamabad United CC", "Hyderabad Hawks", "Sargodha Shaheens", "Abbottabad Falcons", "DHA Tigers", "Johar Town Blasters", "Gulberg Gladiators", "Saddar Strikers", "Clifton Cavaliers", "Iqbal Town Eagles", "Cantt Cricket Club", "Township Titans", "Wapda Town XI", "Bahria Royals", "Garden Town Gymkhana", "Raiwind Rangers"] as const;
+const CLUB_NAMES = [
+  "Lahore Lions CC",
+  "Karachi Kings Club",
+  "Shaheen Cricket Club",
+  "Model Town Gymkhana",
+  "Rawalpindi Express",
+  "Faisalabad Falcons",
+  "Multan Sultans XI",
+  "Peshawar Zalmi Club",
+  "Sialkot Stallions",
+  "Quetta Gladiators CC",
+  "Gujranwala Warriors",
+  "Bahawalpur Stags",
+  "Islamabad United CC",
+  "Hyderabad Hawks",
+  "Sargodha Shaheens",
+  "Abbottabad Falcons",
+  "DHA Tigers",
+  "Johar Town Blasters",
+  "Gulberg Gladiators",
+  "Saddar Strikers",
+  "Clifton Cavaliers",
+  "Iqbal Town Eagles",
+  "Cantt Cricket Club",
+  "Township Titans",
+  "Wapda Town XI",
+  "Bahria Royals",
+  "Garden Town Gymkhana",
+  "Raiwind Rangers",
+] as const;
 const CITIES = ["Lahore", "Karachi", "Islamabad", "Rawalpindi", "Faisalabad", "Multan", "Peshawar", "Sialkot", "Quetta", "Gujranwala"] as const;
-const PEOPLE = ["Ahmed Raza", "Bilal Khan", "Usman Tariq", "Hamza Ali", "Saad Malik", "Zain Abbas", "Fahad Iqbal", "Imran Shah", "Ali Haider", "Kamran Akmal", "Shoaib Anwar", "Waqar Yousaf", "Danish Aziz", "Haris Sohail", "Faisal Mehmood", "Asad Shafiq", "Junaid Saleem", "Noman Butt", "Rizwan Qureshi", "Talha Nadeem"] as const;
+const PEOPLE = [
+  "Ahmed Raza",
+  "Bilal Khan",
+  "Usman Tariq",
+  "Hamza Ali",
+  "Saad Malik",
+  "Zain Abbas",
+  "Fahad Iqbal",
+  "Imran Shah",
+  "Ali Haider",
+  "Kamran Akmal",
+  "Shoaib Anwar",
+  "Waqar Yousaf",
+  "Danish Aziz",
+  "Haris Sohail",
+  "Faisal Mehmood",
+  "Asad Shafiq",
+  "Junaid Saleem",
+  "Noman Butt",
+  "Rizwan Qureshi",
+  "Talha Nadeem",
+] as const;
 const METHODS = ["Easypaisa", "JazzCash", "Meezan Bank", "HBL"] as const;
 
 export const demoClubs: Club[] = CLUB_NAMES.map((name, i) => {
@@ -38,7 +108,11 @@ export const demoClubs: Club[] = CLUB_NAMES.map((name, i) => {
     ownerName: owner,
     ownerEmail: `${owner.toLowerCase().replace(" ", ".")}@gmail.com`,
     ownerPhone: `0300 ${int(1000000, 9999999)}`,
-    inviteCode: Math.floor(rnd() * 1e8).toString(36).toUpperCase().padStart(6, "X").slice(0, 6),
+    inviteCode: Math.floor(rnd() * 1e8)
+      .toString(36)
+      .toUpperCase()
+      .padStart(6, "X")
+      .slice(0, 6),
     members,
     matches: int(2, 140),
     matchesThisMonth: int(0, 14),
@@ -68,15 +142,33 @@ export const demoPayments: Payment[] = demoClubs.slice(0, 14).map((c, i) => {
     proUntil: status === "approved" ? ahead(period === "year" ? 340 - i * 9 : 30 - i * 2) : null,
     createdAt: ago(i < 4 ? i * 0.15 + 0.05 : i * 2.5),
     decidedAt: status === "pending" ? null : ago(i * 2.4),
+    receiptPath: "",
   };
 });
 for (const p of demoPayments) if (p.status === "pending") demoClubs.find((c) => c.id === p.clubId)!.pendingPayments++;
 
 const SIDES = ["Lions", "Tigers", "Eagles", "Falcons", "Strikers", "Warriors", "Royals", "Titans", "Blasters", "Hawks", "Stallions", "Kings"] as const;
-const VENUES = ["Gaddafi Ground B", "Model Town Park", "Bagh-e-Jinnah", "DHA Phase 5 Ground", "Askari 10 Ground", "Race Course Park", "KRL Ground", "Iqbal Park"] as const;
+const VENUES = [
+  "Gaddafi Ground B",
+  "Model Town Park",
+  "Bagh-e-Jinnah",
+  "DHA Phase 5 Ground",
+  "Askari 10 Ground",
+  "Race Course Park",
+  "KRL Ground",
+  "Iqbal Park",
+] as const;
 const score = (overs: number) => `${int(90, 220)}/${int(2, 10)} (${int(Math.max(1, overs - 6), overs)}.${int(0, 5)})`;
 
-export const demoTournaments: Tournament[] = ["Ramzan Night Cup", "Independence Day T10", "Winter Tape Ball League", "Inter-Club Challenge", "Super 8 Knockout", "Spring Premier League", "Corporate Cup"].map((name, i) => {
+export const demoTournaments: Tournament[] = [
+  "Ramzan Night Cup",
+  "Independence Day T10",
+  "Winter Tape Ball League",
+  "Inter-Club Challenge",
+  "Super 8 Knockout",
+  "Spring Premier League",
+  "Corporate Cup",
+].map((name, i) => {
   const c = demoClubs[i * 3];
   const teams = pick([8, 12, 16] as const);
   const total = teams + int(4, 12);
@@ -93,6 +185,8 @@ export const demoTournaments: Tournament[] = ["Ramzan Night Cup", "Independence 
     startDate: ago(int(-20, 60)).slice(0, 10),
     entryFee: pick([0, 3000, 5000, 10000] as const),
     isPublic: rnd() < 0.7,
+    organiserName: c.name,
+    ballType: pick(["tape", "hard"] as const),
   };
 });
 
@@ -128,6 +222,13 @@ export const demoMatches: Match[] = Array.from({ length: 42 }, (_, i) => {
     isPublic: rnd() < 0.85,
     streaming,
     viewers: streaming ? int(40, 1800) : 0,
+    publicCode:
+      rnd() < 0.8
+        ? Math.floor(rnd() * 1e9)
+            .toString(16)
+            .slice(0, 8)
+        : null,
+    kind: rnd() < 0.9 ? "match" : "practice",
   };
 });
 
@@ -143,20 +244,272 @@ export const demoMembers: Member[] = demoClubs.flatMap((c, ci) =>
     monthlyFee: pick([500, 1000, 1500, 2000] as const),
     joinedOn: ago(int(1, 300)).slice(0, 10),
     hasAccount: i < 3 || rnd() < 0.55,
+    email: "",
   })),
 );
 
 export const demoPlans: Plan[] = [
-  { id: "free", name: "Free", priceMonth: 0, priceYear: 0, trialDays: 14, maxMembers: 25, maxMatchesMonth: 4, maxActiveTournaments: 1, maxTournamentTeams: 8, exports: false, fundGoals: false, autoReminders: false, liveStream: false, playerStats: false, brackets: false, clubs: demoClubs.filter((c) => c.plan === "free").length },
-  { id: "pro", name: "Pro", priceMonth: 999, priceYear: 9999, trialDays: 14, maxMembers: null, maxMatchesMonth: null, maxActiveTournaments: null, maxTournamentTeams: null, exports: true, fundGoals: true, autoReminders: true, liveStream: true, playerStats: true, brackets: true, clubs: demoClubs.filter((c) => c.plan === "pro").length },
+  {
+    id: "free",
+    name: "Free",
+    priceMonth: 0,
+    priceYear: 0,
+    trialDays: 14,
+    maxMembers: 25,
+    maxMatchesMonth: 4,
+    maxActiveTournaments: 1,
+    maxTournamentTeams: 8,
+    exports: false,
+    fundGoals: false,
+    autoReminders: false,
+    liveStream: false,
+    playerStats: false,
+    brackets: false,
+    clubs: demoClubs.filter((c) => c.plan === "free").length,
+  },
+  {
+    id: "pro",
+    name: "Pro",
+    priceMonth: 999,
+    priceYear: 9999,
+    trialDays: 14,
+    maxMembers: null,
+    maxMatchesMonth: null,
+    maxActiveTournaments: null,
+    maxTournamentTeams: null,
+    exports: true,
+    fundGoals: true,
+    autoReminders: true,
+    liveStream: true,
+    playerStats: true,
+    brackets: true,
+    clubs: demoClubs.filter((c) => c.plan === "pro").length,
+  },
 ];
 
-export const demoAudit: AuditRow[] = [
-  { id: "a1", at: ago(0.02), actor: "Fawad Iqbal", action: "payment.approve", target: demoPayments[4].clubName, summary: "Approved PKR 999 (Easypaisa) · Pro until next month" },
-  { id: "a2", at: ago(0.3), actor: "Fawad Iqbal", action: "club.extend_trial", target: demoClubs[6].name, summary: "Trial extended by 7 days" },
-  { id: "a3", at: ago(1.2), actor: "Fawad Iqbal", action: "plan.update", target: "Pro", summary: "Yearly price 11,999 → 9,999" },
-  { id: "a4", at: ago(2), actor: "Fawad Iqbal", action: "club.suspend", target: demoClubs[9].name, summary: "Suspended: chargeback on two payments" },
-  { id: "a5", at: ago(3.4), actor: "Fawad Iqbal", action: "announcement.publish", target: "Urdu statements are here", summary: "Published to all clubs" },
+export const demoAudit: AdminAction[] = [
+  {
+    id: "a1",
+    at: ago(0.02),
+    actor: "Fawad Iqbal",
+    action: "payment.approve",
+    targetType: "club",
+    targetId: demoPayments[4].clubId,
+    targetName: demoPayments[4].clubName,
+    summary: "Approved PKR 999 (Easypaisa) · Pro until next month",
+  },
+  {
+    id: "a2",
+    at: ago(0.3),
+    actor: "Fawad Iqbal",
+    action: "club.extend_trial",
+    targetType: "club",
+    targetId: demoClubs[6].id,
+    targetName: demoClubs[6].name,
+    summary: "Trial extended by 7 days",
+  },
+  {
+    id: "a3",
+    at: ago(1.2),
+    actor: "Fawad Iqbal",
+    action: "plan.update",
+    targetType: "plan",
+    targetId: "pro",
+    targetName: "Pro",
+    summary: "Yearly price 11,999 → 9,999",
+  },
+  {
+    id: "a4",
+    at: ago(2),
+    actor: "Fawad Iqbal",
+    action: "club.suspend",
+    targetType: "club",
+    targetId: demoClubs[9].id,
+    targetName: demoClubs[9].name,
+    summary: "Suspended: chargeback on two payments",
+  },
+  {
+    id: "a5",
+    at: ago(3.4),
+    actor: "Fawad Iqbal",
+    action: "announcement.publish",
+    targetType: "announcement",
+    targetId: "an1",
+    targetName: "Urdu statements are here",
+    summary: "Published to all clubs",
+  },
+];
+
+export const demoTeams: Team[] = demoClubs.flatMap((c, ci) =>
+  [0, 1, 2].map((i) => ({
+    id: id(`team${ci}`, i),
+    clubId: c.id,
+    clubName: c.name,
+    name: i === 0 ? c.name.replace(/ (CC|Club|XI)$/, "") : `${c.city} ${pick(SIDES)}`,
+    shortName: "",
+    color: pick(["#157a5c", "#5b3fa6", "#c2570c", "#1f5fd1", "#b91c1c", "#0f766e"] as const),
+    isOwn: i === 0,
+    players: int(11, 18),
+    createdAt: ago(int(5, 200)),
+  })),
+);
+for (const t of demoTeams)
+  t.shortName = t.name
+    .split(" ")
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 3)
+    .toUpperCase();
+
+export const demoPlayers: Player[] = demoMembers
+  .filter((m) => m.role !== "supporter")
+  .map((m, i) => {
+    const team = demoTeams.find((t) => t.clubId === m.clubId && t.isOwn) ?? null;
+    return {
+      id: id("pl", i),
+      clubId: m.clubId,
+      clubName: m.clubName,
+      name: m.name,
+      role: pick(["batter", "bowler", "allrounder", "keeper", ""] as const),
+      team: team?.name ?? null,
+      teamId: team?.id ?? null,
+      phone: m.phone,
+      status: m.status === "active" ? "active" : "inactive",
+      createdAt: m.joinedOn,
+    };
+  });
+
+const CATS_IN = ["Monthly fee", "Match fee", "Donation", "Sponsorship", "Admission fee"] as const;
+const CATS_OUT = ["Balls", "Ground booking", "Kit", "Umpire", "Refreshments", "Transport"] as const;
+export const demoTransactions: Transaction[] = Array.from({ length: 90 }, (_, i) => {
+  const c = demoClubs[int(0, demoClubs.length - 1)];
+  const dir = rnd() < 0.62 ? "in" : "out";
+  const d = ago(i * 0.7 + rnd());
+  return {
+    id: id("tx", i),
+    clubId: c.id,
+    clubName: c.name,
+    direction: dir,
+    amount: dir === "in" ? pick([500, 1000, 1500, 2000, 5000, 10000] as const) : pick([800, 1200, 2500, 4000, 6000] as const),
+    date: d.slice(0, 10),
+    category: dir === "in" ? pick(CATS_IN) : pick(CATS_OUT),
+    partyName: dir === "in" ? pick(PEOPLE) : pick(["Sports Corner", "City Ground", "Ali Traders", "Umpires Panel"] as const),
+    method: pick(["Cash", "Easypaisa", "JazzCash", "Bank"] as const),
+    note: "",
+    status: i === 5 ? "void" : "active",
+    voidReason: i === 5 ? "Entered twice" : "",
+    createdAt: d,
+  };
+});
+
+export const demoGoals: FundGoal[] = demoClubs
+  .slice(0, 6)
+  .map((c, i) => ({
+    id: id("goal", i),
+    clubId: c.id,
+    clubName: c.name,
+    title: pick(["New kit", "Bowling machine", "Tournament entry", "Ground nets", "Tour to Murree"] as const),
+    target: pick([25000, 50000, 80000, 150000] as const),
+    raised: int(3, 70) * 1000,
+    deadline: rnd() < 0.6 ? ahead(int(10, 90)).slice(0, 10) : null,
+  }));
+
+export const demoBilling: BillingEvent[] = [
+  ...demoPayments
+    .filter((p) => p.status === "approved")
+    .map((p, i) => ({
+      id: id("bill", i),
+      clubId: p.clubId,
+      clubName: p.clubName,
+      kind: "payment",
+      amount: p.amount,
+      note: `Pro ${p.period === "year" ? "yearly" : "monthly"} · ${p.method} · ${p.payerName}`,
+      at: p.decidedAt!,
+    })),
+  ...demoClubs
+    .slice(5, 10)
+    .map((c, i) => ({
+      id: id("bt", i),
+      clubId: c.id,
+      clubName: c.name,
+      kind: i % 2 ? "trial_extended" : "trial_started",
+      amount: 0,
+      note: "7 days",
+      at: ago(i * 3 + 1),
+    })),
+  { id: "bpc", clubId: demoClubs[4].id, clubName: demoClubs[4].name, kind: "plan_changed", amount: 0, note: "pro · gift for the Ramzan cup", at: ago(12) },
+].sort((a, b) => b.at.localeCompare(a.at));
+
+export const demoAnnouncements: Announcement[] = [
+  {
+    id: "an1",
+    title: "Urdu statements are here",
+    body: "Statements and reminders now work fully in Urdu.",
+    audience: "all",
+    published: true,
+    createdAt: ago(9),
+  },
+  {
+    id: "an2",
+    title: "Go live on Facebook",
+    body: "Pro clubs can now stream matches with the score on screen.",
+    audience: "pro",
+    published: true,
+    createdAt: ago(3),
+  },
+  {
+    id: "an3",
+    title: "Winter tournament season",
+    body: "Run your league with groups and knockouts. Free clubs get one tournament.",
+    audience: "free",
+    published: false,
+    createdAt: ago(0.5),
+  },
+];
+
+export const demoSite: SiteSettings = {
+  apkUrl: "https://github.com/fawadeqbal/cricket-club-app/releases/latest/download/cricket-club-manager.apk",
+  playUrl: "",
+  appVersion: "1.0.2",
+  apkSize: "60 MB",
+  updatedAt: ago(4),
+};
+
+export const demoPayInfo: PayInfo = {
+  methods: [
+    { kind: "easypaisa", title: "Easypaisa", accountName: "Cricket Club Manager", accountNumber: "0300 1234567" },
+    { kind: "bank", title: "Meezan Bank", accountName: "Cricket Club Manager", accountNumber: "PK00 MEZN 0000 0000 0000 0000" },
+  ],
+  note: "Use your club name as the payment reference.",
+  whatsapp: "0300 1234567",
+};
+
+export const demoStreams: Stream[] = demoMatches
+  .filter((m) => m.status === "live" || rnd() < 0.15)
+  .map((m, i) => ({
+    id: id("cam", i),
+    clubId: m.clubId,
+    clubName: m.clubName,
+    matchId: m.id,
+    title: `${m.teamA} v ${m.teamB}`,
+    subtitle: m.tournament ?? "Friendly",
+    state: m.status === "live" ? (i === 2 ? "reconnecting" : m.streaming ? "live" : "waiting") : "ended",
+    destination: pick(["Club page", "Lahore Cricket Fans", "Owner profile"] as const),
+    destinationKind: pick(["page", "profile", "group"] as const),
+    device: pick(["Samsung A54", "Infinix Note 30", "Redmi Note 13", "Tecno Camon 20"] as const),
+    battery: m.status === "live" ? int(12, 96) : null,
+    cameraSeenAt: m.status === "live" ? ago(0.0003) : ago(int(1, 9)),
+    relayState: m.status === "live" ? "sending" : "idle",
+    liveSince: m.status === "live" ? m.startsAt : null,
+    stopRequested: false,
+    createdAt: m.startsAt,
+    endedAt: m.status === "live" ? null : ago(int(1, 9)),
+  }));
+
+export const demoAdmins: Admin[] = [
+  { userId: "u1", email: "owner@cricketclub.app", name: "Fawad Iqbal", role: "owner", createdAt: ago(60), lastSignInAt: ago(0.01) },
+  { userId: "u2", email: "billing@cricketclub.app", name: "Saleem Akbar", role: "billing", createdAt: ago(30), lastSignInAt: ago(2) },
+  { userId: "u3", email: "help@cricketclub.app", name: "Support desk", role: "support", createdAt: ago(10), lastSignInAt: null },
 ];
 
 function window(days: number, offset: number) {
@@ -164,7 +517,13 @@ function window(days: number, offset: number) {
   for (let d = days - 1 + offset; d >= offset; d--) {
     const day = new Date(now - d * DAY).toISOString().slice(0, 10);
     const weekend = [0, 6].includes(new Date(now - d * DAY).getDay());
-    out.push({ day, newClubs: int(0, 4), matches: int(weekend ? 35 : 12, weekend ? 70 : 30), revenue: int(0, 4) * 999 + (rnd() < 0.08 ? 9999 : 0), activeClubs: int(14, 24) });
+    out.push({
+      day,
+      newClubs: int(0, 4),
+      matches: int(weekend ? 35 : 12, weekend ? 70 : 30),
+      revenue: int(0, 4) * 999 + (rnd() < 0.08 ? 9999 : 0),
+      activeClubs: int(14, 24),
+    });
   }
   return out;
 }
@@ -182,16 +541,32 @@ export function demoDashboard(days: number): Dashboard {
   return {
     generatedAt: new Date(now - 40_000).toISOString(),
     clubs: { total: demoClubs.length, pro, trial, free: demoClubs.length - pro - trial, suspended: demoClubs.filter((c) => c.status === "suspended").length },
-    current: { newClubs: sum(cur, "newClubs"), matches: sum(cur, "matches"), revenue: sum(cur, "revenue"), activeClubs: avg(cur, "activeClubs"), liveViewers: 3120 },
-    previous: { newClubs: sum(prev, "newClubs"), matches: sum(prev, "matches"), revenue: sum(prev, "revenue"), activeClubs: avg(prev, "activeClubs"), liveViewers: 2410 },
+    current: {
+      newClubs: sum(cur, "newClubs"),
+      matches: sum(cur, "matches"),
+      revenue: sum(cur, "revenue"),
+      activeClubs: avg(cur, "activeClubs"),
+      liveViewers: 3120,
+    },
+    previous: {
+      newClubs: sum(prev, "newClubs"),
+      matches: sum(prev, "matches"),
+      revenue: sum(prev, "revenue"),
+      activeClubs: avg(prev, "activeClubs"),
+      liveViewers: 2410,
+    },
     mrr: pro * 999,
     queues: {
       paymentsToCheck: demoPayments.filter((p) => p.status === "pending").length,
-      trialsEndingSoon: demoClubs.filter((c) => c.plan === "free" && c.trialEndsAt && c.trialEndsAt > new Date().toISOString() && c.trialEndsAt < ahead(3)).length,
+      trialsEndingSoon: demoClubs.filter((c) => c.plan === "free" && c.trialEndsAt && c.trialEndsAt > new Date().toISOString() && c.trialEndsAt < ahead(3))
+        .length,
       proExpiringSoon: demoClubs.filter((c) => c.plan === "pro" && c.planExpiresAt && c.planExpiresAt < ahead(7)).length,
       liveNow: demoMatches.filter((m) => m.status === "live").length,
     },
     daily: cur,
-    topCities: [...cities.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([label, value]) => ({ label, value })),
+    topCities: [...cities.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([label, value]) => ({ label, value })),
   };
 }

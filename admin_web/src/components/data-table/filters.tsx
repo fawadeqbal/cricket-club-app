@@ -21,7 +21,17 @@ export function FilterBar({ children, end, className }: { children: React.ReactN
 }
 
 /** Search box that updates its owner 300 ms after typing stops. */
-export function SearchInput({ value, onChange, placeholder = "Search…", className }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string }) {
+export function SearchInput({
+  value,
+  onChange,
+  placeholder = "Search…",
+  className,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  className?: string;
+}) {
   const [text, setText] = React.useState(value);
   const debounced = useDebounced(text, 300);
   const last = React.useRef(value);
@@ -39,9 +49,21 @@ export function SearchInput({ value, onChange, placeholder = "Search…", classN
   }, [value]);
   return (
     <div className={cn("relative w-full sm:w-64", className)}>
-      <Input leading={<Search />} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} className="h-8 pr-7" aria-label={placeholder} />
+      <Input
+        leading={<Search />}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={placeholder}
+        className="h-8 pr-7"
+        aria-label={placeholder}
+      />
       {text && (
-        <button type="button" onClick={() => setText("")} className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-muted hover:text-text" aria-label="Clear search">
+        <button
+          type="button"
+          onClick={() => setText("")}
+          className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-muted hover:text-text"
+          aria-label="Clear search"
+        >
           <X className="size-3.5" />
         </button>
       )}
@@ -69,7 +91,19 @@ const chip = (active: boolean) =>
   cn("h-8 gap-1 border-dashed px-2.5 text-xs font-medium", active && "border-solid border-primary/40 bg-primary-soft text-primary hover:bg-primary-soft");
 
 /** Single-choice filter as a chip with a menu ("Status: Open ▾"). */
-export function FilterSelect({ label, value, options, onChange, allLabel = "All" }: { label: string; value: string; options: Option[]; onChange: (v: string) => void; allLabel?: string }) {
+export function FilterSelect({
+  label,
+  value,
+  options,
+  onChange,
+  allLabel = "All",
+}: {
+  label: string;
+  value: string;
+  options: Option[];
+  onChange: (v: string) => void;
+  allLabel?: string;
+}) {
   const current = options.find((o) => o.value === value);
   const button = (
     <Button size="sm" className={chip(!!current)}>
@@ -80,7 +114,16 @@ export function FilterSelect({ label, value, options, onChange, allLabel = "All"
   );
   // A long list (countries): searchable, scrolling inside.
   if (options.length > SEARCH_FROM)
-    return <SearchPicker label={label} trigger={button} options={options} selected={value ? [value] : []} onPick={onChange} head={[{ label: allLabel, onSelect: () => onChange("") }]} />;
+    return (
+      <SearchPicker
+        label={label}
+        trigger={button}
+        options={options}
+        selected={value ? [value] : []}
+        onPick={onChange}
+        head={[{ label: allLabel, onSelect: () => onChange("") }]}
+      />
+    );
   return (
     <Menu>
       <MenuTrigger asChild>
@@ -118,7 +161,9 @@ export function FilterMulti({ label, value, options, onChange }: { label: string
         trigger={
           <Button size="sm" className={chip(picked.length > 0)}>
             {label}
-            {picked.length > 0 && <span className="font-semibold">: {picked.length > 2 ? `${picked.length} selected` : picked.map((p) => p.label).join(", ")}</span>}
+            {picked.length > 0 && (
+              <span className="font-semibold">: {picked.length > 2 ? `${picked.length} selected` : picked.map((p) => p.label).join(", ")}</span>
+            )}
             <ChevronDown className="size-3.5 opacity-60" />
           </Button>
         }
@@ -129,7 +174,9 @@ export function FilterMulti({ label, value, options, onChange }: { label: string
       <MenuTrigger asChild>
         <Button size="sm" className={chip(picked.length > 0)}>
           {label}
-          {picked.length > 0 && <span className="font-semibold">: {picked.length > 2 ? `${picked.length} selected` : picked.map((p) => p.label).join(", ")}</span>}
+          {picked.length > 0 && (
+            <span className="font-semibold">: {picked.length > 2 ? `${picked.length} selected` : picked.map((p) => p.label).join(", ")}</span>
+          )}
           <ChevronDown className="size-3.5 opacity-60" />
         </Button>
       </MenuTrigger>
@@ -158,8 +205,31 @@ export function FilterMulti({ label, value, options, onChange }: { label: string
 }
 
 /** Yes/No/Any filter for booleans ("Verified: Yes"). */
-export function FilterBool({ label, value, onChange, yes = "Yes", no = "No" }: { label: string; value: string; onChange: (v: string) => void; yes?: string; no?: string }) {
-  return <FilterSelect label={label} value={value} onChange={onChange} allLabel="Any" options={[{ value: "true", label: yes }, { value: "false", label: no }]} />;
+export function FilterBool({
+  label,
+  value,
+  onChange,
+  yes = "Yes",
+  no = "No",
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  yes?: string;
+  no?: string;
+}) {
+  return (
+    <FilterSelect
+      label={label}
+      value={value}
+      onChange={onChange}
+      allLabel="Any"
+      options={[
+        { value: "true", label: yes },
+        { value: "false", label: no },
+      ]}
+    />
+  );
 }
 
 /** From/to dates as plain date inputs (ISO strings out). */
@@ -167,9 +237,21 @@ export function DateRange({ from, to, onChange }: { from: string; to: string; on
   const day = (iso: string) => (iso ? iso.slice(0, 10) : "");
   return (
     <div className="flex items-center gap-1 text-xs text-muted">
-      <input type="date" aria-label="From date" value={day(from)} onChange={(e) => onChange({ from: e.target.value ? new Date(`${e.target.value}T00:00:00`).toISOString() : "", to })} className="h-8 rounded-lg border border-line bg-surface px-2 text-xs text-text" />
+      <input
+        type="date"
+        aria-label="From date"
+        value={day(from)}
+        onChange={(e) => onChange({ from: e.target.value ? new Date(`${e.target.value}T00:00:00`).toISOString() : "", to })}
+        className="h-8 rounded-lg border border-line bg-surface px-2 text-xs text-text"
+      />
       <span>–</span>
-      <input type="date" aria-label="To date" value={day(to)} onChange={(e) => onChange({ from, to: e.target.value ? new Date(`${e.target.value}T23:59:59`).toISOString() : "" })} className="h-8 rounded-lg border border-line bg-surface px-2 text-xs text-text" />
+      <input
+        type="date"
+        aria-label="To date"
+        value={day(to)}
+        onChange={(e) => onChange({ from, to: e.target.value ? new Date(`${e.target.value}T23:59:59`).toISOString() : "" })}
+        className="h-8 rounded-lg border border-line bg-surface px-2 text-xs text-text"
+      />
     </div>
   );
 }

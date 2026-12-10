@@ -5,7 +5,11 @@ import * as React from "react";
 type Mode = "light" | "dark" | "system";
 const KEY = "cricket-admin-theme";
 
-const Ctx = React.createContext<{ mode: Mode; resolved: "light" | "dark"; setMode: (m: Mode) => void }>({ mode: "system", resolved: "light", setMode: () => undefined });
+const Ctx = React.createContext<{ mode: Mode; resolved: "light" | "dark"; setMode: (m: Mode) => void }>({
+  mode: "system",
+  resolved: "light",
+  setMode: () => undefined,
+});
 
 /** Runs before paint (inlined in <head>) so there is no light flash in dark mode. */
 export const themeScript = `(function(){try{var m=localStorage.getItem('${KEY}')||'system';var d=m==='dark'||(m==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d)}catch(e){}})()`;

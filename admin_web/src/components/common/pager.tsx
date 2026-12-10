@@ -72,7 +72,14 @@ export function Pager({
                 …
               </span>
             ) : (
-              <Button key={n} size="sm" variant={n === page ? "primary" : "ghost"} aria-current={n === page ? "page" : undefined} onClick={() => onPage(n)} className="min-w-8 px-2 tabular-nums">
+              <Button
+                key={n}
+                size="sm"
+                variant={n === page ? "primary" : "ghost"}
+                aria-current={n === page ? "page" : undefined}
+                onClick={() => onPage(n)}
+                className="min-w-8 px-2 tabular-nums"
+              >
                 {n}
               </Button>
             ),

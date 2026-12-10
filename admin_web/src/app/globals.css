@@ -200,13 +200,33 @@
 }
 
 /* Admin → Legal pages: preview of the public page (server-rendered, escaped HTML). */
-.legal-preview { @apply text-sm leading-relaxed text-text-2; }
-.legal-preview h1 { @apply mt-6 mb-2 text-lg font-semibold text-text; }
-.legal-preview h2 { @apply mt-6 mb-2 text-base font-semibold text-text; }
-.legal-preview h3 { @apply mt-4 mb-1 text-sm font-semibold text-text; }
-.legal-preview p { @apply my-2; }
-.legal-preview ul { @apply my-2 list-disc space-y-1 pl-5; }
-.legal-preview ol { @apply my-2 list-decimal space-y-1 pl-5; }
-.legal-preview strong { @apply font-semibold text-text; }
-.legal-preview a { @apply text-primary underline underline-offset-2; }
-.legal-preview blockquote { @apply my-3 rounded-md border border-line bg-surface-2 px-3 py-2; }
+.legal-preview {
+  @apply text-sm leading-relaxed text-text-2;
+}
+.legal-preview h1 {
+  @apply mt-6 mb-2 text-lg font-semibold text-text;
+}
+.legal-preview h2 {
+  @apply mt-6 mb-2 text-base font-semibold text-text;
+}
+.legal-preview h3 {
+  @apply mt-4 mb-1 text-sm font-semibold text-text;
+}
+.legal-preview p {
+  @apply my-2;
+}
+.legal-preview ul {
+  @apply my-2 list-disc space-y-1 pl-5;
+}
+.legal-preview ol {
+  @apply my-2 list-decimal space-y-1 pl-5;
+}
+.legal-preview strong {
+  @apply font-semibold text-text;
+}
+.legal-preview a {
+  @apply text-primary underline underline-offset-2;
+}
+.legal-preview blockquote {
+  @apply my-3 rounded-md border border-line bg-surface-2 px-3 py-2;
+}

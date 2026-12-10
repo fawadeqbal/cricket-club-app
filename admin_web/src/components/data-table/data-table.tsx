@@ -43,7 +43,23 @@ export interface DataTableProps<T> {
  * more", loading/empty/error states, optional selection and row click.
  * Every list in the panel uses it, so they all look and behave alike.
  */
-export function DataTable<T>({ columns, rows, getRowId, loading, error, onRetry, onRowClick, selection, empty, hasMore, loadingMore, onLoadMore, rowClassName, className, toolbar }: DataTableProps<T>) {
+export function DataTable<T>({
+  columns,
+  rows,
+  getRowId,
+  loading,
+  error,
+  onRetry,
+  onRowClick,
+  selection,
+  empty,
+  hasMore,
+  loadingMore,
+  onLoadMore,
+  rowClassName,
+  className,
+  toolbar,
+}: DataTableProps<T>) {
   const selectable = selection ? rows.filter((r) => selection.isSelectable?.(r) ?? true) : [];
   const allChecked = selection && selectable.length > 0 && selectable.every((r) => selection.selected.has(getRowId(r)));
   const someChecked = selection && selectable.some((r) => selection.selected.has(getRowId(r)));
@@ -69,11 +85,24 @@ export function DataTable<T>({ columns, rows, getRowId, loading, error, onRetry,
               <tr>
                 {selection && (
                   <th className="w-10 border-b border-line pl-4">
-                    <Checkbox aria-label="Select all" checked={allChecked ? true : someChecked ? "indeterminate" : false} onCheckedChange={toggleAll} disabled={!selectable.length} />
+                    <Checkbox
+                      aria-label="Select all"
+                      checked={allChecked ? true : someChecked ? "indeterminate" : false}
+                      onCheckedChange={toggleAll}
+                      disabled={!selectable.length}
+                    />
                   </th>
                 )}
                 {columns.map((c) => (
-                  <th key={c.id} scope="col" className={cn("h-9 border-b border-line px-3 text-xs font-medium whitespace-nowrap text-muted first:pl-4 last:pr-4", align(c.align), c.className)}>
+                  <th
+                    key={c.id}
+                    scope="col"
+                    className={cn(
+                      "h-9 border-b border-line px-3 text-xs font-medium whitespace-nowrap text-muted first:pl-4 last:pr-4",
+                      align(c.align),
+                      c.className,
+                    )}
+                  >
                     {c.header}
                   </th>
                 ))}
@@ -100,7 +129,12 @@ export function DataTable<T>({ columns, rows, getRowId, loading, error, onRetry,
                         onClick={onRowClick ? () => onRowClick(row) : undefined}
                         onKeyDown={onRowClick ? (e) => e.key === "Enter" && e.target === e.currentTarget && onRowClick(row) : undefined}
                         tabIndex={onRowClick ? 0 : undefined}
-                        className={cn("group transition-colors", onRowClick && "cursor-pointer hover:bg-surface-2/70 focus-visible:bg-surface-2", checked && "bg-primary-soft/50", rowClassName?.(row))}
+                        className={cn(
+                          "group transition-colors",
+                          onRowClick && "cursor-pointer hover:bg-surface-2/70 focus-visible:bg-surface-2",
+                          checked && "bg-primary-soft/50",
+                          rowClassName?.(row),
+                        )}
                       >
                         {selection && (
                           <td className="w-10 border-b border-line pl-4" onClick={(e) => e.stopPropagation()}>
@@ -118,7 +152,14 @@ export function DataTable<T>({ columns, rows, getRowId, loading, error, onRetry,
                           </td>
                         )}
                         {columns.map((c) => (
-                          <td key={c.id} className={cn("h-12 border-b border-line px-3 align-middle first:pl-4 last:pr-4 group-last:border-b-0", align(c.align), c.className)}>
+                          <td
+                            key={c.id}
+                            className={cn(
+                              "h-12 border-b border-line px-3 align-middle first:pl-4 last:pr-4 group-last:border-b-0",
+                              align(c.align),
+                              c.className,
+                            )}
+                          >
                             {c.cell(row)}
                           </td>
                         ))}

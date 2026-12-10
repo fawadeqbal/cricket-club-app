@@ -34,7 +34,9 @@ export function Checkbox({ className, ...props }: React.ComponentProps<typeof C.
       )}
       {...props}
     >
-      <C.Indicator className="text-primary-fg">{props.checked === "indeterminate" ? <Minus className="size-3" strokeWidth={3} /> : <Check className="size-3" strokeWidth={3} />}</C.Indicator>
+      <C.Indicator className="text-primary-fg">
+        {props.checked === "indeterminate" ? <Minus className="size-3" strokeWidth={3} /> : <Check className="size-3" strokeWidth={3} />}
+      </C.Indicator>
     </C.Root>
   );
 }
@@ -78,11 +80,17 @@ export function TabsList({ className, style, ...props }: React.ComponentProps<ty
     };
   }, []);
   const fade = 28;
-  const mask = more.left || more.right ? `linear-gradient(to right, ${more.left ? `transparent, #000 ${fade}px` : "#000"}, ${more.right ? `#000 calc(100% - ${fade}px), transparent` : "#000"})` : undefined;
+  const mask =
+    more.left || more.right
+      ? `linear-gradient(to right, ${more.left ? `transparent, #000 ${fade}px` : "#000"}, ${more.right ? `#000 calc(100% - ${fade}px), transparent` : "#000"})`
+      : undefined;
   return (
     <T.List
       ref={ref}
-      className={cn("flex items-center gap-1 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--color-line)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", className)}
+      className={cn(
+        "flex items-center gap-1 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--color-line)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        className,
+      )}
       style={{ maskImage: mask, WebkitMaskImage: mask, ...style }}
       {...props}
     />
@@ -108,13 +116,25 @@ export function TabsTrigger({ className, count, children, ...props }: React.Comp
 
 export const TooltipProvider = TT.Provider;
 
-export function Tooltip({ content, children, side = "top" }: { content: React.ReactNode; children: React.ReactNode; side?: "top" | "bottom" | "left" | "right" }) {
+export function Tooltip({
+  content,
+  children,
+  side = "top",
+}: {
+  content: React.ReactNode;
+  children: React.ReactNode;
+  side?: "top" | "bottom" | "left" | "right";
+}) {
   if (!content) return <>{children}</>;
   return (
     <TT.Root>
       <TT.Trigger asChild>{children}</TT.Trigger>
       <TT.Portal>
-        <TT.Content side={side} sideOffset={6} className="z-50 max-w-xs rounded-md bg-text px-2 py-1 text-xs text-bg shadow-pop data-[state=delayed-open]:animate-in">
+        <TT.Content
+          side={side}
+          sideOffset={6}
+          className="z-50 max-w-xs rounded-md bg-text px-2 py-1 text-xs text-bg shadow-pop data-[state=delayed-open]:animate-in"
+        >
           {content}
         </TT.Content>
       </TT.Portal>
@@ -128,7 +148,11 @@ export function Avatar({ src, name, size = 32, className }: { src?: string | nul
   return (
     <A.Root className={cn("relative inline-flex shrink-0 overflow-hidden rounded-full bg-surface-3", className)} style={{ width: size, height: size }}>
       {src ? <A.Image src={src} alt="" className="size-full object-cover" /> : null}
-      <A.Fallback className="flex size-full items-center justify-center bg-primary-soft font-medium text-primary" style={{ fontSize: Math.max(10, size * 0.38) }} delayMs={src ? 300 : 0}>
+      <A.Fallback
+        className="flex size-full items-center justify-center bg-primary-soft font-medium text-primary"
+        style={{ fontSize: Math.max(10, size * 0.38) }}
+        delayMs={src ? 300 : 0}
+      >
         {format.initials(name)}
       </A.Fallback>
     </A.Root>
@@ -146,7 +170,17 @@ export function Kbd({ children }: { children: React.ReactNode }) {
 }
 
 /** Pill buttons for a small set of options (e.g. 7d / 30d / 90d). */
-export function Segmented<T extends string | number>({ value, onChange, options, className }: { value: T; onChange: (v: T) => void; options: { value: T; label: React.ReactNode }[]; className?: string }) {
+export function Segmented<T extends string | number>({
+  value,
+  onChange,
+  options,
+  className,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: React.ReactNode }[];
+  className?: string;
+}) {
   return (
     <div role="radiogroup" className={cn("inline-flex rounded-lg border border-line bg-surface-2 p-0.5", className)}>
       {options.map((o) => (
@@ -155,7 +189,10 @@ export function Segmented<T extends string | number>({ value, onChange, options,
           role="radio"
           aria-checked={o.value === value}
           onClick={() => onChange(o.value)}
-          className={cn("h-7 rounded-md px-2.5 text-xs font-medium text-muted transition-colors hover:text-text", o.value === value && "bg-surface text-text shadow-card")}
+          className={cn(
+            "h-7 rounded-md px-2.5 text-xs font-medium text-muted transition-colors hover:text-text",
+            o.value === value && "bg-surface text-text shadow-card",
+          )}
         >
           {o.label}
         </button>

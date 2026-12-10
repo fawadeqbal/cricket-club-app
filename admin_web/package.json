@@ -7,6 +7,7 @@
     "build": "next build",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" scripts",
     "test": "vitest run",
     "screenshots": "node scripts/tour.mjs"
   },

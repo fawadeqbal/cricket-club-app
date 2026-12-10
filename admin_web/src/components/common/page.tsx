@@ -38,7 +38,19 @@ export function PageHeader({
   );
 }
 
-export function EmptyState({ icon: Icon = Inbox, title, description, action, className }: { icon?: LucideIcon; title: string; description?: React.ReactNode; action?: React.ReactNode; className?: string }) {
+export function EmptyState({
+  icon: Icon = Inbox,
+  title,
+  description,
+  action,
+  className,
+}: {
+  icon?: LucideIcon;
+  title: string;
+  description?: React.ReactNode;
+  action?: React.ReactNode;
+  className?: string;
+}) {
   return (
     <div className={cn("flex flex-col items-center justify-center px-6 py-14 text-center", className)}>
       <div className="mb-3 flex size-10 items-center justify-center rounded-full bg-surface-2 text-muted">
@@ -59,7 +71,9 @@ export function ErrorState({ error, onRetry, className }: { error: unknown; onRe
         <AlertTriangle className="size-5" />
       </div>
       <p className="text-sm font-medium text-text">{e?.isForbidden ? "You don't have access to this" : "Couldn't load this"}</p>
-      <p className="mt-1 max-w-sm text-sm text-muted">{e?.isForbidden ? "Ask an owner to add the permission to your role." : (e?.message ?? "Something went wrong.")}</p>
+      <p className="mt-1 max-w-sm text-sm text-muted">
+        {e?.isForbidden ? "Ask an owner to add the permission to your role." : (e?.message ?? "Something went wrong.")}
+      </p>
       {e?.requestId && <p className="mt-1 font-mono text-[11px] text-muted">ref {e.requestId}</p>}
       {onRetry && !e?.isForbidden && (
         <Button size="sm" className="mt-4" onClick={onRetry}>
@@ -71,9 +85,23 @@ export function ErrorState({ error, onRetry, className }: { error: unknown; onRe
 }
 
 /** Label/value grid for detail panels. */
-export function DescriptionList({ items, columns = 2, className }: { items: { label: React.ReactNode; value: React.ReactNode; hidden?: boolean }[]; columns?: 1 | 2 | 3; className?: string }) {
+export function DescriptionList({
+  items,
+  columns = 2,
+  className,
+}: {
+  items: { label: React.ReactNode; value: React.ReactNode; hidden?: boolean }[];
+  columns?: 1 | 2 | 3;
+  className?: string;
+}) {
   return (
-    <dl className={cn("grid gap-x-6 gap-y-3", columns === 1 ? "grid-cols-1" : columns === 3 ? "grid-cols-2 lg:grid-cols-3" : "grid-cols-1 sm:grid-cols-2", className)}>
+    <dl
+      className={cn(
+        "grid gap-x-6 gap-y-3",
+        columns === 1 ? "grid-cols-1" : columns === 3 ? "grid-cols-2 lg:grid-cols-3" : "grid-cols-1 sm:grid-cols-2",
+        className,
+      )}
+    >
       {items
         .filter((i) => !i.hidden)
         .map((i, idx) => (
@@ -86,7 +114,19 @@ export function DescriptionList({ items, columns = 2, className }: { items: { la
   );
 }
 
-export function Section({ title, description, actions, children, className }: { title: React.ReactNode; description?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string }) {
+export function Section({
+  title,
+  description,
+  actions,
+  children,
+  className,
+}: {
+  title: React.ReactNode;
+  description?: React.ReactNode;
+  actions?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}) {
   return (
     <section className={cn("space-y-3", className)}>
       <div className="flex items-end justify-between gap-3">

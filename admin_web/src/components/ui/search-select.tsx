@@ -73,23 +73,29 @@ export function SearchPicker({
           <Command label={label} loop className="flex min-h-0 flex-col">
             <div className="flex shrink-0 items-center gap-2 border-b border-line px-2.5">
               <Search className="size-4 shrink-0 text-muted" />
-              <Command.Input value={q} onValueChange={setQ} placeholder={placeholder} className="h-9 min-w-0 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-muted" />
+              <Command.Input
+                value={q}
+                onValueChange={setQ}
+                placeholder={placeholder}
+                className="h-9 min-w-0 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-muted"
+              />
             </div>
             <Command.List className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1">
               <Command.Empty className="px-2 py-6 text-center text-sm text-muted">Nothing matches “{q.trim()}”</Command.Empty>
-              {!q && head?.map((h) => (
-                <Command.Item
-                  key={`head-${h.label}`}
-                  value={`__head ${h.label}`}
-                  onSelect={() => {
-                    h.onSelect();
-                    if (!multi) setOpen(false);
-                  }}
-                  className={row}
-                >
-                  {h.label}
-                </Command.Item>
-              ))}
+              {!q &&
+                head?.map((h) => (
+                  <Command.Item
+                    key={`head-${h.label}`}
+                    value={`__head ${h.label}`}
+                    onSelect={() => {
+                      h.onSelect();
+                      if (!multi) setOpen(false);
+                    }}
+                    className={row}
+                  >
+                    {h.label}
+                  </Command.Item>
+                ))}
               {options.map((o) => {
                 const on = selected.includes(o.value);
                 return (
@@ -109,11 +115,12 @@ export function SearchPicker({
                   </Command.Item>
                 );
               })}
-              {!q && foot?.map((f) => (
-                <Command.Item key={`foot-${f.label}`} value={`__foot ${f.label}`} onSelect={f.onSelect} className={cn(row, "border-t border-line")}>
-                  {f.label}
-                </Command.Item>
-              ))}
+              {!q &&
+                foot?.map((f) => (
+                  <Command.Item key={`foot-${f.label}`} value={`__foot ${f.label}`} onSelect={f.onSelect} className={cn(row, "border-t border-line")}>
+                    {f.label}
+                  </Command.Item>
+                ))}
             </Command.List>
           </Command>
         </P.Content>
@@ -123,7 +130,19 @@ export function SearchPicker({
 }
 
 /** A form field that picks one option from a long list (a user's country). */
-export function SearchSelect({ value, onChange, options, label, placeholder = "Choose…" }: { value: string; onChange: (v: string) => void; options: PickOption[]; label: string; placeholder?: string }) {
+export function SearchSelect({
+  value,
+  onChange,
+  options,
+  label,
+  placeholder = "Choose…",
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  options: PickOption[];
+  label: string;
+  placeholder?: string;
+}) {
   const current = options.find((o) => o.value === value);
   return (
     <SearchPicker

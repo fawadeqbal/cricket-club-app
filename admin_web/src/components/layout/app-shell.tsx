@@ -11,6 +11,7 @@ import { Avatar, Kbd, Skeleton } from "@/components/ui/controls";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { useTheme } from "@/components/theme";
 import { useMe, useSignOut } from "@/lib/auth";
+import { format } from "@/lib/format";
 import { useDashboard } from "@/lib/data/api";
 import { isActive, NAV } from "@/lib/nav";
 import { cn } from "@/lib/utils";
@@ -41,7 +42,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-dvh lg:pl-60">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:shadow-pop">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:shadow-pop"
+      >
         Skip to content
       </a>
       {/* Desktop sidebar */}
@@ -53,7 +57,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-black/40" onClick={() => setMobileOpen(false)} />
           <aside className="absolute inset-y-0 left-0 flex w-64 flex-col border-r border-line bg-surface shadow-pop animate-slide-in">
-            <button className="absolute top-3 right-3 rounded-md p-1.5 text-muted hover:bg-surface-2" onClick={() => setMobileOpen(false)} aria-label="Close menu">
+            <button
+              className="absolute top-3 right-3 rounded-md p-1.5 text-muted hover:bg-surface-2"
+              onClick={() => setMobileOpen(false)}
+              aria-label="Close menu"
+            >
               <X className="size-4" />
             </button>
             <Sidebar />
@@ -130,7 +138,16 @@ function Sidebar() {
                           >
                             <item.icon className="size-4 shrink-0" />
                             <span className="flex-1 truncate">{item.label}</span>
-                            {!!count && <span className={cn("rounded-full px-1.5 text-[11px] font-semibold tabular", item.badge === "liveNow" ? "bg-bad-soft text-bad" : "bg-warn-soft text-warn")}>{count > 99 ? "99+" : count}</span>}
+                            {!!count && (
+                              <span
+                                className={cn(
+                                  "rounded-full px-1.5 text-[11px] font-semibold tabular",
+                                  item.badge === "liveNow" ? "bg-bad-soft text-bad" : "bg-warn-soft text-warn",
+                                )}
+                              >
+                                {count > 99 ? "99+" : count}
+                              </span>
+                            )}
                           </Link>
                         </li>
                       );
@@ -142,7 +159,8 @@ function Sidebar() {
       </nav>
       {me && (
         <div className="border-t border-line p-3 text-[11px] text-muted">
-          Signed in as <span className="font-medium text-text-2">{me.role}</span>{me.demo && <span className="ml-1 rounded bg-money-soft px-1 text-money">sample data</span>}
+          Signed in as <span className="font-medium text-text-2">{format.enum(me.role.toUpperCase())}</span>
+          {me.demo && <span className="ml-1 rounded bg-money-soft px-1 text-money">sample data</span>}
         </div>
       )}
     </>
