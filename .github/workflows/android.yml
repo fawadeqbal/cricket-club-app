@@ -34,12 +34,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The version people see: a tag's own (v1.1.0 -> 1.1.0), else 1.1.<run>.
-      # Change "1.1." for the next minor release.
+      # The version people see. A v* tag gives its own (v1.1.0 -> 1.1.0).
+      # Otherwise the first build after pubspec.yaml's version changes is
+      # released as that version (1.1.0), and later builds as 1.1.<run>.
+      # To release 1.2.0, set version: 1.2.0 in pubspec.yaml.
       - name: Version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="1.1.${GITHUB_RUN_NUMBER}"; fi
+          base=$(grep -m1 '^version:' pubspec.yaml | sed 's/^version: *//; s/+.*//')
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            v="${GITHUB_REF_NAME#v}"
+          elif gh release view "v$base" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            v="${base%.*}.${GITHUB_RUN_NUMBER}"
+          else
+            v="$base"
+          fi
           echo "APP_VERSION=$v" >> "$GITHUB_ENV"
+          echo "Version $v"
 
       - uses: actions/setup-java@v4
         with:
