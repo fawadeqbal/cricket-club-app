@@ -370,6 +370,15 @@ class SupabaseRepository extends Repository {
   String fbConnectUrl(String state) => '${Env.supabaseUrl}/functions/v1/fb-oauth?state=$state.x';
 
   @override
+  String fbConnectElsewhereUrl(String state) => '${Env.supabaseUrl}/functions/v1/fb-oauth?state=$state.r';
+
+  @override
+  Future<Map<String, dynamic>?> fbConnectResult(String state) async {
+    final r = await db.rpc('fb_connect_result', params: {'p_state': state});
+    return r == null ? null : Map<String, dynamic>.from(r as Map);
+  }
+
+  @override
   Future<Map<String, dynamic>?> fbConnectOptions(String choice) async {
     final r = await db.rpc('fb_connect_options', params: {'p_choice': choice});
     return r == null ? null : Map<String, dynamic>.from(r as Map);
