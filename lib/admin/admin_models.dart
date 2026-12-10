@@ -2,9 +2,10 @@
 class AdminClub {
   final String id, name, city, ownerName, ownerEmail, notes;
   String plan, status;
-  DateTime? trialEndsAt, planExpiresAt;
+  DateTime? trialEndsAt, planExpiresAt, trialStartedAt;
   final DateTime createdAt, lastActivity;
   final int members, transactions, moneyIn, moneyOut, matches, matchesThisMonth, tournaments;
+  int pendingPayments;
 
   AdminClub({
     required this.id,
@@ -26,9 +27,12 @@ class AdminClub {
     required this.tournaments,
     required this.lastActivity,
     this.notes = '',
+    this.trialStartedAt,
+    this.pendingPayments = 0,
   });
 
-  bool get inTrial => plan != 'pro' && trialEndsAt != null && trialEndsAt!.isAfter(DateTime.now());
+  bool get inTrial => !isPaying && trialEndsAt != null && trialEndsAt!.isAfter(DateTime.now());
+  bool get trialUsed => trialStartedAt != null || trialEndsAt != null;
   bool get isPaying => plan == 'pro' && (planExpiresAt == null || planExpiresAt!.isAfter(DateTime.now()));
   bool get activeRecently => DateTime.now().difference(lastActivity).inDays <= 30;
   String get planLabel => isPaying ? 'Pro' : inTrial ? 'Trial' : 'Free';
@@ -56,6 +60,52 @@ class AdminClub {
         tournaments: _i(j['tournaments']),
         lastActivity: _d(j['last_activity']) ?? DateTime.now(),
         notes: '${j['notes'] ?? ''}',
+        trialStartedAt: _d(j['trial_started_at']),
+        pendingPayments: _i(j['pending_payments']),
+      );
+}
+
+/// A payment a club sent from the app (receipt photo, who paid), waiting
+/// for the admin to approve or reject it.
+class AdminPayment {
+  final String id, clubId, clubName, period, method, payerName, payerNumber, receiptPath;
+  final int amount;
+  String status, rejectReason;
+  final DateTime createdAt;
+  DateTime? decidedAt, proUntil;
+  AdminPayment({
+    required this.id,
+    required this.clubId,
+    required this.clubName,
+    required this.period,
+    required this.amount,
+    required this.payerName,
+    required this.receiptPath,
+    required this.createdAt,
+    this.method = '',
+    this.payerNumber = '',
+    this.status = 'pending',
+    this.rejectReason = '',
+    this.decidedAt,
+    this.proUntil,
+  });
+  bool get pending => status == 'pending';
+  static DateTime? _d(dynamic v) => v == null ? null : DateTime.tryParse('$v');
+  factory AdminPayment.fromJson(Map<String, dynamic> j) => AdminPayment(
+        id: '${j['id']}',
+        clubId: '${j['club_id']}',
+        clubName: '${(j['clubs'] as Map?)?['name'] ?? ''}',
+        period: '${j['period']}',
+        amount: j['amount_pkr'] is int ? j['amount_pkr'] : int.tryParse('${j['amount_pkr']}') ?? 0,
+        method: '${j['method'] ?? ''}',
+        payerName: '${j['payer_name'] ?? ''}',
+        payerNumber: '${j['payer_number'] ?? ''}',
+        receiptPath: '${j['receipt_path'] ?? ''}',
+        status: '${j['status'] ?? 'pending'}',
+        rejectReason: '${j['reject_reason'] ?? ''}',
+        createdAt: _d(j['created_at']) ?? DateTime.now(),
+        decidedAt: _d(j['decided_at']),
+        proUntil: _d(j['pro_until']),
       );
 }
 
@@ -64,7 +114,8 @@ class PlanDef {
   String name;
   int priceMonth, priceYear;
   int? maxMembers, maxMatchesMonth, maxActiveTournaments, maxTournamentTeams;
-  bool exports, fundGoals, autoReminders;
+  int trialDays;
+  bool exports, fundGoals, autoReminders, liveStream, playerStats, brackets;
   PlanDef({
     required this.id,
     required this.name,
@@ -77,6 +128,10 @@ class PlanDef {
     this.exports = false,
     this.fundGoals = false,
     this.autoReminders = false,
+    this.liveStream = false,
+    this.playerStats = false,
+    this.brackets = false,
+    this.trialDays = 7,
   });
   factory PlanDef.fromJson(Map<String, dynamic> j) => PlanDef(
         id: j['id'],
@@ -90,6 +145,10 @@ class PlanDef {
         exports: j['exports'] ?? false,
         fundGoals: j['fund_goals'] ?? false,
         autoReminders: j['auto_reminders'] ?? false,
+        liveStream: j['live_stream'] ?? false,
+        playerStats: j['player_stats'] ?? false,
+        brackets: j['brackets'] ?? false,
+        trialDays: j['trial_days'] ?? 7,
       );
   Map<String, dynamic> toJson() => {
         'name': name,
@@ -102,6 +161,10 @@ class PlanDef {
         'exports': exports,
         'fund_goals': fundGoals,
         'auto_reminders': autoReminders,
+        'live_stream': liveStream,
+        'player_stats': playerStats,
+        'brackets': brackets,
+        'trial_days': trialDays,
       };
 }
 

@@ -12,7 +12,7 @@ enum Role { owner, admin, treasurer, scorer, member, supporter }
 class Club {
   String id, name, city;
   Plan plan;
-  DateTime? trialEndsAt;
+  DateTime? planExpiresAt, trialEndsAt, trialStartedAt;
 
   /// Club fees the owner sets on the Fees page. New members start with
   /// these; each member can then have their own plan and amount.
@@ -24,15 +24,22 @@ class Club {
     required this.name,
     this.city = '',
     this.plan = Plan.free,
+    this.planExpiresAt,
     this.trialEndsAt,
+    this.trialStartedAt,
     this.admissionFee = 0,
     this.newMemberPeriod = FeePeriod.monthly,
     this.monthlyFee = 1000,
     this.weeklyFee = 0,
   });
-  bool get isPro =>
-      plan == Plan.pro ||
-      (trialEndsAt != null && trialEndsAt!.isAfter(DateTime.now()));
+
+  /// Paid Pro that hasn't run out (no end date = until the admin ends it).
+  bool get paidPro => plan == Plan.pro && (planExpiresAt == null || planExpiresAt!.isAfter(DateTime.now()));
+  bool get inTrial => !paidPro && trialEndsAt != null && trialEndsAt!.isAfter(DateTime.now());
+  bool get isPro => paidPro || inTrial;
+
+  /// One free trial per club.
+  bool get trialUsed => trialStartedAt != null || trialEndsAt != null;
   String get initials => initialsOf(name);
 
   /// The club amount for [p]: what a new member on that plan pays.
@@ -54,7 +61,9 @@ class Club {
         'name': name,
         'city': city,
         'plan': plan.name,
+        'plan_expires_at': planExpiresAt?.toIso8601String(),
         'trial_ends_at': trialEndsAt?.toIso8601String(),
+        'trial_started_at': trialStartedAt?.toIso8601String(),
         ...feesJson(),
       };
   factory Club.fromJson(Map<String, dynamic> j) => Club(
@@ -62,11 +71,157 @@ class Club {
         name: _s(j['name']),
         city: _s(j['city']),
         plan: j['plan'] == 'pro' ? Plan.pro : Plan.free,
+        planExpiresAt: j['plan_expires_at'] == null ? null : _d(j['plan_expires_at']),
         trialEndsAt: j['trial_ends_at'] == null ? null : _d(j['trial_ends_at']),
+        trialStartedAt: j['trial_started_at'] == null ? null : _d(j['trial_started_at']),
         admissionFee: _i(j['admission_fee_pkr']),
         newMemberPeriod: j['default_fee_period'] == 'weekly' ? FeePeriod.weekly : FeePeriod.monthly,
         monthlyFee: j.containsKey('monthly_fee_pkr') ? _i(j['monthly_fee_pkr']) : 1000,
         weeklyFee: _i(j['weekly_fee_pkr']),
+      );
+}
+
+/// What a plan allows, from the plans table (edited in the admin panel).
+/// Null limits are unlimited.
+class PlanLimits {
+  final String id;
+  final int priceMonth, priceYear, trialDays;
+  final int? maxMembers, maxMatchesMonth, maxActiveTournaments, maxTournamentTeams;
+  final bool exports, fundGoals, autoReminders, liveStream, playerStats, brackets;
+  const PlanLimits({
+    required this.id,
+    this.priceMonth = 0,
+    this.priceYear = 0,
+    this.trialDays = 7,
+    this.maxMembers,
+    this.maxMatchesMonth,
+    this.maxActiveTournaments,
+    this.maxTournamentTeams,
+    this.exports = false,
+    this.fundGoals = false,
+    this.autoReminders = false,
+    this.liveStream = false,
+    this.playerStats = false,
+    this.brackets = false,
+  });
+
+  static const free = PlanLimits(
+      id: 'free', maxMembers: 25, maxMatchesMonth: 4, maxActiveTournaments: 1, maxTournamentTeams: 8);
+  static const pro = PlanLimits(
+      id: 'pro',
+      priceMonth: 999,
+      priceYear: 9999,
+      exports: true,
+      fundGoals: true,
+      autoReminders: true,
+      liveStream: true,
+      playerStats: true,
+      brackets: true);
+
+  /// A feature switch by its column name (live_stream, exports, ...).
+  bool has(String feature) => switch (feature) {
+        'exports' => exports,
+        'fund_goals' => fundGoals,
+        'auto_reminders' => autoReminders,
+        'live_stream' => liveStream,
+        'player_stats' => playerStats,
+        'brackets' => brackets,
+        _ => false,
+      };
+
+  static int? _n(dynamic v) => v == null ? null : _i(v);
+  factory PlanLimits.fromJson(Map<String, dynamic> j) => PlanLimits(
+        id: _s(j['id']),
+        priceMonth: _i(j['price_month_pkr']),
+        priceYear: _i(j['price_year_pkr']),
+        trialDays: j['trial_days'] == null ? 7 : _i(j['trial_days']),
+        maxMembers: _n(j['max_members']),
+        maxMatchesMonth: _n(j['max_matches_month']),
+        maxActiveTournaments: _n(j['max_active_tournaments']),
+        maxTournamentTeams: _n(j['max_tournament_teams']),
+        exports: j['exports'] == true,
+        fundGoals: j['fund_goals'] == true,
+        autoReminders: j['auto_reminders'] == true,
+        liveStream: j['live_stream'] == true,
+        playerStats: j['player_stats'] == true,
+        brackets: j['brackets'] == true,
+      );
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'price_month_pkr': priceMonth,
+        'price_year_pkr': priceYear,
+        'trial_days': trialDays,
+        'max_members': maxMembers,
+        'max_matches_month': maxMatchesMonth,
+        'max_active_tournaments': maxActiveTournaments,
+        'max_tournament_teams': maxTournamentTeams,
+        'exports': exports,
+        'fund_goals': fundGoals,
+        'auto_reminders': autoReminders,
+        'live_stream': liveStream,
+        'player_stats': playerStats,
+        'brackets': brackets,
+      };
+}
+
+/// An account the club can pay into (admin panel › Settings › Payments).
+class PayMethod {
+  final String kind, title, accountName, accountNumber;
+  const PayMethod({required this.kind, required this.title, this.accountName = '', this.accountNumber = ''});
+  factory PayMethod.fromJson(Map<String, dynamic> j) => PayMethod(
+        kind: _s(j['kind']),
+        title: _s(j['title']),
+        accountName: _s(j['account_name']),
+        accountNumber: _s(j['account_number']),
+      );
+  Map<String, dynamic> toJson() =>
+      {'kind': kind, 'title': title, 'account_name': accountName, 'account_number': accountNumber};
+}
+
+class PayInfo {
+  final List<PayMethod> methods;
+  final String note, whatsapp;
+  const PayInfo({this.methods = const [], this.note = '', this.whatsapp = ''});
+  factory PayInfo.fromJson(Map<String, dynamic> j) => PayInfo(
+        methods: [
+          for (final m in (j['pay_methods'] as List? ?? const []))
+            if (m is Map) PayMethod.fromJson(Map<String, dynamic>.from(m))
+        ],
+        note: _s(j['pay_note']),
+        whatsapp: _s(j['pay_whatsapp']),
+      );
+  Map<String, dynamic> toJson() =>
+      {'pay_methods': [for (final m in methods) m.toJson()], 'pay_note': note, 'pay_whatsapp': whatsapp};
+}
+
+/// A payment the club sent for the admin to check.
+class PaymentRequest {
+  final String id, period, status, method, payerName, rejectReason;
+  final int amount;
+  final DateTime createdAt;
+  final DateTime? proUntil;
+  const PaymentRequest({
+    required this.id,
+    required this.period,
+    required this.status,
+    required this.amount,
+    required this.createdAt,
+    this.method = '',
+    this.payerName = '',
+    this.rejectReason = '',
+    this.proUntil,
+  });
+  bool get pending => status == 'pending';
+  factory PaymentRequest.fromJson(Map<String, dynamic> j) => PaymentRequest(
+        id: _s(j['id']),
+        period: _s(j['period']),
+        status: _s(j['status']),
+        amount: _i(j['amount_pkr']),
+        method: _s(j['method']),
+        payerName: _s(j['payer_name']),
+        rejectReason: _s(j['reject_reason']),
+        createdAt: _d(j['created_at']),
+        proUntil: j['pro_until'] == null ? null : _d(j['pro_until']),
       );
 }
 

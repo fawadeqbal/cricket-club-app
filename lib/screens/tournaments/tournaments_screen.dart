@@ -20,8 +20,9 @@ class TournamentsScreen extends StatelessWidget {
     final s = context.read<AppState>();
     final now = DateTime.now();
     final active = s.data.tournaments.where((t) => t.organiser && t.status(now) != 'past').length;
-    // Free: 1 active tournament.
-    if (!s.isPro && active >= 1 && !await requirePro(context)) return;
+    // Free: the plan's number of active tournaments.
+    final lim = s.plan.maxActiveTournaments;
+    if (lim != null && active >= lim && !await requirePro(context)) return;
     if (context.mounted) {
       Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateTournamentScreen()));
     }

@@ -13,7 +13,7 @@ class FundGoalsScreen extends StatelessWidget {
   const FundGoalsScreen({super.key});
 
   Future<void> _add(BuildContext context) async {
-    if (!await requirePro(context)) return;
+    if (!await requirePro(context, 'fund_goals')) return;
     if (!context.mounted) return;
     final title = TextEditingController();
     final target = TextEditingController();

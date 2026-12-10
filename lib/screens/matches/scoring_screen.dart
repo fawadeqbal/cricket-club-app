@@ -280,7 +280,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
       toast(context, context.tr('cam_phone_live_first'));
       return;
     }
-    if (cam.active == null && !await requirePro(context)) return;
+    if (cam.active == null && !await requirePro(context, 'live_stream')) return;
     if (!mounted) return;
     final settings = await LiveSettings.load(repo: context.read<AppState>().repo);
     if (!mounted) return;

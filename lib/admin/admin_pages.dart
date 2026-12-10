@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../config/env.dart';
+import '../models/models.dart' show PayInfo, PayMethod;
 import '../screens/more/backend_screen.dart';
 import '../theme/tokens.dart';
 import '../widgets/ds.dart';
@@ -25,6 +26,7 @@ class _AdminShellState extends State<AdminShell> {
   static const _items = [
     (Icons.space_dashboard_outlined, 'Dashboard'),
     (Icons.groups_outlined, 'Clubs'),
+    (Icons.receipt_long_outlined, 'Payments'),
     (Icons.payments_outlined, 'Billing'),
     (Icons.workspace_premium_outlined, 'Plans'),
     (Icons.campaign_outlined, 'Announcements'),
@@ -35,10 +37,11 @@ class _AdminShellState extends State<AdminShell> {
   Widget _body() => switch (page) {
         0 => DashboardPage(onOpenClubs: () => setState(() => page = 1)),
         1 => const ClubsPage(),
-        2 => const BillingPage(),
-        3 => const PlansPage(),
-        4 => const AnnouncementsPage(),
-        5 => const AuditPage(),
+        2 => const PaymentsPage(),
+        3 => const BillingPage(),
+        4 => const PlansPage(),
+        5 => const AnnouncementsPage(),
+        6 => const AuditPage(),
         _ => const SettingsPage(),
       };
 
@@ -185,10 +188,15 @@ class DashboardPage extends StatelessWidget {
     return ListView(padding: const EdgeInsets.all(24), children: [
       TileGrid(children: [
         StatTile(label: 'Clubs', value: '${clubs.length}', sub: '$active active in the last 30 days'),
+        StatTile(
+            label: 'Payments to approve',
+            value: '${s.paymentsToCheck}',
+            sub: s.paymentsToCheck == 0 ? 'nothing waiting' : 'open Payments to approve',
+            subColor: s.paymentsToCheck == 0 ? null : C.warn),
         StatTile(label: 'Paying Pro', value: '$paying', sub: '${conversion.toStringAsFixed(1)}% of clubs', subColor: C.success),
         StatTile(label: 'In trial', value: '$trial', sub: '${endingTrials.length} end within 7 days'),
         StatTile(label: 'MRR', value: 'PKR ${pkr(mrr)}', sub: 'ARR PKR ${compactPkr(mrr * 12)}'),
-        StatTile(label: 'Collected this month', value: 'PKR ${pkr(revenueMonth)}', sub: 'Google Play and manual'),
+        StatTile(label: 'Collected this month', value: 'PKR ${pkr(revenueMonth)}', sub: 'approved payments'),
         StatTile(label: 'Money tracked by clubs', value: 'PKR ${compactPkr(tracked)}', sub: 'all-time income in ledgers'),
         StatTile(label: 'Matches this month', value: '$matchesMonth', sub: 'scored across all clubs'),
         StatTile(
@@ -460,13 +468,23 @@ class _ClubPanelState extends State<_ClubPanel> {
         const SizedBox(height: 16),
         kv('Owner', '${c.ownerName} · ${c.ownerEmail}'),
         kv('Money in / out', 'PKR ${pkr(c.moneyIn)} / ${pkr(c.moneyOut)}'),
-        kv('Trial ends', c.trialEndsAt == null ? '—' : _date.format(c.trialEndsAt!)),
+        kv('Trial', c.trialEndsAt == null
+            ? 'Not used yet'
+            : '${c.trialStartedAt == null ? '' : '${_date.format(c.trialStartedAt!)} → '}${_date.format(c.trialEndsAt!)}'),
+        if (c.pendingPayments > 0) kv('Payments to approve', '${c.pendingPayments} (see Payments)'),
         kv('Pro until', c.plan == 'pro' ? (c.planExpiresAt == null ? 'No end date' : _date.format(c.planExpiresAt!)) : '—'),
         kv('Last active', _ago(c.lastActivity)),
         const SizedBox(height: 16),
         const SectionLabel('Plan and billing'),
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, children: [
+          OutlinedButton(
+            onPressed: busy
+                ? null
+                : () => _do(() => s.run((r) => r.setPlan(c.id, 'pro', DateTime.now().add(const Duration(days: 30)), 'manual 1 month')),
+                    'Pro until ${_date.format(DateTime.now().add(const Duration(days: 30)))}'),
+            child: const Text('Give Pro for 1 month'),
+          ),
           FilledButton.icon(
             icon: const Icon(Icons.workspace_premium_outlined),
             label: const Text('Give Pro for 1 year'),
@@ -476,11 +494,11 @@ class _ClubPanelState extends State<_ClubPanel> {
                     'Pro until ${_date.format(DateTime.now().add(const Duration(days: 365)))}'),
           ),
           OutlinedButton(
-            onPressed: busy ? null : () => _do(() => s.run((r) => r.extendTrial(c.id, 14)), 'Trial extended by 14 days'),
-            child: const Text('Extend trial 14 days'),
+            onPressed: busy ? null : () => _do(() => s.run((r) => r.extendTrial(c.id, 7)), 'Trial extended by 7 days'),
+            child: Text(c.trialUsed ? 'Extend trial 7 days' : 'Give 7-day trial'),
           ),
           OutlinedButton(
-            onPressed: busy || c.plan == 'free'
+            onPressed: busy || !(c.isPaying || c.inTrial)
                 ? null
                 : () => _do(() => s.run((r) => r.setPlan(c.id, 'free', null, 'downgrade')), 'Moved to Free'),
             child: const Text('Move to Free'),
@@ -612,8 +630,9 @@ class PlansPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.watch<AdminState>();
     return ListView(padding: const EdgeInsets.all(24), children: [
-      Text('Limits are enforced in the app and in the database (RLS and triggers). '
-          'Changing a number here updates the plans table.', style: T.sub),
+      Text('Prices, limits, the trial length and which features each plan has. The app reads these the next '
+          'time it opens, and the database checks the same rules (members, scored matches, live streaming, fund '
+          'goals), so a club cannot get around them.', style: T.sub),
       const SizedBox(height: 16),
       TileGrid(minWidth: 360, children: [for (final p in s.plans) _PlanCard(plan: p)]),
     ]);
@@ -635,6 +654,7 @@ class _PlanCardState extends State<_PlanCard> {
   late final matches = TextEditingController(text: p.maxMatchesMonth?.toString() ?? '');
   late final tours = TextEditingController(text: p.maxActiveTournaments?.toString() ?? '');
   late final teams = TextEditingController(text: p.maxTournamentTeams?.toString() ?? '');
+  late final trial = TextEditingController(text: '${p.trialDays}');
 
   @override
   Widget build(BuildContext context) {
@@ -662,6 +682,14 @@ class _PlanCardState extends State<_PlanCard> {
           const SizedBox(width: 8),
           Expanded(child: field('Teams per tournament', teams)),
         ]),
+        if (p.id == 'pro') field('Free trial (days)', trial),
+        const SectionLabel('Features in this plan'),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Facebook Live, studio and stream cards'),
+            value: p.liveStream, onChanged: (v) => setState(() => p.liveStream = v)),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Groups and knockout brackets'),
+            value: p.brackets, onChanged: (v) => setState(() => p.brackets = v)),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Player career charts and team stats'),
+            value: p.playerStats, onChanged: (v) => setState(() => p.playerStats = v)),
         SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('PDF / Excel exports'), value: p.exports,
             onChanged: (v) => setState(() => p.exports = v)),
         SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Fund goals'), value: p.fundGoals,
@@ -678,7 +706,8 @@ class _PlanCardState extends State<_PlanCard> {
               ..maxMembers = n(members)
               ..maxMatchesMonth = n(matches)
               ..maxActiveTournaments = n(tours)
-              ..maxTournamentTeams = n(teams);
+              ..maxTournamentTeams = n(teams)
+              ..trialDays = (n(trial) ?? 7).clamp(0, 90);
             final s = context.read<AdminState>();
             await s.run((r) => r.savePlan(p));
             if (context.mounted) toast(context, '${p.name} plan saved');
@@ -959,4 +988,251 @@ class _SiteSettingsCardState extends State<_SiteSettingsCard> {
       ),
     );
   }
+}
+
+// ----------------------------------------------------------------- payments
+
+/// Payments clubs sent from the app (Easypaisa, JazzCash, bank): check the
+/// receipt, then approve (the club gets Pro for the month or year it paid)
+/// or reject with a reason the club sees. Below: the accounts clubs pay into.
+class PaymentsPage extends StatefulWidget {
+  const PaymentsPage({super.key});
+  @override
+  State<PaymentsPage> createState() => _PaymentsPageState();
+}
+
+class _PaymentsPageState extends State<PaymentsPage> {
+  String filter = 'pending';
+  String? busyId;
+
+  Future<void> _decide(AdminPayment p, bool approve) async {
+    final s = context.read<AdminState>();
+    var reason = '';
+    if (!approve) {
+      final c = TextEditingController(text: 'We could not find this payment. Please check the receipt and send it again.');
+      final ok = await confirmDialog(
+        context,
+        title: 'Reject payment from ${p.clubName}',
+        content: TextField(controller: c, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Reason the club will see')),
+        yes: 'Reject',
+        no: 'Cancel',
+        danger: true,
+      );
+      if (!ok) return;
+      reason = c.text.trim();
+    }
+    setState(() => busyId = p.id);
+    try {
+      await s.run((r) => r.decidePayment(p.id, approve, reason));
+      if (mounted) toast(context, approve ? '${p.clubName} is now Pro' : 'Payment rejected');
+    } catch (e) {
+      if (mounted) toast(context, '$e');
+    } finally {
+      if (mounted) setState(() => busyId = null);
+    }
+  }
+
+  Future<void> _receipt(AdminPayment p) async {
+    final s = context.read<AdminState>();
+    final url = await s.repo.receiptUrl(p.receiptPath);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => Dialog(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 760),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ListTile(
+              title: Text('${p.clubName} · PKR ${pkr(p.amount)}'),
+              subtitle: Text('${p.payerName}${p.payerNumber.isEmpty ? '' : ' · ${p.payerNumber}'} · ${p.method}'),
+              trailing: const CloseButton(),
+            ),
+            Flexible(
+              child: url == null
+                  ? const Padding(padding: EdgeInsets.all(32), child: Text('No receipt photo (demo data).'))
+                  : InteractiveViewer(child: Image.network(url, fit: BoxFit.contain)),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AdminState>();
+    final list = s.payments.where((p) => filter == 'all' || p.status == filter).toList();
+    return ListView(padding: const EdgeInsets.all(24), children: [
+      Wrap(spacing: 8, children: [
+        for (final (id, label) in [('pending', 'To approve (${s.paymentsToCheck})'), ('approved', 'Approved'), ('rejected', 'Rejected'), ('all', 'All')])
+          ChoiceChip(label: Text(label), selected: filter == id, onSelected: (_) => setState(() => filter = id)),
+      ]),
+      const SizedBox(height: 16),
+      if (list.isEmpty)
+        AppCard(child: Text(filter == 'pending' ? 'No payments waiting.' : 'Nothing here yet.', style: T.sub))
+      else
+        for (final p in list)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: AppCard(
+              child: Wrap(
+                spacing: 16,
+                runSpacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 320,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        Flexible(child: Text(p.clubName, style: T.title)),
+                        const SizedBox(width: 8),
+                        StatusBadge(p.status.toUpperCase(),
+                            p.pending ? BadgeKind.due : p.status == 'approved' ? BadgeKind.paid : BadgeKind.over),
+                      ]),
+                      const SizedBox(height: 4),
+                      Text('PKR ${pkr(p.amount)} · Pro ${p.period == 'year' ? 'yearly' : 'monthly'}'
+                          '${p.method.isEmpty ? '' : ' · ${p.method}'}', style: T.body),
+                      Text('Paid by ${p.payerName}${p.payerNumber.isEmpty ? '' : ' from ${p.payerNumber}'}', style: T.sub),
+                      Text('Sent ${_date.format(p.createdAt)} ${DateFormat.Hm().format(p.createdAt)}', style: T.help),
+                      if (p.status == 'approved' && p.proUntil != null)
+                        Text('Pro until ${_date.format(p.proUntil!)}', style: T.inter(13, 600, C.success)),
+                      if (p.status == 'rejected' && p.rejectReason.isNotEmpty) Text('Reason: ${p.rejectReason}', style: T.sub),
+                    ]),
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.receipt_long_outlined),
+                    label: const Text('View receipt'),
+                    onPressed: () => _receipt(p),
+                  ),
+                  if (p.pending) ...[
+                    FilledButton.icon(
+                      icon: const Icon(Icons.check),
+                      label: const Text('Approve'),
+                      onPressed: busyId != null ? null : () => _decide(p, true),
+                    ),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(foregroundColor: C.danger),
+                      onPressed: busyId != null ? null : () => _decide(p, false),
+                      child: const Text('Reject'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+      const SizedBox(height: 16),
+      _PayAccountsCard(key: ValueKey(s.payInfo), info: s.payInfo),
+    ]);
+  }
+}
+
+class _PayAccountsCard extends StatefulWidget {
+  final PayInfo info;
+  const _PayAccountsCard({super.key, required this.info});
+  @override
+  State<_PayAccountsCard> createState() => _PayAccountsCardState();
+}
+
+class _PayAccountsCardState extends State<_PayAccountsCard> {
+  late final rows = [
+    for (final m in widget.info.methods)
+      (
+        kind: ValueNotifier(m.kind),
+        title: TextEditingController(text: m.title),
+        name: TextEditingController(text: m.accountName),
+        number: TextEditingController(text: m.accountNumber),
+      )
+  ];
+  late final note = TextEditingController(text: widget.info.note);
+  late final whatsapp = TextEditingController(text: widget.info.whatsapp);
+  bool busy = false;
+
+  void _add() => setState(() => rows.add((
+        kind: ValueNotifier('easypaisa'),
+        title: TextEditingController(text: 'Easypaisa'),
+        name: TextEditingController(),
+        number: TextEditingController(),
+      )));
+
+  Future<void> _save() async {
+    final s = context.read<AdminState>();
+    final info = PayInfo(
+      methods: [
+        for (final r in rows)
+          if (r.number.text.trim().isNotEmpty)
+            PayMethod(
+              kind: r.kind.value,
+              title: r.title.text.trim().isEmpty ? r.kind.value : r.title.text.trim(),
+              accountName: r.name.text.trim(),
+              accountNumber: r.number.text.trim(),
+            )
+      ],
+      note: note.text.trim(),
+      whatsapp: whatsapp.text.trim(),
+    );
+    setState(() => busy = true);
+    try {
+      await s.run((r) => r.savePayInfo(info));
+      if (mounted) toast(context, 'Payment accounts saved. The app shows them on the Pro screen.');
+    } catch (e) {
+      if (mounted) toast(context, '$e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PanelCard(
+        title: 'Accounts clubs pay into',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Shown in the app when a club pays for Pro. The club sends money here by hand, then sends the '
+              'receipt photo and the payer\'s name, and you approve it above.', style: T.sub),
+          const SizedBox(height: 12),
+          for (final (i, r) in rows.indexed)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                ValueListenableBuilder(
+                  valueListenable: r.kind,
+                  builder: (context, k, _) => DropdownButton<String>(
+                    value: k,
+                    items: const [
+                      DropdownMenuItem(value: 'easypaisa', child: Text('Easypaisa')),
+                      DropdownMenuItem(value: 'jazzcash', child: Text('JazzCash')),
+                      DropdownMenuItem(value: 'bank', child: Text('Bank')),
+                    ],
+                    onChanged: (v) {
+                      if (v == null) return;
+                      if (r.title.text.isEmpty || ['Easypaisa', 'JazzCash', 'Bank'].contains(r.title.text)) {
+                        r.title.text = switch (v) { 'jazzcash' => 'JazzCash', 'bank' => 'Bank', _ => 'Easypaisa' };
+                      }
+                      r.kind.value = v;
+                    },
+                  ),
+                ),
+                SizedBox(width: 160, child: TextField(controller: r.title, decoration: const InputDecoration(labelText: 'Shown as'))),
+                SizedBox(width: 200, child: TextField(controller: r.name, decoration: const InputDecoration(labelText: 'Account name'))),
+                SizedBox(width: 240, child: TextField(controller: r.number, decoration: const InputDecoration(labelText: 'Number / IBAN'))),
+                IconButton(
+                  tooltip: 'Remove',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => setState(() => rows.removeAt(i)),
+                ),
+              ]),
+            ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(icon: const Icon(Icons.add), label: const Text('Add account'), onPressed: _add),
+          ),
+          const SizedBox(height: 8),
+          TextField(controller: note, decoration: const InputDecoration(labelText: 'Note for clubs (optional)', hintText: 'e.g. Use your club name as the reference')),
+          const SizedBox(height: 8),
+          TextField(controller: whatsapp, decoration: const InputDecoration(labelText: 'WhatsApp number for questions (optional)')),
+          const SizedBox(height: 12),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FilledButton(onPressed: busy ? null : _save, child: const Text('Save accounts')),
+          ),
+        ]),
+      );
 }

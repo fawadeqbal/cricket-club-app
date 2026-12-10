@@ -534,13 +534,13 @@ class _TournamentScreenState extends State<TournamentScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: AppCard(
             onTap: () async {
-              if (await requirePro(context) && context.mounted) _push(BracketScreen(t: t));
+              if (await requirePro(context, 'brackets') && context.mounted) _push(BracketScreen(t: t));
             },
             child: Row(children: [
               const IconCircle(Icons.account_tree_outlined),
               const SizedBox(width: 12),
               Expanded(child: Text(context.tr('knockout_bracket'), style: T.title)),
-              if (!s.isPro) const StatusBadge.pro() else const Icon(Icons.chevron_right),
+              if (!s.can('brackets')) const StatusBadge.pro() else const Icon(Icons.chevron_right),
             ]),
           ),
         ),

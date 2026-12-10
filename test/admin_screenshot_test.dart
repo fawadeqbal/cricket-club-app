@@ -41,4 +41,5 @@ void main() {
   testWidgets('admin_club_panel', (t) => shot(t, 'admin_club_panel', 'Clubs', openFirstClub: true));
   testWidgets('admin_billing', (t) => shot(t, 'admin_billing', 'Billing'));
   testWidgets('admin_plans', (t) => shot(t, 'admin_plans', 'Plans'));
+  testWidgets('admin_payments', (t) => shot(t, 'admin_payments', 'Payments'));
 }

@@ -172,6 +172,36 @@ abstract class Repository {
   /// end_after_result) and returns the whole row, with the camera token.
   Future<Map<String, dynamic>?> saveClubLive(Map<String, dynamic> fields) async => null;
 
+  // ------------------------------------------------------------ plans
+
+  /// The plan catalogue (free, pro) as the admin set it in the admin panel.
+  /// Null where there is no server: the app's defaults apply.
+  Future<Map<String, PlanLimits>?> loadPlans() async => null;
+
+  /// The accounts to pay into for Pro. Null where there is no server.
+  Future<PayInfo?> loadPayInfo() async => null;
+
+  /// The club's payments sent for checking, newest first.
+  Future<List<PaymentRequest>> loadPayments() async => const [];
+
+  /// Starts the club's one free trial and returns the club as it is now.
+  Future<Club?> startTrial(int days) async => null;
+
+  /// Sends a payment for the admin to check: the receipt photo, who paid
+  /// and from which number.
+  Future<void> submitPayment({
+    required String period,
+    required String method,
+    required String payerName,
+    required String payerNumber,
+    required List<int> receipt,
+    required String receiptExt,
+  }) async =>
+      throw UnsupportedError('Payments need the club to be online.');
+
+  /// The club's row from the server (plan, trial), or null.
+  Future<Club?> reloadClub() async => null;
+
   /// Retry queued writes. Returns true when everything is synced.
   Future<bool> sync() async => true;
 }

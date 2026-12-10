@@ -140,6 +140,22 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
         _ => 0,
       };
 
+  /// Groups, knockouts and the formats built on them come with the plan's
+  /// brackets; a league (once or twice, without groups) is on every plan.
+  bool get _needsBrackets => _split || !_leagueOnly(format);
+  static bool _leagueOnly(String f) => f == 'league' || f == 'double_league';
+
+  /// The plan allows the format and the number of teams, or the person
+  /// takes Pro now.
+  Future<bool> _planAllows({required bool teamsToo}) async {
+    final s = context.read<AppState>();
+    final most = s.plan.maxTournamentTeams;
+    if (teamsToo && most != null && teams.length > most && !await requirePro(context)) return false;
+    if (!mounted) return false;
+    if (_needsBrackets && !await requirePro(context, 'brackets')) return false;
+    return mounted;
+  }
+
   /// A league or a knockout in groups is the groups + knockout format.
   String get _savedFormat => _split && (format == 'league' || format == 'knockout') ? 'groups_knockout' : format;
 
@@ -218,8 +234,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
       setState(() => err = p);
       return;
     }
-    if (step == 1 && !context.read<AppState>().isPro && teams.length > 8 && !await requirePro(context)) return;
-    if (!mounted) return;
+    if (!await _planAllows(teamsToo: step == 1)) return;
     setState(() {
       err = null;
       step++;
@@ -235,8 +250,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
       setState(() => err = p);
       return;
     }
-    if (!s.isPro && teams.length > 8 && !await requirePro(context)) return;
-    if (!mounted) return;
+    if (!await _planAllows(teamsToo: true)) return;
     final t = Tournament(
       id: _id,
       name: name.text.trim(),
@@ -415,6 +429,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
 
   Widget _formatCard(String f) {
     final on = format == f;
+    final pro = !_leagueOnly(f) && !context.watch<AppState>().can('brackets');
     return Material(
       color: on ? C.g50 : Colors.white,
       shape: RoundedRectangleBorder(
@@ -433,7 +448,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
             Row(children: [
               Icon(_formatIcons[f], color: on ? C.g700 : C.g600, size: 26),
               const Spacer(),
-              if (on) const Icon(Icons.check_circle, color: C.g700, size: 22),
+              if (on) const Icon(Icons.check_circle, color: C.g700, size: 22) else if (pro) const StatusBadge.pro(),
             ]),
             const SizedBox(height: 8),
             Text(context.tr('fmt_$f'), style: T.inter(15, 700, C.ink)),
@@ -529,7 +544,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
       const SizedBox(height: 16),
       Row(children: [
         Expanded(child: SectionLabel('${context.tr('teams')} ($n)')),
-        if (!s.isPro) Text(context.tr('free_8_teams'), style: T.help),
+        if (s.plan.maxTournamentTeams != null) Text(context.tr('free_n_teams', {'n': s.plan.maxTournamentTeams!}), style: T.help),
       ]),
       const SizedBox(height: 6),
       if (n == 0)
@@ -636,7 +651,16 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
         Expanded(child: groups),
         if (next != null) ...[const SizedBox(width: 12), Expanded(child: next)],
       ]),
-      if (!_split && (format == 'league' || format == 'double_league')) ...[
+      if (_needsBrackets && !context.watch<AppState>().can('brackets'))
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(children: [
+            const StatusBadge.pro(),
+            const SizedBox(width: 8),
+            Expanded(child: Text(context.tr('t_groups_pro'), style: T.help)),
+          ]),
+        ),
+      if (!_split && _leagueOnly(format)) ...[
         const SizedBox(height: 12),
         _drop<int>(
             context.tr('after_league'),

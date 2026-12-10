@@ -37,7 +37,7 @@ Future<void> _share(BuildContext context, String title, String Function() text, 
           ListRow(
             leading: const IconCircle(Icons.picture_as_pdf_outlined),
             title: context.tr('pdf_doc'),
-            trailing: context.read<AppState>().isPro ? null : const StatusBadge.pro(),
+            trailing: context.read<AppState>().can('exports') ? null : const StatusBadge.pro(),
             onTap: () => Navigator.pop(context, 'pdf'),
           ),
         ]),
@@ -47,7 +47,7 @@ Future<void> _share(BuildContext context, String title, String Function() text, 
   if (!context.mounted) return;
   if (choice == 'wa') {
     await ExportService.whatsapp(text());
-  } else if (choice == 'pdf' && await requirePro(context)) {
+  } else if (choice == 'pdf' && await requirePro(context, 'exports')) {
     final (bytes, name) = await pdf();
     final f = await ExportService.save(bytes, name);
     await ExportService.shareFile(f, mime: 'application/pdf');

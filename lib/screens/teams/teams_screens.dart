@@ -8,6 +8,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/pro_gate.dart';
 import '../../widgets/tap_guard.dart';
 import '../players/player_screens.dart';
 import '../players/stats_views.dart';
@@ -307,7 +308,10 @@ class _TeamSquadScreenState extends State<TeamSquadScreen> {
           IconButton(
             tooltip: context.tr('team_stats'),
             icon: const Icon(Icons.insights_outlined),
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TeamStatsScreen(teamId: t.id))),
+            onPressed: () async {
+              if (!await requirePro(context, 'player_stats') || !context.mounted) return;
+              Navigator.push(context, MaterialPageRoute(builder: (_) => TeamStatsScreen(teamId: t.id)));
+            },
           ),
           IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _editTeam(t)),
         ],

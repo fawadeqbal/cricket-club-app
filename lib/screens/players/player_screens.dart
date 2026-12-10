@@ -10,6 +10,7 @@ import '../../services/export_service.dart';
 import '../../stats/stats.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/pro_gate.dart';
 import '../matches/scorecard_screen.dart';
 import '../teams/teams_screens.dart';
 import 'stats_views.dart';
@@ -88,8 +89,10 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
           IconButton(
             tooltip: context.tr('compare_players'),
             icon: const Icon(Icons.compare_arrows),
-            onPressed: () => Navigator.push(
-                context, MaterialPageRoute(builder: (_) => ComparePlayersScreen(a: id))),
+            onPressed: () async {
+              if (!await requirePro(context, 'player_stats') || !context.mounted) return;
+              Navigator.push(context, MaterialPageRoute(builder: (_) => ComparePlayersScreen(a: id)));
+            },
           ),
           if (cp != null)
             AppMenuButton<String>(
@@ -171,8 +174,12 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
             awards: _awards(s, st),
             awardName: (k) => awardTitle(context, k),
           ),
-          PlayerBattingTab(st: st, byCompetition: _byCompetition(context, s, st)),
-          PlayerBowlingTab(st: st, spells: _spells(context, st)),
+          // Career charts are Pro; the overview stays on Free.
+          if (s.can('player_stats'))
+            PlayerBattingTab(st: st, byCompetition: _byCompetition(context, s, st))
+          else
+            const ProLocked(),
+          if (s.can('player_stats')) PlayerBowlingTab(st: st, spells: _spells(context, st)) else const ProLocked(),
           _matches(context, st),
         ]),
       ),

@@ -12,6 +12,7 @@ import '../../services/weather.dart';
 import '../../stats/stats.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/pro_gate.dart';
 import '../matches/availability_screen.dart';
 import '../players/player_screens.dart';
 import '../players/stats_views.dart';
@@ -940,7 +941,10 @@ class ClubFormCard extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 12),
       child: AppCard(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TeamStatsScreen(teamId: own.id))),
+        onTap: () async {
+          if (!await requirePro(context, 'player_stats') || !context.mounted) return;
+          Navigator.push(context, MaterialPageRoute(builder: (_) => TeamStatsScreen(teamId: own.id)));
+        },
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(child: SectionLabel(context.tr('club_form'))),

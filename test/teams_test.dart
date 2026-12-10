@@ -4,6 +4,7 @@ import 'package:cricket_club/models/models.dart';
 import 'package:cricket_club/screens/matches/awards_screens.dart';
 import 'package:cricket_club/screens/matches/new_match_screen.dart';
 import 'package:cricket_club/screens/matches/scoring_screen.dart';
+import 'package:cricket_club/screens/more/pro_screen.dart';
 import 'package:cricket_club/screens/players/player_screens.dart';
 import 'package:cricket_club/screens/teams/teams_screens.dart';
 import 'package:cricket_club/screens/tournaments/create_tournament_screen.dart';
@@ -269,5 +270,50 @@ void main() {
     final after = s.tournament(tour.id)!;
     expect(after.teams.length, 8);
     expect(after.teams.where((x) => x.group == 'B').length, 4);
+  });
+
+  testWidgets('on the Free plan a league is free; knockouts and groups ask for Pro', (t) async {
+    final s = await boot(t);
+    s.club.trialEndsAt = DateTime.now().subtract(const Duration(days: 1));
+    expect(s.isPro, isFalse);
+    nav(t).push(MaterialPageRoute(builder: (_) => const CreateTournamentScreen()));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, 'Free Cup');
+    await t.pumpAndSettle();
+    expect(find.text('PRO'), findsNWidgets(5), reason: 'every format but the two leagues');
+
+    // A knockout opens Pro and stays on the format step.
+    await tapText(t, 'Single knockout');
+    await tapText(t, 'Next: teams');
+    expect(find.byType(ProScreen), findsOneWidget);
+    nav(t).pop();
+    await t.pumpAndSettle();
+    expect(find.text('Step 1 of 3 · Format'), findsOneWidget);
+
+    // A league goes on; groups on it need Pro too.
+    await tapText(t, 'League');
+    await tapText(t, 'Next: teams');
+    check(t, 'free league teams step');
+    expect(find.text('Free: up to 8 teams'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, 'Lions\nEagles\nFalcons\nTigers\n');
+    await t.pumpAndSettle();
+    await t.tap(find.text('No groups'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('2 groups').last);
+    await t.pumpAndSettle();
+    expect(find.textContaining('come with Pro'), findsOneWidget);
+    await tapText(t, 'Next: overs and dates');
+    expect(find.byType(ProScreen), findsOneWidget);
+    nav(t).pop();
+    await t.pumpAndSettle();
+    await t.tap(find.text('2 groups'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('No groups').last);
+    await t.pumpAndSettle();
+    await tapText(t, 'Next: overs and dates');
+    check(t, 'free league rules step');
+    expect(find.byType(ProScreen), findsNothing);
+    await tapText(t, 'Create and generate fixtures');
+    expect(s.data.tournaments.where((x) => x.name == 'Free Cup').single.format, 'league');
   });
 }
