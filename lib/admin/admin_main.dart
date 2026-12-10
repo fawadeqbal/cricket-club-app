@@ -9,6 +9,7 @@ import '../data/app_state.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
 import '../widgets/ds.dart';
+import '../models/models.dart' show PayInfo;
 import 'admin_models.dart';
 import 'admin_pages.dart';
 import 'admin_repository.dart';
@@ -35,6 +36,9 @@ class AdminState extends ChangeNotifier {
   List<Announcement> announcements = [];
   List<AuditRow> audit = [];
   SiteSettings? site;
+  List<AdminPayment> payments = [];
+  PayInfo payInfo = const PayInfo();
+  int get paymentsToCheck => payments.where((p) => p.pending).length;
 
   Future<void> init() async {
     try {
@@ -83,6 +87,13 @@ class AdminState extends ChangeNotifier {
       site = await repo.siteSettings();
     } catch (_) {
       site = SiteSettings.missing();
+    }
+    try {
+      payments = await repo.payments();
+      payInfo = await repo.payInfo();
+    } catch (_) {
+      // Migration 20261225000000_pro_plans.sql not run yet.
+      payments = [];
     }
     stage = AdminStage.ready;
     notifyListeners();

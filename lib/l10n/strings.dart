@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../data/app_state.dart';
 import 'strings_home.dart';
 import 'strings_live.dart';
+import 'strings_pro.dart';
 import 'strings_public.dart';
 import 'strings_teams.dart';
 import 'strings_tournament.dart';
@@ -115,7 +116,7 @@ const Map<String, Map<String, String>> _strings = {
     'active': 'Active',
     'inactive': 'Inactive',
     'save': 'Save',
-    'free_members': 'Free plan: {n} of 25 members',
+    'free_members': 'Free plan: {n} of {max} members',
     'payments': 'Payments',
     'owes': 'owes {amt}',
     'paid_for': 'paid for {month}',
@@ -491,7 +492,7 @@ const Map<String, Map<String, String>> _strings = {
     'active': 'فعال',
     'inactive': 'غیر فعال',
     'save': 'محفوظ کریں',
-    'free_members': 'مفت پلان: 25 میں سے {n} ممبر',
+    'free_members': 'مفت پلان: {max} میں سے {n} ممبر',
     'payments': 'ادائیگیاں',
     'owes': '{amt} باقی',
     'paid_for': '{month} ادا',
@@ -775,6 +776,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       tournamentStrings[lang]?[key] ??
       statsStrings[lang]?[key] ??
       homeStrings[lang]?[key] ??
+      proStrings[lang]?[key] ??
       _strings['en']![key] ??
       teamStrings['en']![key] ??
       publicStrings['en']![key] ??
@@ -782,6 +784,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       tournamentStrings['en']![key] ??
       statsStrings['en']![key] ??
       homeStrings['en']![key] ??
+      proStrings['en']![key] ??
       key;
   args?.forEach((k, v) => s = s.replaceAll('{$k}', '$v'));
   return s;

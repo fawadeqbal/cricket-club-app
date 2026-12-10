@@ -126,7 +126,7 @@ class _DuesScreenState extends State<DuesScreen> {
           ),
         const SizedBox(height: 12),
         InkWell(
-          onTap: () => requirePro(context),
+          onTap: () => requirePro(context, 'auto_reminders'),
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             Flexible(child: Text(context.tr('auto_reminders'), style: T.sub, textAlign: TextAlign.center)),
             const SizedBox(width: 6),

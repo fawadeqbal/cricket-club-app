@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:flutter/foundation.dart' show Uint8List, debugPrint, kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide Snapshot;
 import 'package:uuid/uuid.dart';
@@ -491,6 +491,78 @@ class SupabaseRepository extends Repository {
   @override
   Future<Map<String, dynamic>?> loadClubLive() async =>
       await db.from('club_live').select(_clubLiveCols).eq('club_id', clubId).maybeSingle();
+
+  // ------------------------------------------------------------ plans
+
+  @override
+  Future<Map<String, PlanLimits>?> loadPlans() async {
+    final rows = await db.from('plans').select();
+    return {for (final r in rows) '${r['id']}': PlanLimits.fromJson(r)};
+  }
+
+  @override
+  Future<PayInfo?> loadPayInfo() async {
+    final r = await db.from('app_settings').select('pay_methods, pay_note, pay_whatsapp').eq('id', 1).maybeSingle();
+    return r == null ? null : PayInfo.fromJson(r);
+  }
+
+  @override
+  Future<List<PaymentRequest>> loadPayments() async {
+    final rows = await db
+        .from('payment_requests')
+        .select('id, period, status, amount_pkr, method, payer_name, reject_reason, created_at, pro_until')
+        .eq('club_id', clubId)
+        .order('created_at', ascending: false)
+        .limit(20);
+    return rows.map(PaymentRequest.fromJson).toList();
+  }
+
+  @override
+  Future<Club?> reloadClub() async {
+    final row = await db.from('clubs').select().eq('id', clubId).single();
+    final c = Club.fromJson(row);
+    final snap = cache.current;
+    if (snap != null) {
+      // Keep this phone's unsent name and city; the plan is the server's.
+      c
+        ..name = snap.club.name
+        ..city = snap.club.city;
+      await cache.saveClub(c);
+    }
+    return c;
+  }
+
+  @override
+  Future<Club?> startTrial(int days) async {
+    await db.rpc('start_trial', params: {'p_club': clubId});
+    return reloadClub();
+  }
+
+  @override
+  Future<void> submitPayment({
+    required String period,
+    required String method,
+    required String payerName,
+    required String payerNumber,
+    required List<int> receipt,
+    required String receiptExt,
+  }) async {
+    final ext = receiptExt.toLowerCase().replaceAll('.', '');
+    final path = '$clubId/${const Uuid().v4()}.${ext.isEmpty ? 'jpg' : ext}';
+    await db.storage.from('payment-receipts').uploadBinary(
+          path,
+          Uint8List.fromList(receipt),
+          fileOptions: FileOptions(contentType: ext == 'png' ? 'image/png' : 'image/jpeg'),
+        );
+    await db.rpc('submit_payment', params: {
+      'p_club': clubId,
+      'p_period': period,
+      'p_method': method,
+      'p_payer_name': payerName,
+      'p_payer_number': payerNumber,
+      'p_receipt_path': path,
+    });
+  }
 
   @override
   Future<Map<String, dynamic>?> saveClubLive(Map<String, dynamic> fields) async => await db

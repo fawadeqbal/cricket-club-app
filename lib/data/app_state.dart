@@ -110,6 +110,7 @@ class AppState extends ChangeNotifier {
     repo = r;
     if (r is SupabaseRepository) r.onChange = notifyListeners;
     _snap = await r.load();
+    await _loadCachedPlans();
     await _ensureOwnTeam();
     _cardStatus.clear();
     for (final m in data.matches) {
@@ -120,6 +121,7 @@ class AppState extends ChangeNotifier {
     if (r is SupabaseRepository) {
       _backfillCards();
       _refreshInBackground();
+      refreshBilling();
     }
   }
 
@@ -138,6 +140,7 @@ class AppState extends ChangeNotifier {
         _cardStatus.putIfAbsent(m.id, () => m.status);
       }
       notifyListeners();
+      refreshBilling();
     } finally {
       _refreshing = false;
     }
@@ -624,12 +627,92 @@ class AppState extends ChangeNotifier {
     return d;
   }
 
-  /// Local trial switch. In production the plan comes from Google Play
-  /// Billing through the verify-purchase edge function.
-  Future<void> startTrial() {
-    club.trialEndsAt = DateTime.now().add(const Duration(days: 14));
+  // ------------------------------------------------------------ plans
+
+  /// The plans as the admin set them (prices, limits, which features are
+  /// Pro). Kept on the phone so the app works offline; the server checks
+  /// the same rules.
+  Map<String, PlanLimits> plans = {'free': PlanLimits.free, 'pro': PlanLimits.pro};
+  PayInfo payInfo = const PayInfo();
+  List<PaymentRequest> payments = const [];
+
+  /// What the club may use right now: Pro (paid or trial) or Free.
+  PlanLimits get plan => (isPro ? plans['pro'] : plans['free']) ?? (isPro ? PlanLimits.pro : PlanLimits.free);
+  PlanLimits get proPlan => plans['pro'] ?? PlanLimits.pro;
+
+  /// A Pro feature by its plan column (live_stream, exports, fund_goals,
+  /// auto_reminders, player_stats, brackets).
+  bool can(String feature) => plan.has(feature);
+
+  PaymentRequest? get pendingPayment => payments.where((p) => p.pending).firstOrNull;
+
+  Future<void> _loadCachedPlans() async {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString('plans.v1');
+    if (raw == null) return;
+    try {
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      plans = {
+        for (final e in (j['plans'] as Map<String, dynamic>).entries)
+          e.key: PlanLimits.fromJson(Map<String, dynamic>.from(e.value as Map))
+      };
+      payInfo = PayInfo.fromJson(Map<String, dynamic>.from(j['pay'] as Map? ?? const {}));
+    } catch (e) {
+      debugPrint('cached plans unreadable: $e');
+    }
+  }
+
+  /// Picks up the plan catalogue, payment accounts, the club's plan and its
+  /// payments from the server. Quiet when offline.
+  Future<void> refreshBilling() async {
+    final r = repo;
+    if (r == null) return;
+    try {
+      final (pl, pay, pays, c) = await (r.loadPlans(), r.loadPayInfo(), r.loadPayments(), r.reloadClub()).wait;
+      if (repo != r) return;
+      if (pl != null && pl.containsKey('free') && pl.containsKey('pro')) plans = pl;
+      if (pay != null) payInfo = pay;
+      payments = pays;
+      if (c != null && _snap != null) _snap!.club = c;
+      final p = await SharedPreferences.getInstance();
+      await p.setString(
+          'plans.v1',
+          jsonEncode({
+            'plans': {for (final e in plans.entries) e.key: e.value.toJson()},
+            'pay': payInfo.toJson(),
+          }));
+      notifyListeners();
+    } catch (e) {
+      debugPrint('plans refresh failed: $e');
+    }
+  }
+
+  /// Starts the club's one free trial (the server says no a second time).
+  Future<void> startTrial() async {
+    final c = await repo!.startTrial(proPlan.trialDays);
+    if (c != null) _snap!.club = c;
     notifyListeners();
-    return _after(repo!.saveClub(club));
+  }
+
+  /// Sends a manual payment (receipt photo, payer) for the admin to approve.
+  Future<void> submitPayment({
+    required String period,
+    required String method,
+    required String payerName,
+    required String payerNumber,
+    required List<int> receipt,
+    required String receiptExt,
+  }) async {
+    await repo!.submitPayment(
+      period: period,
+      method: method,
+      payerName: payerName,
+      payerNumber: payerNumber,
+      receipt: receipt,
+      receiptExt: receiptExt,
+    );
+    payments = await repo!.loadPayments();
+    notifyListeners();
   }
 
   void _upsert<T>(List<T> list, T item, String Function(T) id) {

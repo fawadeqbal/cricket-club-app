@@ -98,7 +98,7 @@ class ScorecardScreen extends StatelessWidget {
             ListRow(
               leading: const IconCircle(Icons.picture_as_pdf_outlined),
               title: context.tr('pdf_doc'),
-              trailing: context.read<AppState>().isPro ? null : const StatusBadge.pro(),
+              trailing: context.read<AppState>().can('exports') ? null : const StatusBadge.pro(),
               onTap: () => Navigator.pop(context, 'pdf'),
             ),
           ]),
@@ -108,7 +108,7 @@ class ScorecardScreen extends StatelessWidget {
     if (!context.mounted) return;
     if (choice == 'wa') {
       await ExportService.whatsapp(text.toString());
-    } else if (choice == 'pdf' && await requirePro(context)) {
+    } else if (choice == 'pdf' && await requirePro(context, 'exports')) {
       final f = await ExportService.save(
           await ExportService.scorecardPdf(m), 'scorecard_${m.teamA}_v_${m.teamB}.pdf'.replaceAll(' ', '_'));
       await ExportService.shareFile(f, mime: 'application/pdf');

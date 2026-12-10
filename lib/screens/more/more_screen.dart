@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/env.dart';
@@ -140,14 +141,18 @@ class MoreScreen extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(
-                  s.club.plan.name == 'pro'
+                  s.club.paidPro
                       ? context.tr('pro_active')
-                      : (trialDays != null && trialDays >= 0)
+                      : (s.club.inTrial && trialDays != null)
                           ? context.tr('pro_trial_left', {'n': trialDays + 1})
                           : context.tr('try_pro'),
                   style: T.inter(15, 600, Colors.white),
                 ),
-                Text(context.tr('pro_price'), style: T.inter(13, 400, C.tabInactive)),
+                Text(
+                    s.club.paidPro && s.club.planExpiresAt != null
+                        ? context.tr('pro_until', {'d': DateFormat('d MMM yyyy').format(s.club.planExpiresAt!)})
+                        : context.tr('pro_from', {'p': NumberFormat.decimalPattern('en').format(s.proPlan.priceMonth)}),
+                    style: T.inter(13, 400, C.tabInactive)),
               ]),
             ),
             const Icon(Icons.chevron_right, color: Colors.white),

@@ -44,7 +44,8 @@ class _MembersScreenState extends State<MembersScreen> {
         backgroundColor: C.g700,
         foregroundColor: Colors.white,
         onPressed: () async {
-          if (!s.isPro && active.length >= 25 && !await requirePro(context)) return;
+          final lim = s.plan.maxMembers;
+          if (lim != null && active.length >= lim && !await requirePro(context)) return;
           if (context.mounted) {
             Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberEditScreen()));
           }
@@ -86,8 +87,8 @@ class _MembersScreenState extends State<MembersScreen> {
             ),
         ]),
         const SizedBox(height: 12),
-        if (!s.isPro)
-          Text(context.tr('free_members', {'n': active.length}), style: T.sub, textAlign: TextAlign.center),
+        if (s.plan.maxMembers != null)
+          Text(context.tr('free_members', {'n': active.length, 'max': s.plan.maxMembers!}), style: T.sub, textAlign: TextAlign.center),
       ]),
     );
   }

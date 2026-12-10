@@ -112,6 +112,18 @@ class LocalRepository extends Repository {
     _persist();
   }
 
+  /// Demo mode: the trial runs on this phone only.
+  @override
+  Future<Club?> startTrial(int days) async {
+    final c = _snap!.club;
+    if (c.trialUsed || c.isPro) return c;
+    c
+      ..trialStartedAt = DateTime.now()
+      ..trialEndsAt = DateTime.now().add(Duration(days: days));
+    _persist();
+    return c;
+  }
+
   @override
   Future<void> saveMember(Member m) async {
     _upsert(_snap!.members, m, (x) => x.id);

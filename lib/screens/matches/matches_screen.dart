@@ -20,8 +20,9 @@ class MatchesScreen extends StatelessWidget {
 
   static Future<void> startNew(BuildContext context) async {
     final s = context.read<AppState>();
-    // Free: 4 scored matches a month.
-    if (!s.isPro && s.scoredThisMonth() >= 4 && !await requirePro(context)) return;
+    // Free: a few scored matches a month (the plan's limit).
+    final lim = s.plan.maxMatchesMonth;
+    if (lim != null && s.scoredThisMonth() >= lim && !await requirePro(context)) return;
     if (context.mounted) {
       Navigator.push(context, MaterialPageRoute(builder: (_) => const NewMatchScreen()));
     }
