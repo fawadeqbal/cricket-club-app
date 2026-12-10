@@ -318,7 +318,7 @@ void main() {
     c.dispose();
   });
 
-  test('starting a match makes one link for every place, and the club camera joins it by itself', () async {
+  test('starting a match makes one link for every place, for the phone or laptop that films', () async {
     SharedPreferences.setMockInitialValues({});
     final db = FakeCameraDb();
     final m = demoSnapshot().matches.firstWhere((m) => m.id == 'match_live');
@@ -355,7 +355,7 @@ void main() {
     expect(row['match_id'], 'match_live');
     expect(row['destination_id'], a);
     expect(row['extra_destinations'], [b]);
-    expect(row['auto'], isTrue);
+    expect(row['auto'], isFalse);
     expect(row['show_strip'], isTrue);
     expect(row['show_popups'], isFalse);
     expect(row['title'], 'Lions vs Eagles · T20 · LIVE');
@@ -367,8 +367,9 @@ void main() {
     expect(row['overlay'], {'score': 1});
     expect(row['overlay_seq'], 1);
     expect(row.containsKey('on_air_at'), isFalse, reason: 'it goes live when the camera opens');
-    expect(row.containsKey('secure'), isFalse);
-    expect(x.next, isNull, reason: 'nothing more for this phone to do');
+    expect(row['secure'], isTrue, reason: 'a one-time link for the phone that films');
+    expect(row['approval'], isTrue);
+    expect(x.next?.cam, LiveCam.link, reason: 'the scoring screen offers to send the link');
     // The picks are kept for the club's next match.
     expect(db.clubLive?['destination_id'], a);
     expect(db.clubLive?['extra_destinations'], [c, b]);

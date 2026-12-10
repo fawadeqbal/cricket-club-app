@@ -4,6 +4,7 @@ import 'package:cricket_club/data/app_state.dart';
 import 'package:cricket_club/live/camera_link.dart';
 import 'package:cricket_club/main.dart';
 import 'package:cricket_club/models/models.dart';
+import 'package:cricket_club/screens/matches/camera_link_panel.dart' show CameraLinkSheet;
 import 'package:cricket_club/screens/matches/scoring_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -112,11 +113,18 @@ void main() {
     expect(row['extra_destinations'], [juniors, bilal]);
     expect(row['title'], 'Lions vs Eagles · Final · LIVE');
     expect(row['on_air_at'], isNotNull, reason: 'Go live now');
-    expect(row['auto'], isTrue, reason: 'the club camera joins by itself');
+    expect(row['auto'], isFalse);
+    expect(row['secure'], isTrue, reason: 'another phone films, by a one-time link');
     expect((row['post'] as Map)['text'], contains('Live scorecard: '));
     expect((row['post'] as Map)['comment'], startsWith('Live scorecard: '));
     expect(db.clubLive!['extra_destinations'], [juniors, bilal], reason: 'kept for the next match');
     expect(find.text('Go live now'), findsNothing, reason: 'the sheet closed');
+    // Then the link to send to the phone that films.
+    expect(find.byType(CameraLinkSheet), findsOneWidget);
+    nav(t).pop();
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(milliseconds: 200));
+    }
 
     // The studio sends to two places; Facebook refused the profile.
     final now = DateTime.now().toUtc().toIso8601String();

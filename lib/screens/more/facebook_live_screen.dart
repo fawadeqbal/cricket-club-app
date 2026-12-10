@@ -459,7 +459,6 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
   Widget _settings() {
     final d = _default;
     final c = cl;
-    final club = context.read<AppState>().club.name;
     final groups = groupByAccount(_pages);
     return ListView(padding: const EdgeInsets.all(16), children: [
       if (d != null)
@@ -487,67 +486,8 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
         label: Text(context.tr('fbl_add_account')),
       ),
       const SizedBox(height: 10),
-      if (c != null && c.cameraToken.isNotEmpty) ...[
+      if (c != null) ...[
         const SizedBox(height: 6),
-        SectionLabel(context.tr('fbl_camera')),
-        const SizedBox(height: 6),
-        AppCard(
-          padding: const EdgeInsets.all(12),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              Container(
-                padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(border: Border.all(color: C.line), borderRadius: BorderRadius.circular(8)),
-                child: SizedBox(width: 84, height: 84, child: CustomPaint(painter: QrPainter(c.cameraUrl))),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  SelectableText(c.cameraUrl.replaceFirst(RegExp(r'^https?://'), ''),
-                      style: T.inter(13, 600, C.ink), textDirection: TextDirection.ltr),
-                  const SizedBox(height: 4),
-                  Text(context.tr('fbl_camera_help'), style: T.inter(12, 400, C.muted).copyWith(height: 16 / 12)),
-                ]),
-              ),
-            ]),
-            if (c.cameraOpen()) ...[
-              const SizedBox(height: 8),
-              Row(children: [
-                const _Dot(C.success),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(context.tr('fbl_camera_open', {'device': c.cameraDevice.isEmpty ? '—' : c.cameraDevice}),
-                      style: T.inter(13, 600, C.paidFg)),
-                ),
-              ]),
-            ],
-            const SizedBox(height: 10),
-            Row(children: [
-              Expanded(
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1E8E5A), minimumSize: const Size.fromHeight(44)),
-                  onPressed: () => ExportService.whatsapp(
-                      context.trr('fbl_camera_share', {'club': club, 'link': c.cameraUrl})),
-                  icon: const Icon(Icons.chat_outlined, size: 18),
-                  label: Text(context.tr('whatsapp')),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: c.cameraUrl));
-                    toast(context, context.tr('link_copied'));
-                  },
-                  icon: const Icon(Icons.copy_rounded, size: 18),
-                  label: Text(context.tr('copy')),
-                ),
-              ),
-            ]),
-          ]),
-        ),
-        const SizedBox(height: 14),
         SectionLabel(context.tr('fbl_every_match')),
         const SizedBox(height: 6),
         ListGroup(children: [
@@ -598,17 +538,6 @@ class _NumDot extends StatelessWidget {
         alignment: Alignment.center,
         decoration: const BoxDecoration(color: C.g700, shape: BoxShape.circle),
         child: Text('$n', style: T.inter(13, 700, Colors.white)),
-      );
-}
-
-class _Dot extends StatelessWidget {
-  final Color color;
-  const _Dot(this.color);
-  @override
-  Widget build(BuildContext context) => Container(
-        width: 10,
-        height: 10,
-        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
       );
 }
 

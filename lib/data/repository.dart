@@ -195,6 +195,22 @@ abstract class Repository {
   /// the address to send the video to.
   Future<String?> fbStreamUrl(String destinationId, String title, String description) async => null;
 
+  /// This phone's live video for [matchId] on a connected page or profile:
+  /// the one it had while Facebook still takes it (the same post carries
+  /// on), else a new one. {url, live_id, resumed}; null where there is no
+  /// server.
+  Future<Map<String, dynamic>?> fbPhoneLive(String destinationId, String matchId, String title, String description) async {
+    final url = await fbStreamUrl(destinationId, title, description);
+    return url == null ? null : {'url': url};
+  }
+
+  /// The phone is still sending to this live video.
+  Future<void> fbPhoneSeen(String liveId) async {}
+
+  /// Ends this phone's live video on Facebook (the scorer ended the live, or
+  /// the phone couldn't start it).
+  Future<void> fbPhoneEnd(String liveId) async {}
+
   /// Saves [fields] (destination_id, auto_start, show_strip, show_popups,
   /// end_after_result) and returns the whole row, with the camera token.
   Future<Map<String, dynamic>?> saveClubLive(Map<String, dynamic> fields) async => null;

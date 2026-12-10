@@ -9,11 +9,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../live/camera_link.dart';
-import '../../live/club_live.dart';
 import '../../live/fans.dart';
 import '../../live/live_plan.dart';
 import '../../live/live_stream.dart';
-import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
@@ -128,7 +126,6 @@ class LiveSetupCard extends StatefulWidget {
 }
 
 class _LiveSetupCardState extends State<LiveSetupCard> {
-  Timer? _poll;
   LivePlan get p => widget.plan;
 
   @override
@@ -136,7 +133,7 @@ class _LiveSetupCardState extends State<LiveSetupCard> {
     super.initState();
     p.addListener(_changed);
     draftPost(context, p, widget.info);
-    p.loaded ? _startPoll() : _load();
+    if (!p.loaded) _load();
   }
 
   @override
@@ -152,7 +149,6 @@ class _LiveSetupCardState extends State<LiveSetupCard> {
 
   @override
   void dispose() {
-    _poll?.cancel();
     p.removeListener(_changed);
     super.dispose();
   }
@@ -168,29 +164,10 @@ class _LiveSetupCardState extends State<LiveSetupCard> {
     try {
       await p.load(repo, canStream: app.can('live_stream'));
       if (!mounted) return;
-      _startPoll();
       unawaited(p.refreshChecks(repo));
     } catch (e) {
       debugPrint('live card load failed: $e');
     }
-  }
-
-  // The club camera page reports every few seconds while it is open.
-  void _startPoll() => _poll ??= Timer.periodic(const Duration(seconds: 8), (_) => _refreshCamera());
-
-  Future<void> _refreshCamera() async {
-    final repo = context.read<AppState>().repo;
-    final c = p.club;
-    if (repo == null || c == null) return;
-    try {
-      final row = await repo.loadClubLive();
-      if (row == null) return;
-      final fresh = ClubLive.fromRow(row);
-      c
-        ..camera = fresh.camera
-        ..cameraSeenAt = fresh.cameraSeenAt;
-      p.changed();
-    } catch (_) {}
   }
 
   Future<void> _toggle(bool v) async {
@@ -277,26 +254,9 @@ class _LiveSetupCardState extends State<LiveSetupCard> {
   }
 
   Widget _cameraRow() {
-    final c = p.club!;
     late final String title, sub;
     late final Widget lead;
-    Color? bg;
     switch (p.cam) {
-      case LiveCam.club:
-        final open = c.cameraOpen();
-        final device = c.cameraDevice.isEmpty ? context.tr('fbl_camera') : c.cameraDevice;
-        final battery = c.cameraBattery;
-        title = context.tr(open ? 'fbl_cam_ready' : 'gl_cam_closed');
-        sub = open
-            ? (battery == null ? device : context.tr('fbl_cam_ready_sub', {'device': device, 'n': '$battery'}))
-            : context.tr('gl_cam_closed_sub');
-        lead = Container(
-          width: 10,
-          height: 10,
-          margin: const EdgeInsets.symmetric(horizontal: 4),
-          decoration: BoxDecoration(color: open ? C.success : const Color(0xFFE0A21B), shape: BoxShape.circle),
-        );
-        bg = open ? C.g50 : _amberBg;
       case LiveCam.phone:
         title = context.tr('gl_cam_phone');
         sub = p.usable.length > 1
@@ -322,23 +282,14 @@ class _LiveSetupCardState extends State<LiveSetupCard> {
       ]),
       context.tr('fbl_change'),
       _camera,
-      bg: bg,
       key: const ValueKey('live_camera_row'),
     );
   }
 
-  String _hint() {
-    final d = p.main!;
-    final n = p.going.length;
-    return switch (p.cam) {
-      LiveCam.phone => context.tr('gl_tap_start_phone', {'page': destinationTitle(context, d)}),
-      LiveCam.link => context.tr('gl_tap_start_link'),
-      LiveCam.club when !p.club!.cameraOpen() => context.tr('gl_tap_start_wait'),
-      _ => n > 1
-          ? context.tr('gl_tap_start_n', {'n': n})
-          : context.tr('fbl_tap_start', {'page': destinationTitle(context, d)}),
-    };
-  }
+  String _hint() => switch (p.cam) {
+        LiveCam.phone => context.tr('gl_tap_start_phone', {'page': destinationTitle(context, p.main!)}),
+        LiveCam.link => context.tr('gl_tap_start_link'),
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -936,7 +887,7 @@ class LivePostPreview extends StatelessWidget {
   }
 }
 
-/// Who films: the club camera, this phone, or another phone or laptop.
+/// Who films: this phone, or another phone or laptop.
 class LiveCameraSheet extends StatefulWidget {
   final LivePlan plan;
   const LiveCameraSheet({super.key, required this.plan});
@@ -993,10 +944,6 @@ class _LiveCameraSheetState extends State<LiveCameraSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final c = p.club;
-    final open = c?.cameraOpen() ?? false;
-    final device = (c?.cameraDevice ?? '').isEmpty ? context.tr('fbl_camera') : c!.cameraDevice;
-    final battery = c?.cameraBattery;
     final s = p.settings;
     final phoneOk = LiveStream.supported;
     return SafeArea(
@@ -1006,25 +953,6 @@ class _LiveCameraSheetState extends State<LiveCameraSheet> {
           Text(context.tr('gl_cam_title'), style: T.h2),
           Text(context.tr('gl_cam_sub'), style: T.sub),
           const SizedBox(height: 8),
-          _option(
-            LiveCam.club,
-            Icons.videocam_outlined,
-            context.tr('gl_cam_club'),
-            open
-                ? context.tr('gl_cam_ready', {
-                    'device': battery == null ? device : context.tr('fbl_cam_ready_sub', {'device': device, 'n': '$battery'}),
-                  })
-                : context.tr('gl_cam_notopen'),
-            extra: open || c == null || c.cameraToken.isEmpty
-                ? null
-                : TextButton.icon(
-                    style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 32)),
-                    onPressed: () => ExportService.whatsapp(context.trr(
-                        'fbl_camera_share', {'club': context.read<AppState>().club.name, 'link': c.cameraUrl})),
-                    icon: const Icon(Icons.send_outlined, size: 16),
-                    label: Text(context.tr('fbl_send_link')),
-                  ),
-          ),
           _option(
             LiveCam.phone,
             Icons.phone_android,
