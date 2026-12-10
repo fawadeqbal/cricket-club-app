@@ -39,7 +39,10 @@
     img: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
     trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/>',
-    refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>'
+    refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
+    fs: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+    fsx: '<path d="M9 4v5H4M15 4v5h5M20 15h-5v5M4 15h5v5"/>',
+    pip: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="6" height="4" rx="1"/>'
   };
   function icon(n, cls) { return '<svg class="i ' + (cls || 's') + '" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '</svg>'; }
 
@@ -936,6 +939,9 @@
   // ------------------------------------------------------------- render
 
   function render() {
+    // Redrawing would take the full-screen player out of the page and close
+    // full screen; it redraws when the viewer comes out.
+    if (watchFull()) { W.later = true; return; }
     var d = S.data, html, title = 'Club Manager';
     document.body.classList.toggle('wide', S.wide);
     if (!d && !S.err) html = skeleton();
@@ -956,21 +962,70 @@
   // over WebRTC (WHEP), under a second behind the ground. Facebook is 8 to
   // 15 seconds behind. Asked for every 15 s while the match is live; the
   // player element lives outside the page HTML so a new ball doesn't restart it.
+  //
+  // Full screen, the button, a double tap, a double click or the F key:
+  //  - Chrome, Edge, Firefox, Android, iPad: the whole player goes full
+  //    screen (Fullscreen API), and a phone turns to landscape where it can.
+  //  - iPhone Safari has no full screen for a page element, only for a video,
+  //    so the video opens in Safari's own full-screen player. The score strip
+  //    is drawn into the picture, so it comes along.
+  //  - Anywhere else, or if the browser says no: the player fills the window
+  //    and the Back button, Esc or the button close it.
+  // While the player is full screen the page under it is not redrawn, because
+  // taking the player out of the page would close full screen. The score
+  // strip in the picture keeps moving, and the page catches up on exit.
 
-  var W = { url: '', pc: null, el: null, video: null, retry: null, state: 'idle', muted: true };
+  var W = { url: '', pc: null, el: null, video: null, retry: null, state: 'idle', muted: true, max: false, hideT: null, tapT: 0, ptr: 'mouse', later: false };
+  var FS_API = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+  var PIP = !!(document.pictureInPictureEnabled || (window.HTMLVideoElement && 'webkitSetPresentationMode' in HTMLVideoElement.prototype));
+  function noop() { /* ignore */ }
+  function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function nativeFull() { return !!(W.video && W.video.webkitDisplayingFullscreen); }
+  function watchFull() { return !!W.el && (W.max || fsEl() === W.el || nativeFull()); }
+
   function watchEl() {
     if (W.el) return W.el;
     var el = document.createElement('div');
     el.className = 'watch';
-    el.innerHTML = '<div class="watch-frame"><video playsinline autoplay muted></video>' +
+    el.innerHTML = '<div class="watch-frame"><video playsinline webkit-playsinline autoplay muted></video>' +
       '<div class="watch-msg">Connecting to the ground…</div></div>' +
-      '<div class="watch-bar"><span class="watch-live"><i></i>Live from the ground</span>' +
-      '<button type="button" class="watch-sound">' + icon('vol') + '<span>Tap for sound</span></button></div>';
-    W.video = el.querySelector('video');
-    W.video.addEventListener('playing', function () { W.state = 'playing'; watchUi(); });
-    el.querySelector('.watch-sound').addEventListener('click', function () {
-      W.muted = !W.muted; W.video.muted = W.muted; W.video.play().catch(function () {}); watchUi();
+      '<div class="watch-bar"><span class="watch-live"><i></i><span>Live<span class="watch-from"> from the ground</span></span></span><span class="watch-ctl">' +
+      '<button type="button" class="watch-sound">' + icon('vol') + '<span>Tap for sound</span></button>' +
+      (PIP ? '<button type="button" class="watch-btn watch-pip" aria-label="Picture in picture" title="Picture in picture">' + icon('pip') + '</button>' : '') +
+      '<button type="button" class="watch-btn watch-fs" aria-label="Full screen" title="Full screen (F)">' + icon('fs') + '</button>' +
+      '</span></div>';
+    var v = W.video = el.querySelector('video');
+    var frame = el.querySelector('.watch-frame');
+    v.addEventListener('playing', function () { W.state = 'playing'; watchUi(); watchWake(); });
+    v.addEventListener('volumechange', function () { if (W.muted !== v.muted) { W.muted = v.muted; watchUi(); } });
+    // iPhone: Safari's own full-screen player.
+    v.addEventListener('webkitbeginfullscreen', watchChanged);
+    v.addEventListener('webkitendfullscreen', function () {
+      watchChanged();
+      setTimeout(function () { v.play().catch(noop); }, 0); // Safari pauses it on the way out
     });
+    el.querySelector('.watch-sound').addEventListener('click', watchSound);
+    el.querySelector('.watch-fs').addEventListener('click', watchToggle);
+    if (PIP) el.querySelector('.watch-pip').addEventListener('click', watchPip);
+
+    // A double tap or double click goes full screen and back. One tap in
+    // full screen shows or hides the buttons.
+    frame.addEventListener('pointerdown', function (e) { W.ptr = e.pointerType || 'mouse'; });
+    frame.addEventListener('pointerup', function (e) {
+      if ((e.pointerType || 'mouse') === 'mouse') return;
+      var now = Date.now();
+      if (now - W.tapT < 350) { W.tapT = 0; watchToggle(); return; }
+      W.tapT = now;
+      if (watchFull()) {
+        if (el.classList.contains('idle')) watchWake(); else watchIdle();
+      }
+    });
+    frame.addEventListener('dblclick', function (e) {
+      e.preventDefault();
+      if (W.ptr === 'mouse') watchToggle();
+    });
+    el.addEventListener('mousemove', watchWake);
+    el.addEventListener('focusin', watchWake);
     W.el = el;
     return el;
   }
@@ -979,6 +1034,107 @@
     W.el.classList.toggle('on', W.state === 'playing');
     W.el.querySelector('.watch-sound span').textContent = W.muted ? 'Tap for sound' : 'Sound on';
     W.el.querySelector('.watch-msg').textContent = W.state === 'playing' ? '' : W.state === 'lost' ? 'Reconnecting…' : 'Connecting to the ground…';
+  }
+  function watchSound() {
+    W.muted = !W.muted; W.video.muted = W.muted; W.video.play().catch(noop); watchUi();
+  }
+  function watchToggle() {
+    if (!W.el) return;
+    if (watchFull()) watchExit(); else watchEnter();
+  }
+  function watchEnter() {
+    var el = W.el, v = W.video;
+    if (FS_API && (el.requestFullscreen || el.webkitRequestFullscreen)) {
+      var p;
+      try {
+        p = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : el.webkitRequestFullscreen();
+      } catch (e) { watchMax(true); return; }
+      Promise.resolve(p).then(landscape, function () { watchMax(true); });
+      return;
+    }
+    if (v.webkitEnterFullscreen && v.webkitSupportsFullscreen) {
+      try { v.webkitEnterFullscreen(); return; } catch (e) { /* not ready yet: fill the window instead */ }
+    }
+    watchMax(true);
+  }
+  function watchExit() {
+    if (W.max) { watchMax(false); return; }
+    if (fsEl()) {
+      var p = document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen();
+      if (p && p.catch) p.catch(noop);
+      return;
+    }
+    if (nativeFull()) W.video.webkitExitFullscreen();
+  }
+  // Phones turn to landscape for a landscape picture (Android Chrome; other
+  // browsers refuse, and the phone's own rotation still works).
+  function landscape() {
+    var o = screen.orientation, v = W.video;
+    if (!o || !o.lock || !window.matchMedia('(pointer: coarse)').matches) return;
+    if (v.videoWidth && v.videoWidth < v.videoHeight) return;
+    o.lock('landscape').catch(noop);
+  }
+  // The fallback: the player fills the window. A history entry lets the
+  // phone's Back button close it instead of leaving the page.
+  function watchMax(on, fromHistory) {
+    if (W.max === on) return;
+    W.max = on;
+    document.documentElement.classList.toggle('watch-lock', on);
+    if (on) { try { history.pushState({ watchFull: 1 }, ''); } catch (e) { /* ignore */ } }
+    else if (!fromHistory && history.state && history.state.watchFull) history.back();
+    watchChanged();
+  }
+  window.addEventListener('popstate', function () { if (W.max) watchMax(false, true); });
+  document.addEventListener('fullscreenchange', watchChanged);
+  document.addEventListener('webkitfullscreenchange', watchChanged);
+  document.addEventListener('keydown', function (e) {
+    if (!W.el || !W.url || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target, tag = t && t.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+    if (e.key === 'f' || e.key === 'F') { e.preventDefault(); watchToggle(); }
+    else if (e.key === 'm' || e.key === 'M') { e.preventDefault(); watchSound(); }
+    else if (e.key === 'Escape' && W.max) { e.preventDefault(); watchMax(false); }
+  });
+  function watchChanged() {
+    if (!W.el) return;
+    var full = watchFull();
+    W.el.classList.toggle('full', full && !nativeFull());
+    var b = W.el.querySelector('.watch-fs');
+    b.innerHTML = icon(full ? 'fsx' : 'fs');
+    b.setAttribute('aria-label', full ? 'Exit full screen' : 'Full screen');
+    b.title = (full ? 'Exit full screen' : 'Full screen') + ' (F)';
+    if (full) watchWake();
+    else {
+      clearTimeout(W.hideT);
+      W.el.classList.remove('idle');
+      if (screen.orientation && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch (e) { /* ignore */ } }
+      if (W.later) { W.later = false; render(); }
+    }
+  }
+  // In full screen the buttons fade out after 3 s of no touch or mouse.
+  function watchWake() {
+    if (!W.el) return;
+    W.el.classList.remove('idle');
+    clearTimeout(W.hideT);
+    if (watchFull()) W.hideT = setTimeout(watchIdle, 3000);
+  }
+  function watchIdle() {
+    clearTimeout(W.hideT);
+    if (W.el && watchFull() && W.state === 'playing' && !keyFocus()) W.el.classList.add('idle');
+  }
+  // Keep the buttons up while someone is moving through them with the keyboard.
+  function keyFocus() {
+    try { return !!W.el.querySelector(':focus-visible'); } catch (e) { return W.el.contains(document.activeElement); }
+  }
+  function watchPip() {
+    var v = W.video;
+    var p;
+    try {
+      if (document.pictureInPictureElement) p = document.exitPictureInPicture();
+      else if (document.pictureInPictureEnabled && v.requestPictureInPicture) p = v.requestPictureInPicture();
+      else if (v.webkitSetPresentationMode) v.webkitSetPresentationMode(v.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture');
+    } catch (e) { p = Promise.reject(e); }
+    if (p && p.catch) p.catch(function () { toast(W.state === 'playing' ? 'Picture in picture isn\'t available here' : 'Wait for the picture, then try again'); });
   }
   function placeWatch() {
     var slot = app.querySelector('.watch-slot');
@@ -1035,7 +1191,7 @@
   function checkWatch() {
     var d = S.data;
     if (S.r.kind !== 'm' || !d || d.state !== 'ok' || d.status !== 'live' || document.hidden) {
-      if (W.url && (!d || d.status !== 'live')) { W.url = ''; whepStop(); render(); }
+      if (W.url && (!d || d.status !== 'live')) { watchExit(); W.url = ''; whepStop(); render(); }
       return;
     }
     rpc('public_watch', { code: S.r.code }).then(function (w) {
@@ -1043,6 +1199,7 @@
       if (url === W.url) return;
       var had = !!W.url;
       W.url = url;
+      if (!url) watchExit();
       if (url) whepStart(); else whepStop();
       if (had !== !!url) render();
     }).catch(function () { /* keep what plays */ });

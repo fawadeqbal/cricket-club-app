@@ -218,6 +218,30 @@ footer.foot a{color:var(--g700);font-weight:600}
 .watch.on .watch-live i{background:var(--danger);box-shadow:0 0 0 3px rgba(198,40,40,.3)}
 .watch-sound{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:0;border-radius:18px;background:rgba(255,255,255,.14);color:#fff;font:600 13px Inter,sans-serif;cursor:pointer}
 .watch-sound .i{width:18px;height:18px}
+.watch-frame{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.watch-ctl{display:flex;align-items:center;gap:6px;flex:none}
+.watch-live,.watch-sound{white-space:nowrap}
+@media (max-width:420px){.watch-from{display:none}}
+.watch-btn{display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:18px;background:rgba(255,255,255,.14);color:#fff;cursor:pointer}
+.watch-btn .i{width:20px;height:20px}
+.watch-sound:hover,.watch-btn:hover{background:rgba(255,255,255,.24)}
+.watch-sound:focus-visible,.watch-btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+/* A phone on its side: the whole picture fits on screen without scrolling. */
+@media (orientation:landscape) and (max-height:540px){
+  .watch-frame{max-height:calc(100vh - 60px);max-height:calc(100svh - 60px)}
+}
+/* Full screen: the picture fills the screen, black around it, and the buttons
+   sit over the top edge (the score strip is along the bottom of the picture)
+   and fade out when nobody touches the screen. */
+.watch.full{position:fixed;inset:0;z-index:1000;width:100%;height:100%;height:100dvh;border-radius:0;box-shadow:none;background:#000;display:flex;flex-direction:column;touch-action:none}
+.watch.full .watch-frame{flex:1;min-height:0;max-height:none;aspect-ratio:auto;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.watch.full video{position:static;display:block;background:#000}
+.watch.full .watch-bar{position:absolute;top:0;left:0;right:0;padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 28px max(12px,env(safe-area-inset-left));background:linear-gradient(rgba(0,0,0,.6),rgba(0,0,0,0));transition:opacity .25s}
+.watch.full.idle .watch-bar{opacity:0;pointer-events:none}
+.watch.full.idle{cursor:none}
+.watch:fullscreen{width:100%;height:100%}
+.watch::backdrop{background:#000}
+html.watch-lock,html.watch-lock body{overflow:hidden;overscroll-behavior:none}
 
 /* innings summary: the same hero and tiles as the app */
 .ihero{background:linear-gradient(135deg,var(--g700),var(--g900));color:#fff;border-radius:12px;padding:14px 16px 16px;display:flex;flex-direction:column;gap:4px}
