@@ -126,13 +126,22 @@ class _LiveControlsState extends State<LiveControls> {
         final narrow = box.maxWidth < 440;
         final row = Row(
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: live.state == LiveState.live ? C.danger : C.warn,
-                borderRadius: BorderRadius.circular(10),
+            // Beside the three buttons (46 each) on a narrow column the
+            // badge shrinks rather than pushing them off the edge.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: math.max(0.0, box.maxWidth - 3 * 46 - 8)),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: live.state == LiveState.live ? C.danger : C.warn,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(badge, style: T.inter(12, 700, Colors.white)),
+                ),
               ),
-              child: Text(badge, style: T.inter(12, 700, Colors.white)),
             ),
             const SizedBox(width: 8),
             if (live.state == LiveState.live && live.bitrate > 0)

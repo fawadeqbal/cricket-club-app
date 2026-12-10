@@ -50,13 +50,23 @@ void main() {
   setUp(WeatherStore.instance.reset);
 
   Future<void> shot(WidgetTester t, String name,
-      {String lang = 'en', Widget? push, int tab = -1, bool landscape = false, Map<String, Object> prefs = const {},
+      {String lang = 'en', Widget? push, int tab = -1, bool landscape = false, bool realPhone = false,
+      Map<String, Object> prefs = const {},
       Future<void> Function(WidgetTester t, AppState s)? then}) async {
     SharedPreferences.setMockInitialValues({'demo': true, 'lang': lang, ...prefs});
     final s = AppState();
     await t.runAsync(() => s.init());
     t.view.physicalSize = landscape ? const Size(2340, 1080) : const Size(1080, 2340);
     t.view.devicePixelRatio = 2.75;
+    if (realPhone) {
+      // A 2400 × 1080 phone held sideways, as a scorer sent it: the status
+      // bar stays on top and the camera hole takes a strip on the left.
+      addTearDown(t.view.reset);
+      t.view.physicalSize = const Size(2400, 1080);
+      t.view.devicePixelRatio = 2.625;
+      t.view.padding = const FakeViewPadding(top: 105, left: 87);
+      t.view.viewPadding = const FakeViewPadding(top: 105, left: 87);
+    }
     await t.pumpWidget(ChangeNotifierProvider.value(value: s, child: const CricketApp()));
     await t.pumpAndSettle();
     if (tab >= 0) {
@@ -94,15 +104,16 @@ void main() {
   testWidgets('scoring_landscape', (t) =>
       shot(t, 'scoring_landscape', landscape: true, push: const ScoringScreen(matchId: 'match_live')));
   // Live: the camera picture must stay clear of every card.
-  Future<void> streaming(WidgetTester t, String name, {bool landscape = false, bool lowered = false}) async {
+  Future<void> streaming(WidgetTester t, String name,
+      {bool landscape = false, bool lowered = false, bool onAir = false, bool realPhone = false}) async {
     t.binding.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('cricket_club/live'), (_) async => null);
     final live = LiveStream.instance
       ..textureId = 1
       ..matchId = 'match_live'
-      ..state = lowered ? LiveState.live : LiveState.reconnecting
-      ..retryReason = 'Connection refused'
-      ..retryAttempt = 2;
+      ..state = lowered || onAir ? LiveState.live : LiveState.reconnecting
+      ..retryReason = lowered || onAir ? null : 'Connection refused'
+      ..retryAttempt = lowered || onAir ? 0 : 2;
     if (lowered) {
       live
         ..liveSince = DateTime.now()
@@ -112,8 +123,18 @@ void main() {
         ..qTarget = 900000
         ..qMax = 1200000;
     }
+    if (onAir) {
+      live
+        ..liveSince = DateTime.now()
+        ..bitrate = 4000000
+        ..qHeight = 1080
+        ..qTopHeight = 1080
+        ..qTarget = 4000000
+        ..qMax = 4000000;
+    }
     try {
-      await shot(t, name, landscape: landscape, push: const ScoringScreen(matchId: 'match_live'));
+      await shot(t, name,
+          landscape: landscape, realPhone: realPhone, push: const ScoringScreen(matchId: 'match_live'));
     } finally {
       live
         ..textureId = null
@@ -133,6 +154,9 @@ void main() {
   testWidgets('scoring_live', (t) => streaming(t, 'scoring_live'));
   testWidgets('scoring_landscape_live', (t) => streaming(t, 'scoring_landscape_live', landscape: true));
   testWidgets('scoring_live_auto_quality', (t) => streaming(t, 'scoring_live_auto_quality', landscape: true, lowered: true));
+  // Sideways and live on a real phone: the keypad keeps thumb-sized keys.
+  testWidgets('scoring_landscape_live_phone',
+      (t) => streaming(t, 'scoring_landscape_live_phone', landscape: true, onAir: true, realPhone: true));
   testWidgets('go_live', (t) => shot(t, 'go_live', push: const GoLiveScreen(matchId: 'match_live', innings: 1)));
   const savedDests = {
     'live.dests': '[{"id":"a","name":"Lions CC","kind":"page","fbPageId":"111","accountId":"9","accountName":"Bilal Ahmed"},'
