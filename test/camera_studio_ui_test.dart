@@ -36,6 +36,12 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(find.text('Score screen'), findsOneWidget);
     expect(find.textContaining('Waiting for the camera'), findsOneWidget);
+
+    // A camera joins two minutes in: the clock keeps counting from Go live.
+    c.active!.update({'on_air_at': ago(125), 'state': 'live', 'camera_seen_at': ago(1), 'live_since': ago(5)});
+    await t.pump(const Duration(seconds: 1));
+    expect(find.textContaining('ON AIR 2:0'), findsOneWidget);
+    expect(find.textContaining('ON AIR 0:0'), findsNothing);
     c.dispose();
     await t.pumpWidget(const SizedBox());
   });

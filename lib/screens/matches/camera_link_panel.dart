@@ -327,7 +327,9 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
 
     switch (st) {
       case CameraStatus.live:
-        final onAir = now.difference(l.liveSince ?? now);
+        // From Go live when the studio started the live: a camera joining
+        // later doesn't restart the clock.
+        final onAir = now.difference(l.onAirSince ?? now);
         final warn = l.relayState == 'retrying' || l.batteryLow;
         final fb = l.relayState == 'retrying'
             ? context.tr('cam_fb_retrying')
@@ -616,7 +618,7 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
     final (String head, Color color) = switch (st) {
       _ when studioLive && st != CameraStatus.live =>
         ('● ${context.tr('cam_on_air')} ${_clock(now.difference(l.onAirSince ?? now))}', C.danger),
-      CameraStatus.live => ('● ${context.tr('cam_on_air')} ${_clock(now.difference(l.liveSince ?? now))}', C.danger),
+      CameraStatus.live => ('● ${context.tr('cam_on_air')} ${_clock(now.difference(l.onAirSince ?? now))}', C.danger),
       CameraStatus.reconnecting => (context.trr('cam_reconnecting', {'n': '${l.attempt < 1 ? 1 : l.attempt}'}), const Color(0xFF8A5200)),
       CameraStatus.lost => (context.tr('cam_lost'), const Color(0xFF8A5200)),
       _ => (context.tr('cam_waiting'), C.g700),
