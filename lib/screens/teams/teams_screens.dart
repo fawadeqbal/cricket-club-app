@@ -93,7 +93,7 @@ class TeamsScreen extends StatelessWidget {
         icon: const Icon(Icons.add),
         label: Text(context.tr('new_team')),
       ),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 96), children: [
+      body: ListView(padding: Insets.fabList, children: [
         if (own.isNotEmpty) ...[
           SectionLabel(context.tr('your_team')),
           ListGroup(children: [for (final t in own) row(t)]),
@@ -108,8 +108,6 @@ class TeamsScreen extends StatelessWidget {
           )
         else
           ListGroup(children: [for (final t in others) row(t)]),
-        const SizedBox(height: 12),
-        Text(context.tr('teams_saved_note'), style: T.help),
       ]),
     );
   }
@@ -338,7 +336,7 @@ class _TeamSquadScreenState extends State<TeamSquadScreen> {
                 ]),
               ),
             ])
-          : ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 96), children: [
+          : ListView(padding: Insets.fabListTight, children: [
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(children: [

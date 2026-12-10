@@ -103,29 +103,30 @@ Future<void> openFixture(BuildContext context, Tournament t, Fixture f) async {
 
   final tied = done && (f.winner == 'tie' || f.winner == 'nr');
   final scored = m != null && !m.isManual && m.innings.isNotEmpty;
+  // Names only; a line under one is why it can't be used now.
   final acts = <_Act>[
     if (live) ...[
-      _Act('scoring', Icons.sports_cricket, context.trr('fx_open_scoring'), sub: context.trr('fx_open_scoring_sub')),
+      _Act('scoring', Icons.sports_cricket, context.trr('fx_open_scoring')),
       _Act('scorecard', Icons.list_alt, context.trr('view_scorecard')),
     ] else if (done) ...[
       if (scored) _Act('scorecard', Icons.list_alt, context.trr('view_scorecard')),
       if (m != null && m.isManual) _Act('view_result', Icons.emoji_events_outlined, context.trr('fx_view_result')),
-      if (!scored) _Act('edit_result', Icons.edit_note, context.trr('fx_edit_result'), sub: context.trr('fx_edit_result_sub')),
+      if (!scored) _Act('edit_result', Icons.edit_note, context.trr('fx_edit_result')),
       if (isKnockout(f) && tied) _Act('decider', Icons.how_to_vote_outlined, context.trr('who_goes_through')),
       _Act('edit', Icons.schedule, context.trr('fx_change_when')),
-      if (tied) _Act('replay', Icons.copy_all_outlined, context.trr('fx_replay'), sub: context.trr('fx_replay_sub')),
-      if (!scored) _Act('clear', Icons.restart_alt, context.trr('fx_clear_result'), sub: context.trr('fx_clear_result_sub')),
+      if (tied) _Act('replay', Icons.copy_all_outlined, context.trr('fx_replay')),
+      if (!scored) _Act('clear', Icons.restart_alt, context.trr('fx_clear_result')),
     ] else ...[
       _Act('start', Icons.play_arrow_rounded, context.trr('fx_start'),
-          sub: context.trr(known ? 'fx_start_sub' : 'fx_needs_teams'), enabled: known),
+          sub: known ? null : context.trr('fx_needs_teams'), enabled: known),
       _Act('result', Icons.edit_note, context.trr('fx_result_only'),
-          sub: context.trr(known ? 'fx_result_only_sub' : 'fx_needs_teams'), enabled: known),
+          sub: known ? null : context.trr('fx_needs_teams'), enabled: known),
       _Act('edit', Icons.schedule, context.trr('fx_change_when')),
-      _Act('teams', Icons.swap_horiz, context.trr('fx_change_teams'), sub: context.trr('fx_change_teams_sub')),
-      _Act('setup', Icons.tune, context.trr('fx_setup'), sub: context.trr('fx_setup_sub')),
-      if (!f.noDate) _Act('postpone', Icons.pause_circle_outline, context.trr('fx_postpone'), sub: context.trr('fx_postpone_sub')),
-      _Act('abandon', Icons.cloud_outlined, context.trr('fx_abandon'), sub: context.trr('fx_abandon_sub')),
-      _Act('replay', Icons.copy_all_outlined, context.trr('fx_replay'), sub: context.trr('fx_replay_sub')),
+      _Act('teams', Icons.swap_horiz, context.trr('fx_change_teams')),
+      _Act('setup', Icons.tune, context.trr('fx_setup')),
+      if (!f.noDate) _Act('postpone', Icons.pause_circle_outline, context.trr('fx_postpone')),
+      _Act('abandon', Icons.cloud_outlined, context.trr('fx_abandon')),
+      _Act('replay', Icons.copy_all_outlined, context.trr('fx_replay')),
     ],
     if (!live && !scored) _Act('delete', Icons.delete_outline, context.trr('fx_delete'), danger: true),
   ];

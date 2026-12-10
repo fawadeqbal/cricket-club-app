@@ -10,6 +10,7 @@ import '../../live/graphics_painter.dart';
 import '../../models/models.dart';
 import '../../scoring/engine.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/ds.dart';
 import 'stream_graphics.dart';
 
 /// The big stream panel over the keypad, while a camera streams the match.
@@ -101,7 +102,8 @@ class _StreamDockState extends State<StreamDock> {
       part = frame + head + preview(16) + buttons;
       full = part + pick + tileRow;
     } else {
-      final extra = _paused || _why != null ? hint : 0;
+      // Same rule as the note under the tiles in _idle.
+      final extra = (_paused ? d.suggested != null : _why != null) ? hint : 0;
       part = frame + head + tileRow + extra;
       full = frame + head + tileRow * rows + 8 * (rows - 1) + extra;
     }
@@ -406,17 +408,17 @@ class _StreamDockState extends State<StreamDock> {
             _moreTile(context, off: paused),
           ]),
         ],
-        if (paused)
+        // The bar at the top already says the camera is down and the head
+        // says paused, so a note here only for a card that is waiting.
+        if (paused && waiting != null)
           _hint(
             icon: Icons.wifi_tethering_error,
             bg: const Color(0xFFFFF4D6),
             fg: const Color(0xFF5A3B00),
             bold: context.tr(widget.camera == CameraStatus.waiting ? 'gfx_cam_waiting' : 'gfx_cam_down'),
-            rest: waiting == null
-                ? context.tr(widget.camera == CameraStatus.waiting ? 'gfx_cam_waiting_sub' : 'gfx_cam_down_sub')
-                : context.tr('gfx_cam_down_waiting', {'card': graphicName(context, waiting)}),
+            rest: context.tr('gfx_cam_down_waiting', {'card': graphicName(context, waiting)}),
           )
-        else if (_why != null)
+        else if (!paused && _why != null)
           _hint(
             icon: graphicIcon(_why!),
             bg: C.ink,
@@ -678,11 +680,7 @@ class _StreamDockState extends State<StreamDock> {
             child: icon,
           ),
           const SizedBox(height: 5),
-          Text(name,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: T.inter(11.5, 600, C.ink).copyWith(height: 1.2)),
+          WordSafeText(name, textAlign: TextAlign.center, style: T.inter(11.5, 600, C.ink).copyWith(height: 1.2)),
           if (lock != null)
             Text(lock,
                 textAlign: TextAlign.center,
@@ -954,9 +952,8 @@ class AutoShowSheet extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(context.tr('gfx_auto_title'), style: T.grotesk(19, 600, C.ink)),
-            const SizedBox(height: 2),
-            Text(context.tr('gfx_auto_help'), style: T.inter(12.5, 400, C.muted)),
             const SizedBox(height: 4),
+            // Each switch names the cards it brings on; nothing else to read.
             for (final (key, kinds, rule) in rules)
               _switch(
                 context,
@@ -987,7 +984,7 @@ class AutoShowSheet extends StatelessWidget {
                 ),
               ]),
             ),
-            _switch(context, context.tr('gfx_ask_first'), context.tr('gfx_ask_first_sub'), d.settings.askFirst, (v) {
+            _switch(context, context.tr('gfx_ask_first'), null, d.settings.askFirst, (v) {
               d.settings.askFirst = v;
               d.saveSettings();
             }),
@@ -997,13 +994,13 @@ class AutoShowSheet extends StatelessWidget {
     );
   }
 
-  Widget _switch(BuildContext context, String title, String sub, bool on, ValueChanged<bool> onChanged) => Container(
+  Widget _switch(BuildContext context, String title, String? sub, bool on, ValueChanged<bool> onChanged) => Container(
         decoration: const BoxDecoration(border: Border(top: BorderSide(color: Color(0xFFEEF2F0)))),
         child: SwitchListTile(
           contentPadding: EdgeInsets.zero,
           dense: true,
           title: Text(title, style: T.inter(14.5, 500, C.ink)),
-          subtitle: Text(sub, style: T.inter(11.5, 400, C.muted)),
+          subtitle: sub == null ? null : Text(sub, style: T.inter(11.5, 400, C.muted)),
           value: on,
           onChanged: onChanged,
         ),

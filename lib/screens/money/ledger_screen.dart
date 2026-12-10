@@ -107,7 +107,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
       groups.putIfAbsent(k, () => []).add(e);
     }
 
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 96), children: [
+    return ListView(padding: Insets.fabList, children: [
       if (query.isEmpty)
         Row(children: [
           IconButton(

@@ -27,8 +27,8 @@
  * yet by the app's OverlayPainter. opt.now (ms) sets the clock for the
  * countdown; the camera page redraws every second while `pre` shows.
  *
- * The top shows only LIVE, an eye with the viewer count (from 1 up) and the
- * club; `title` is no longer drawn.
+ * The top shows only the club and an eye with the viewer count (from 1 up),
+ * on the right; Facebook's player shows LIVE itself. `title` is not drawn.
  *
  * Fans, from the scorer's app in `data`. Reactions show only when
  * reactions === true, the comment feed only when comments === 'all', and the
@@ -152,32 +152,28 @@
   function clip(c, x, y, w, h, r) { c.save(); rr(c, x, y, w, h, r); c.clip(); }
 
   // ---------------------------------------------------------------- top chips
-  // LIVE, then an eye with the viewer count (no words), on the left; the
-  // club on the right. Nothing else, so the picture stays clear.
+  // The club, and an eye with the viewer count (no words), on the right.
+  // The top-left stays empty: Facebook's player puts its own back arrow and
+  // LIVE badge there, so a LIVE of ours would sit under them twice.
   function top(c, d, fans) {
-    var y = 24, h = 30;
-    var lw = measure(c, 'LIVE', inter(13, 800), 1.2);
-    shadowed(c, 32, y, lw + 38, h, 8);
-    rect(c, 32, y, lw + 38, h, K.red, 8);
-    circle(c, 32 + 15, y + h / 2, 4.5, K.white);
-    textC(c, 'LIVE', inter(13, 800), K.white, 32 + 26, y + h / 2, 2000, 1.2);
-    var x = 32 + lw + 38 + 8;
-    var set = d.fans || {};
-    if (set.viewers !== false && fans && fans.viewers > 0) {
-      var vt = fmt(fans.viewers), vw = measure(c, vt, inter(14, 700));
-      var w = 12 + 18 + 7 + vw + 12;
-      rect(c, x, y, w, h, GLASS, 8);
-      eye(c, x + 12 + 9, y + h / 2);
-      textC(c, vt, inter(14, 700), K.white, x + 12 + 18 + 7, y + h / 2);
-    }
+    var y = 24, h = 30, right = W - 32;
     if (d.club) {
       c.font = inter(13, 600);
       var ct = fit(c, d.club, 220), cw = c.measureText(ct).width;
-      var bw = 4 + 24 + 8 + cw + 12, x2 = W - 32 - bw;
+      var bw = 4 + 24 + 8 + cw + 12, x2 = right - bw;
       rect(c, x2, y, bw, h, GLASS, 15);
       circle(c, x2 + 4 + 12, y + h / 2, 12, K.white);
       textM(c, initials(d.club), inter(10, 800), K.g700, x2 + 16, y + h / 2);
       textC(c, ct, inter(13, 600), K.white, x2 + 4 + 24 + 8, y + h / 2);
+      right = x2 - 8;
+    }
+    var set = d.fans || {};
+    if (set.viewers !== false && fans && fans.viewers > 0) {
+      var vt = fmt(fans.viewers), vw = measure(c, vt, inter(14, 700));
+      var w = 12 + 18 + 7 + vw + 12, x = right - w;
+      rect(c, x, y, w, h, GLASS, 8);
+      eye(c, x + 12 + 9, y + h / 2);
+      textC(c, vt, inter(14, 700), K.white, x + 12 + 18 + 7, y + h / 2);
     }
   }
 
@@ -259,6 +255,13 @@
 
   // ---------------------------------------------------------------- strip
   var STRIP_TOP = H - 24 - 106;
+
+  // Where a pop-up, milestone or over summary of height [h] sits: just above
+  // the strip, or on the score screen in the lane under the board (see SS).
+  function bannerY(h, lane) { return lane != null ? lane : STRIP_TOP - 12 - h; }
+  // Left and right edges for them: the strip's, or the board's on the lane.
+  function bannerX(lane) { return lane != null ? SS.x : 32; }
+  function bannerRight(lane) { return lane != null ? SS.x + SS.w : 1248; }
 
   // One ball chip, [s] times its normal 28px size; returns its width.
   function ball(c, label, x, y, maxRight, s) {
@@ -414,7 +417,7 @@
   // rise into place, then a shine runs across the tag. Going out, the panel
   // slides back in and the tag wipes away to the left.
   function banner(c, g, a) {
-    var x0 = 32, y = g.y, h = g.h, t = a.t, out = a.out;
+    var x0 = g.x != null ? g.x : 32, y = g.y, h = g.h, t = a.t, out = a.out;
     var tagP = easeOut(seg(t, 0, 300)), bodyP = easeOut(seg(t, 200, 620)), textP = easeOut(seg(t, 430, 820));
     if (out >= 0) {
       bodyP *= 1 - easeIn(seg(out, 0, 260));
@@ -448,20 +451,20 @@
     c.restore();
   }
 
-  function popup(c, p, maxRight, a) {
+  function popup(c, p, maxRight, a, lane) {
     a = a || STILL;
-    var y = STRIP_TOP - 12 - 68, h = 68;
+    var h = 68, y = bannerY(h, lane);
     var color = p.kind === 'six' ? K.six : p.kind === 'wicket' ? K.red : K.four;
     var word = p.kind === 'six' ? 'SIX' : p.kind === 'wicket' ? 'WICKET' : 'FOUR';
     var tagText = measure(c, word, grot(40, 700));
     var hasCircle = p.kind !== 'wicket';
     var tagW = 24 + (hasCircle ? 52 + 12 : 0) + tagText + 24;
-    var room = Math.min(640, (maxRight || 1248) - 32 - tagW - 40);
+    var room = Math.min(640, (maxRight || 1248) - bannerX(lane) - tagW - 40);
     c.font = inter(20, 700); var title = fit(c, p.title, room), tw = c.measureText(title).width;
     c.font = inter(15, 500); var sub = fit(c, p.sub, room), sw = c.measureText(sub).width;
     var bodyW = Math.min(room + 40, Math.max(360, Math.max(tw, sw) + 40));
     banner(c, {
-      y: y, h: h, color: color, tagW: tagW, bodyW: bodyW,
+      x: bannerX(lane), y: y, h: h, color: color, tagW: tagW, bodyW: bodyW,
       tag: function (tx, a) {
         var x = tx + 24, wp = easeOut(seg(a.t, 260, 600));
         if (hasCircle) {
@@ -552,21 +555,21 @@
 
   // Same place and shape as the pop-up: a coloured tag with a badge and a
   // word, then the player and the numbers.
-  function moment(c, m, maxRight, a) {
+  function moment(c, m, maxRight, a, lane) {
     a = a || STILL;
-    var y = STRIP_TOP - 12 - 68, h = 68;
+    var h = 68, y = bannerY(h, lane);
     var color = MOMENT[m.kind] || K.g700;
     var word = String(m.word || '');
     var wordFont = grot(word.length > 12 ? 28 : 34, 700);
     var tagW = 22 + 50 + 12 + measure(c, word, wordFont) + 22;
-    var room = Math.min(600, (maxRight || 1248) - 32 - tagW - 44);
+    var room = Math.min(600, (maxRight || 1248) - bannerX(lane) - tagW - 44);
     c.font = inter(20, 600); var title = fit(c, m.title, room), tw = c.measureText(title).width;
     c.font = inter(15, 500); var sub = fit(c, m.sub, room), sw = c.measureText(sub).width;
     var bodyW = Math.min(room + 44, Math.max(300, Math.max(tw, sw) + 44));
     var badge = String(m.badge || ''), bs = 24;
     while (bs > 12 && measure(c, badge, grot(bs, 700)) > 40) bs -= 2;
     banner(c, {
-      y: y, h: h, color: color, tagW: tagW, bodyW: bodyW,
+      x: bannerX(lane), y: y, h: h, color: color, tagW: tagW, bodyW: bodyW,
       tag: function (tx, a) {
         var x = tx + 22, wp = easeOut(seg(a.t, 260, 600));
         zoom(c, x + 25, y + h / 2, back(seg(a.t, 200, 560)), function () {
@@ -589,13 +592,13 @@
 
   // Rises into place, then the balls of the over pop in one by one and the
   // runs and the line follow. Going out, it sinks and fades.
-  function overSummary(c, o, a) {
+  function overSummary(c, o, a, lane) {
     a = a || STILL;
     var t = a.t, p = easeOut(seg(t, 0, 420));
     if (a.out >= 0) p *= 1 - easeIn(seg(a.out, 0, EXIT));
     if (p <= 0.001) return;
-    var w = OVER_W, x = 1248 - w, pad = 18, h = 14 + 16 + 10 + 34 + 10 + 18 + 14;
-    var y = STRIP_TOP - 12 - h;
+    var w = OVER_W, x = bannerRight(lane) - w, pad = 18, h = 14 + 16 + 10 + 34 + 10 + 18 + 14;
+    var y = bannerY(h, lane);
     c.save();
     c.globalAlpha = p; c.translate(0, (1 - p) * 34);
     c.save();
@@ -1626,33 +1629,45 @@
       // the strip stays off until a card needs it.
       if (!opt.noStrip) strip(c, d, st ? { ball: now - st.ballAt, score: now - st.scoreAt } : null);
       // The over summary sits on the right; the pop-up or milestone on the
-      // left keeps clear of it.
-      var maxRight = d.overSummary && opt.popups !== false ? 1248 - OVER_W - 16 : 1248;
+      // left keeps clear of it. On the score screen both go in the lane
+      // under the board, never over it.
+      var lane = opt.noStrip ? SS.lane : null, right = bannerRight(lane);
+      var maxRight = d.overSummary && opt.popups !== false ? right - OVER_W - 16 : right;
       if (opt.popups !== false) {
-        if (d.overSummary) overSummary(c, d.overSummary, st ? st.anim('over', now) : STILL);
+        if (d.overSummary) overSummary(c, d.overSummary, st ? st.anim('over', now) : STILL, lane);
         var ba = st ? st.anim('banner', now) : STILL;
-        if (d.popup) popup(c, d.popup, maxRight, ba);
-        else if (d.moment) moment(c, d.moment, maxRight, ba);
+        if (d.popup) popup(c, d.popup, maxRight, ba, lane);
+        else if (d.moment) moment(c, d.moment, maxRight, ba, lane);
       }
-      if (st) leaving(c, st, now, maxRight, opt, false);
+      if (st) leaving(c, st, now, maxRight, opt, false, lane);
     }
   }
 
   // What just left, on its way out.
-  function leaving(c, st, now, maxRight, opt, onlyGraphic) {
+  function leaving(c, st, now, maxRight, opt, onlyGraphic, lane) {
     for (var i = 0; i < st.leaving.length; i++) {
       var l = st.leaving[i], la = { t: now - l.at, out: now - l.out };
       if (l.kind === 'graphic') graphic(c, l.v, la);
       else if (onlyGraphic) continue;
-      else if (l.kind === 'popup') popup(c, l.v, maxRight, la);
-      else if (l.kind === 'moment') moment(c, l.v, maxRight, la);
-      else if (l.kind === 'over') overSummary(c, l.v, la);
+      else if (l.kind === 'popup') popup(c, l.v, maxRight, la, lane);
+      else if (l.kind === 'moment') moment(c, l.v, maxRight, la, lane);
+      else if (l.kind === 'over') overSummary(c, l.v, la, lane);
       else if (l.kind === 'shout' && l.y != null) slide(c, la, function () { shout(c, l.v, 1248 - 440, l.y, 440); });
       else if (l.kind === 'poll' && l.y != null) slide(c, la, function () { poll(c, l.v, (opt.fans || {}).poll, 1248 - 460, l.y, 460); });
     }
   }
 
   // ---------------------------------------------------------------- studio
+  // Score screen layout, top to bottom: the board, a lane for pop-ups,
+  // milestones and the over summary, then the ticker. Each has its own
+  // space, so a pop-up never covers the score. The board and the lane are
+  // centred together between the top badges (70) and the ticker.
+  var SS = (function () {
+    var h = 350, gap = 16, laneH = 116, ticker = H - 24 - 36, room = ticker - 12 - 70;
+    var top = 70 + Math.round((room - (h + gap + laneH)) / 2);
+    return { x: 120, w: W - 240, h: h, top: top, lane: top + h + gap, ticker: ticker };
+  })();
+
   // The relay's studio draws these when there is no camera picture: the
   // club background, a big clean scoreboard, and a small status note at the
   // top centre ("Camera reconnecting", "Pictures back").
@@ -1674,8 +1689,7 @@
   }
 
   function scoreScreen(c, d) {
-    // Centred between the top badges and the ticker.
-    var w = W - 240, h = 350, x = 120, y = Math.round((H - 84 - 70 - h) / 2) + 70;
+    var w = SS.w, h = SS.h, x = SS.x, y = SS.top;
     rect(c, x, y, w, h, 'rgba(255,255,255,0.06)', 18);
     rr(c, x + 0.5, y + 0.5, w - 1, h - 1, 18); c.strokeStyle = 'rgba(255,255,255,0.12)'; c.lineWidth = 1; c.stroke();
     var px = x + 40, py = y + 34;
@@ -1721,7 +1735,7 @@
       cx += 34 * s2;
     }
     // ticker
-    var ty = H - 24 - 36;
+    var ty = SS.ticker;
     rect(c, x, ty, w, 36, K.night, 8);
     var brand = 'Scored live with Club Manager', bw3 = measure(c, brand, inter(15, 500));
     textC(c, brand, inter(15, 500), K.grey, x + w - 16 - bw3, ty + 18);

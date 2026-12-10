@@ -603,8 +603,6 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
             }),
           ),
         if (!inTournament) ...[
-          const SizedBox(height: 8),
-          Text(context.tr('standalone_sub'), style: T.help),
         ] else if (_locked && t != null) ...[
           Text(t.name, style: T.title),
           if (f != null) Text(fixtureTitle(t, f), style: T.sub),
@@ -681,8 +679,6 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
         const SizedBox(height: 6),
         teamField('B'),
         if (!widget.resultOnly && !teamsDone) ...[
-          const SizedBox(height: 8),
-          Text(context.tr('teams_later_note'), style: T.help),
         ],
       ]),
       state: teamsDone
@@ -732,7 +728,6 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
             contentPadding: EdgeInsets.zero,
             dense: true,
             title: Text(context.tr('no_date_yet'), style: T.body),
-            subtitle: Text(context.tr('no_date_yet_sub'), style: T.help),
             value: noDate,
             onChanged: (v) => setState(() => noDate = v),
           ),

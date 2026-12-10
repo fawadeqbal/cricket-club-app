@@ -105,8 +105,6 @@ class _FeesScreenState extends State<FeesScreen> {
                     error: weeklyErr ? context.tr('enter_amount') : null),
               ),
             ]),
-            const SizedBox(height: 8),
-            Text(context.tr('own_plan_help'), style: T.help),
           ]),
         ),
         if (owner) ...[

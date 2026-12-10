@@ -781,17 +781,11 @@ class OverlayPainter extends CustomPainter {
   static const _glass = Color(0xCC0A1410); // rgba(10,20,16,.80)
   static const _white = Color(0xFFFFFFFF);
 
-  /// LIVE on the left, the club on the right. Nothing else, so the picture
-  /// stays clear.
+  /// The club on the right. The top-left stays empty: Facebook's player
+  /// puts its own back arrow and LIVE badge there, so a LIVE of ours would
+  /// sit under them twice.
   void _top(Canvas c) {
     const y = 24.0, h = 30.0;
-    final live = _tp('LIVE', _inter(13, 800, _white), spacing: 1.2);
-    final lw = live.width + 38;
-    c.drawShadow(Path()..addRRect(RRect.fromLTRBR(32, y, 32 + lw, y + h, const Radius.circular(8))),
-        const Color(0xFF000000), 3, false);
-    _rect(c, Rect.fromLTWH(32, y, lw, h), _K.red, 8);
-    c.drawCircle(const Offset(32 + 15, y + h / 2), 4.5, Paint()..color = _white);
-    live.paint(c, Offset(32 + 26, y + (h - live.height) / 2));
     if (d.club.isNotEmpty) {
       final t = _tp(d.club, _inter(13, 600, _white), max: 220);
       final w = 4 + 24 + 8 + t.width + 12;

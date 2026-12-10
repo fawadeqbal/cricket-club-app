@@ -53,6 +53,11 @@ class ScoringScreen extends StatefulWidget {
 }
 
 class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserver {
+  /// The keypad: messages float clear of it, so no key is ever covered.
+  final _keypadKey = GlobalKey();
+  void _toast(String msg, {String? action, VoidCallback? onAction}) =>
+      toast(context, msg, action: action, onAction: onAction, clear: _keypadKey);
+
   late MatchRecord m;
   late int n; // current innings index
   late Innings inn;
@@ -252,7 +257,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
   void _onLive() {
     if (!mounted) return;
     if (live.state == LiveState.failed && _lastLiveState != LiveState.failed && live.matchId == m.id) {
-      toast(context, context.trr('stream_failed', {'reason': live.error ?? ''}),
+      _toast(context.trr('stream_failed', {'reason': live.error ?? ''}),
           action: context.trr('stream_retry'), onAction: () => live.start());
     }
     _syncSeen();
@@ -353,7 +358,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     if (live.matchId == m.id) await live.close();
     if (mounted) {
       setState(() {});
-      toast(context, context.tr('phone_live_ended'));
+      _toast(context.tr('phone_live_ended'));
     }
   }
 
@@ -413,11 +418,11 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
       _syncSeen();
       if (mounted) {
         setState(() {});
-        toast(context, context.tr('phone_cam_off_done'));
+        _toast(context.tr('phone_cam_off_done'));
       }
     } catch (e) {
       debugPrint('camera off failed: $e');
-      if (mounted) toast(context, context.tr('cam_bg_failed'));
+      if (mounted) _toast(context.tr('cam_bg_failed'));
     }
   }
 
@@ -428,7 +433,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     final repo = context.read<AppState>().repo;
     if (id == null || url == null || p == null || repo == null || _phoneMode != 'score' || _handing) return;
     if (!await live.askPermissions()) {
-      if (mounted) toast(context, context.tr('camera_denied'));
+      if (mounted) _toast(context.tr('camera_denied'));
       return;
     }
     if (!mounted) return;
@@ -449,7 +454,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
         // No camera after all: the score screen stays on.
         _phoneMode = 'score';
         await repo.fbPhoneMode(id, 'score').catchError((Object _) => null);
-        if (mounted) toast(context, context.trr('camera_failed', {'reason': e.message ?? e.code}));
+        if (mounted) _toast(context.trr('camera_failed', {'reason': e.message ?? e.code}));
         return;
       }
       if (r['wait'] == true || _standIn != null) await _waitForRelay();
@@ -459,7 +464,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
       }
     } catch (e) {
       debugPrint('camera on failed: $e');
-      if (mounted) toast(context, context.tr('cam_bg_failed'));
+      if (mounted) _toast(context.tr('cam_bg_failed'));
     } finally {
       _handing = false;
       if (mounted) {
@@ -691,11 +696,11 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
   Future<void> _goLiveSheet() async {
     final cam = _cam;
     if (cam == null) {
-      toast(context, context.tr('cam_not_online'));
+      _toast(context.tr('cam_not_online'));
       return;
     }
     if (_streamingThis || _phoneLiveId != null) {
-      toast(context, context.tr('cam_phone_live_first'));
+      _toast(context.tr('cam_phone_live_first'));
       return;
     }
     final plan = LivePlan(now: true);
@@ -725,7 +730,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
       return true;
     } catch (e) {
       debugPrint('go live failed: $e');
-      if (mounted) toast(context, context.tr('gl_failed'));
+      if (mounted) _toast(context.tr('gl_failed'));
       return false;
     }
   }
@@ -735,7 +740,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
   /// carries on while Facebook still has it.
   Future<bool> _phoneLive(LiveStart p, {bool resume = false}) async {
     if (!LiveStream.supported) {
-      toast(context, context.tr('live_android_only'));
+      _toast(context.tr('live_android_only'));
       return false;
     }
     final app = context.read<AppState>();
@@ -772,12 +777,12 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
         await PhoneLiveSaved(m.id, id, p).save();
         _syncSeen();
         if (mounted) setState(() {});
-        if (resume && mounted) toast(context, context.tr(got.resumed ? 'gl_resumed' : 'gl_resumed_new'));
+        if (resume && mounted) _toast(context.tr(got.resumed ? 'gl_resumed' : 'gl_resumed_new'));
         return true;
       }
       _phoneMode = 'auto';
       if (!await live.askPermissions()) {
-        if (mounted) toast(context, context.tr('camera_denied'));
+        if (mounted) _toast(context.tr('camera_denied'));
         await _dropPhoneLive(app.repo, made);
         return false;
       }
@@ -796,17 +801,17 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
       if (!mounted || _phoneLiveId != got.liveId || live.matchId != m.id) return false;
       await live.start();
       _pushOverlay();
-      if (resume && mounted) toast(context, context.tr(got.resumed ? 'gl_resumed' : 'gl_resumed_new'));
+      if (resume && mounted) _toast(context.tr(got.resumed ? 'gl_resumed' : 'gl_resumed_new'));
       return true;
     } on PlatformException catch (e) {
       await live.close();
       await _dropPhoneLive(app.repo, made);
-      if (mounted) toast(context, context.trr('camera_failed', {'reason': e.message ?? e.code}));
+      if (mounted) _toast(context.trr('camera_failed', {'reason': e.message ?? e.code}));
     } catch (e) {
       await _dropPhoneLive(app.repo, made);
       if (mounted) {
         final why = e is ServerMessage ? e.message : context.trr('fbl_connect_failed');
-        toast(context, context.trr('fbl_stream_failed', {'reason': why}));
+        _toast(context.trr('fbl_stream_failed', {'reason': why}));
       }
     }
     return false;
@@ -843,11 +848,11 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
   Future<void> _cameraLink() async {
     final cam = _cam;
     if (cam == null) {
-      toast(context, context.tr('cam_not_online'));
+      _toast(context.tr('cam_not_online'));
       return;
     }
     if (_streamingThis || _phoneLiveId != null) {
-      toast(context, context.tr('cam_phone_live_first'));
+      _toast(context.tr('cam_phone_live_first'));
       return;
     }
     if (cam.active == null) {
@@ -927,7 +932,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     try {
       inn.add(e);
     } on StateError catch (err) {
-      toast(context, err.message);
+      _toast(err.message);
       return false;
     }
     HapticFeedback.lightImpact();
@@ -1516,7 +1521,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     await s.addMatchPlayer(m, side, nm, existing: existing, saveToSquad: save, sub: sub);
     _refreshRules();
     setState(() {});
-    if (mounted) toast(context, context.trr('player_added', {'name': nm}));
+    if (mounted) _toast(context.trr('player_added', {'name': nm}));
   }
 
   // --------------------------------------------------------------- build
@@ -1620,20 +1625,19 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
             } else if (v == 'shots') {
               setState(() => _shotDirs = !_shotDirs);
               ShotDirections.save(_shotDirs);
-              toast(context, context.tr(_shotDirs ? 'shot_on' : 'shot_off'));
+              _toast(context.tr(_shotDirs ? 'shot_on' : 'shot_off'));
             } else if (v == 'fans') {
               _openFans();
             }
           },
           items: [
             AppMenuItem(
-                value: 'commentary', icon: Icons.subject, label: context.tr('commentary'), sub: context.tr('menu_commentary_sub')),
+                value: 'commentary', icon: Icons.subject, label: context.tr('commentary')),
             if (!streaming && _cam != null && !_camOn)
               AppMenuItem(
                 value: 'golive',
                 icon: Icons.sensors,
                 label: context.tr('go_live_fb'),
-                sub: context.tr('gl_menu_sub'),
               ),
             if (!streaming && _cam != null && _camOn)
               AppMenuItem(
@@ -1653,14 +1657,13 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
               value: 'shots',
               icon: Icons.explore_outlined,
               label: context.tr('shot_record'),
-              sub: context.tr('menu_shots_sub'),
               on: _shotDirs,
             ),
             AppMenuItem(
               value: 'end',
               icon: Icons.flag_outlined,
               label: context.tr('end_innings'),
-              sub: inn.isComplete ? context.tr('menu_end_done') : context.tr('menu_end_sub'),
+              sub: inn.isComplete ? context.tr('menu_end_done') : null,
               danger: true,
               enabled: !inn.isComplete && inn.log.isNotEmpty,
               dividerAbove: true,
@@ -1735,7 +1738,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
                 ]),
               )
             : Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Text(name(inn.bowler), style: T.inter(15, 400, C.ink), overflow: TextOverflow.ellipsis),
+                Text(name(inn.bowler), style: T.inter(15, 400, C.ink), overflow: TextOverflow.ellipsis, maxLines: 1),
                 const SizedBox(height: 4),
                 if (sr) ...[
                   Text('${bowler?.wickets ?? 0}-${bowler?.runs ?? 0}', style: T.grotesk(land ? 20 : 24, 700, C.ink)),
@@ -1749,10 +1752,11 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     Widget players({bool line = false, bool sr = true}) => Row(
           crossAxisAlignment: line ? CrossAxisAlignment.center : CrossAxisAlignment.start,
           children: [
+            // A gap between the three, so long names never run together.
             Expanded(child: batterCell(striker, true, line: line, sr: sr)),
-            if (line) const SizedBox(width: 8),
+            const SizedBox(width: Sp.s),
             Expanded(child: batterCell(non, false, line: line, sr: sr)),
-            if (line) const SizedBox(width: 8),
+            const SizedBox(width: Sp.s),
             Expanded(child: bowlerCell(line: line, sr: sr)),
           ],
         );
@@ -1824,6 +1828,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     ]);
 
     final keypad = _Keypad(
+      key: _keypadKey,
       enabled: ready,
       fill: land,
       onRuns: _runs,
@@ -2182,6 +2187,7 @@ class _Keypad extends StatelessWidget {
   /// [scorerScale] for this screen: key height and spacing follow it.
   final double scale;
   const _Keypad({
+    super.key,
     required this.enabled,
     this.fill = false,
     this.scale = 1,

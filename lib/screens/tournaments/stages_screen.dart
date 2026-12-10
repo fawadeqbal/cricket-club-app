@@ -571,7 +571,7 @@ class TournamentTeamsScreen extends StatelessWidget {
           : null,
       body: t.teams.isEmpty
           ? EmptyState(icon: Icons.shield_outlined, title: context.tr('no_teams_yet'), subtitle: context.tr('t_teams_empty_sub'))
-          : ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 96), children: [
+          : ListView(padding: Insets.fabList, children: [
               ListGroup(children: [
                 for (final tm in teams)
                   ListRow(

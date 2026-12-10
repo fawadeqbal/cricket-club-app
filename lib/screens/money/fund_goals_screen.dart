@@ -60,7 +60,7 @@ class FundGoalsScreen extends StatelessWidget {
         onPressed: () => _add(context),
         child: const Icon(Icons.add),
       ),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
+      body: ListView(padding: Insets.fabList, children: [
         for (final g in s.data.goals) ...[
           AppCard(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

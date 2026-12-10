@@ -208,7 +208,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
                 },
                 items: [
                   if (t.organiser) ...[
-                    AppMenuItem(value: 'stages', icon: Icons.account_tree_outlined, label: context.tr('stages'), sub: context.tr('stages_sub')),
+                    AppMenuItem(value: 'stages', icon: Icons.account_tree_outlined, label: context.tr('stages')),
                     AppMenuItem(value: 'teams', icon: Icons.shield_outlined, label: context.tr('teams')),
                     if (t.fixtures.isEmpty && t.teams.length >= 2 && t.format != 'custom')
                       AppMenuItem(value: 'plan', icon: Icons.event_note_outlined, label: context.tr('plan_full_schedule')),
@@ -222,7 +222,6 @@ class _TournamentScreenState extends State<TournamentScreen> {
                         value: 'finish',
                         icon: Icons.flag_outlined,
                         label: context.tr('finish_tournament'),
-                        sub: context.tr('finish_tournament_sub'),
                         dividerAbove: true),
                 ],
               ),
@@ -295,7 +294,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
         if (m.tournamentId == t.id && m.fixtureId != null && m.status == MatchStatus.live) m.fixtureId!: m
     };
     final champ = champion(t);
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 96), children: [
+    return ListView(padding: Insets.fabListTight, children: [
       if (champ != null) ...[
         ChampionCard(t: t, champion: champ, runnerUp: runnerUp(t), third: thirdPlace(t)),
         const SizedBox(height: 12),

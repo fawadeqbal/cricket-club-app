@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../config/features.dart';
 import '../../l10n/strings.dart';
 import '../../live/camera_link.dart';
 import '../../live/live_stream.dart';
@@ -484,8 +485,6 @@ class _CameraLinkSheetState extends State<CameraLinkSheet> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(context.tr('cam_sheet_title'), style: T.h2),
-        const SizedBox(height: 4),
-        Text(context.tr('cam_sheet_sub'), style: T.sub),
         const SizedBox(height: 14),
         if (l == null) ...[
           SectionLabel(context.tr('cam_step1')),
@@ -512,8 +511,6 @@ class _CameraLinkSheetState extends State<CameraLinkSheet> {
           const SizedBox(height: 4),
           SelectableText(l.url.replaceFirst(RegExp(r'^https?://'), ''),
               style: T.inter(13, 600, C.ink), textDirection: TextDirection.ltr),
-          const SizedBox(height: 2),
-          Text(context.tr(widget.controller.approval ? 'cam_send_help_ask' : 'cam_send_help_open'), style: T.sub),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(context.tr('cam_approval')),
@@ -781,24 +778,24 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
               }
             },
           ),
-          const SizedBox(height: 6),
-          Text(context.tr('cam_bg_${l.background}_sub'), style: T.sub),
           const SizedBox(height: 16),
           _NoteField(controller: c, link: l),
         ],
-        const SizedBox(height: 8),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(context.tr('cam_strip')),
-          value: l.strip,
-          onChanged: (v) => widget.controller.setStrip(strip: v),
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(context.tr('cam_popups')),
-          value: l.popups,
-          onChanged: l.strip ? (v) => widget.controller.setStrip(popups: v) : null,
-        ),
+        if (Features.overlaySwitches) ...[
+          const SizedBox(height: 8),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(context.tr('cam_strip')),
+            value: l.strip,
+            onChanged: (v) => widget.controller.setStrip(strip: v),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(context.tr('cam_popups')),
+            value: l.popups,
+            onChanged: l.strip ? (v) => widget.controller.setStrip(popups: v) : null,
+          ),
+        ],
         const SizedBox(height: 4),
         if (widget.onFans != null) ...[
           FilledButton.tonalIcon(
@@ -887,8 +884,6 @@ class _NoteFieldState extends State<_NoteField> {
           child: Text(context.tr('cam_note_save')),
         ),
       ]),
-      const SizedBox(height: 4),
-      Text(context.tr('cam_note_sub'), style: T.sub),
     ]);
   }
 }
@@ -970,8 +965,11 @@ class _PairingQrState extends State<PairingQr> {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(context.tr('cam_pair_title'), style: T.inter(14, 700, C.ink)),
-            const SizedBox(height: 4),
-            Text(context.tr(_fallback ? 'cam_scan_help' : 'cam_pair_help'), style: T.sub),
+            // The code's countdown says enough; only the scanner needs help.
+            if (_fallback) ...[
+              const SizedBox(height: 4),
+              Text(context.tr('cam_scan_help'), style: T.sub),
+            ],
             if (left != null) ...[
               const SizedBox(height: 6),
               Text(context.trr('cam_pair_new', {'s': '$left'}), style: T.inter(12, 600, C.g700)),
@@ -1066,7 +1064,6 @@ class _Cameras extends StatelessWidget {
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: Text(context.tr('cam_approval')),
-        subtitle: Text(context.tr('cam_approval_sub')),
         value: controller.approval,
         onChanged: (v) => controller.setApproval(v).catchError((Object _) {
           if (context.mounted) toast(context, context.tr('cam_action_failed'));

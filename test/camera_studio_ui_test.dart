@@ -57,7 +57,6 @@ void main() {
     await t.tap(find.text('Score screen'));
     await t.pump();
     expect(c.active!.background, 'score');
-    expect(find.textContaining('The score screen only'), findsOneWidget);
     c.dispose();
     await t.pumpWidget(const SizedBox());
   });

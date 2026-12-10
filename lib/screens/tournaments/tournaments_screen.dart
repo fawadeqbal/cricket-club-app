@@ -44,7 +44,7 @@ class TournamentsScreen extends StatelessWidget {
             )
           ])
         : ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+            padding: Insets.fabList,
             itemCount: ts.length,
             separatorBuilder: (_, _) => const SizedBox(height: 12),
             itemBuilder: (_, i) => _TournamentCard(t: ts[i]),

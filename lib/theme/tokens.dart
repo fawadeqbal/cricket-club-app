@@ -38,6 +38,19 @@ class C {
 /// Spacing scale (4pt grid).
 class Sp {
   static const xs = 4.0, s = 8.0, m = 12.0, l = 16.0, xl = 24.0, xxl = 32.0;
+
+  /// Room under a list for the floating + button (56) and its margin, so the
+  /// last row can scroll clear of it.
+  static const fabClear = 96.0;
+}
+
+/// Paddings shared by many screens.
+class Insets {
+  /// A list on a screen with a floating + button.
+  static const fabList = EdgeInsets.fromLTRB(Sp.l, Sp.l, Sp.l, Sp.fabClear);
+
+  /// The same under tabs or chips, where the list starts a little higher.
+  static const fabListTight = EdgeInsets.fromLTRB(Sp.l, Sp.m, Sp.l, Sp.fabClear);
 }
 
 class R {

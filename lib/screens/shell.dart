@@ -33,34 +33,39 @@ class _ShellState extends State<Shell> {
         TournamentsScreen(),
         MoreScreen(),
       ]),
-      bottomNavigationBar: Container(
+      bottomNavigationBar: DecoratedBox(
         decoration: const BoxDecoration(
             border: Border(top: BorderSide(color: Color(0xFFD9E1DC)))),
-        child: NavigationBar(
-          selectedIndex: index,
-          onDestinationSelected: go,
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          destinations: [
-            NavigationDestination(
-                icon: const Icon(Icons.home_outlined),
-                selectedIcon: const Icon(Icons.home),
-                label: context.tr('home')),
-            NavigationDestination(
-                icon: const Icon(Icons.account_balance_wallet_outlined),
-                selectedIcon: const Icon(Icons.account_balance_wallet),
-                label: context.tr('money')),
-            NavigationDestination(
-                icon: const Icon(Icons.sports_cricket_outlined),
-                selectedIcon: const Icon(Icons.sports_cricket),
-                label: context.tr('matches')),
-            NavigationDestination(
-                icon: const Icon(Icons.emoji_events_outlined),
-                selectedIcon: const Icon(Icons.emoji_events),
-                label: context.tr('tournaments')),
-            NavigationDestination(
-                icon: const Icon(Icons.menu),
-                label: context.tr('more')),
-          ],
+        // Five tabs leave about 82dp each, so a larger phone font would
+        // break "Tournaments" over two lines. The labels keep their size;
+        // the icons carry the meaning for anyone who needs bigger text.
+        child: MediaQuery.withNoTextScaling(
+          child: NavigationBar(
+            selectedIndex: index,
+            onDestinationSelected: go,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+            destinations: [
+              NavigationDestination(
+                  icon: const Icon(Icons.home_outlined),
+                  selectedIcon: const Icon(Icons.home),
+                  label: context.tr('home')),
+              NavigationDestination(
+                  icon: const Icon(Icons.account_balance_wallet_outlined),
+                  selectedIcon: const Icon(Icons.account_balance_wallet),
+                  label: context.tr('money')),
+              NavigationDestination(
+                  icon: const Icon(Icons.sports_cricket_outlined),
+                  selectedIcon: const Icon(Icons.sports_cricket),
+                  label: context.tr('matches')),
+              NavigationDestination(
+                  icon: const Icon(Icons.emoji_events_outlined),
+                  selectedIcon: const Icon(Icons.emoji_events),
+                  label: context.tr('tournaments')),
+              NavigationDestination(
+                  icon: const Icon(Icons.menu),
+                  label: context.tr('more')),
+            ],
+          ),
         ),
       ),
     );
