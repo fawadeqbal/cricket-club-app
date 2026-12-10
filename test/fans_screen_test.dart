@@ -90,4 +90,54 @@ void main() {
       c.dispose();
     }
   });
+
+  testWidgets('a profile live keeps the counts and hides comments and polls', (t) async {
+    for (final (lang, width) in [('en', 1080.0), ('ur', 990.0)]) {
+      await boot(t, lang: lang, width: width);
+      final db = FakeCameraDb();
+      final c = CameraLinkController(db, 'm1', pollEvery: const Duration(hours: 1));
+      await t.runAsync(() async {
+        await c.create(destinationId: 'd1', title: 'Lions vs Eagles');
+        db.rows['cam1']!['fans'] = serverFans;
+        db.rows['cam1']!['dest'] = {'kind': 'profile'};
+        await c.refresh();
+      });
+      expect(c.active!.onProfile, isTrue);
+
+      nav(t).push(MaterialPageRoute(
+          builder: (_) => FansScreen(controller: c, polls: () => [FanPoll('Who wins today?', ['Lions', 'Eagles'])])));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      check(t, '$lang fans on a profile');
+      // Viewers and reactions still come through.
+      expect(find.text('37'), findsOneWidget);
+      expect(find.text('52'), findsOneWidget);
+      // No comments, no comment menu, no comment box, no polls.
+      expect(find.byType(PopupMenuButton<String>), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byType(OutlinedButton), findsNothing);
+      expect(find.text(lang == 'en' ? 'Fan poll' : 'فین پول'), findsNothing);
+      if (lang == 'en') {
+        expect(find.text('Comments and polls need a Page'), findsOneWidget);
+        expect(find.text('2 Eagles all the way'), findsNothing);
+      }
+
+      nav(t).pop();
+      await t.pump(const Duration(seconds: 1));
+      c.dispose();
+    }
+  });
+
+  test('a link knows a profile from a Page, and an unknown kind shows everything', () {
+    CameraLink row(Object? dest) => CameraLink.fromRow({
+          'id': 'x', 'token': 'T', 'match_id': 'm', 'created_at': '2026-12-10T04:00:00Z', //
+          'dest': ?dest,
+        });
+    expect(row({'kind': 'profile'}).onProfile, isTrue);
+    expect(row({'kind': 'page'}).onProfile, isFalse);
+    expect(row(null).onProfile, isFalse);
+    // A later read without the kind keeps what it knew.
+    final l = row({'kind': 'profile'})..update({'state': 'live'});
+    expect(l.onProfile, isTrue);
+  });
 }

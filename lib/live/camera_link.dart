@@ -19,6 +19,10 @@ enum CameraStatus { waiting, live, reconnecting, lost, ended }
 class CameraLink {
   final String id, token, matchId;
   final String? destinationId;
+
+  /// Where the video goes: page, profile or group (from live_destinations).
+  /// Null when the app couldn't read it.
+  String? destinationKind;
   final DateTime createdAt;
   String state; // waiting | live | reconnecting | ended, as the camera page reports it
   Map<String, dynamic> camera; // device, height, kbps, fps, attempt, reconnects, error ...
@@ -98,6 +102,7 @@ class CameraLink {
     if (r['background'] is String) background = r['background'] as String;
     if (r['studio'] is Map) studio = Map<String, dynamic>.from(r['studio'] as Map);
     if (r['note'] is String) note = r['note'] as String;
+    if (r['dest'] case {'kind': final String k}) destinationKind = k;
     if (r['secure'] is bool) secure = r['secure'] as bool;
     if (r['approval'] is bool) approval = r['approval'] as bool;
     joinUntil = _time(r['join_until']) ?? joinUntil;
@@ -105,6 +110,12 @@ class CameraLink {
     if (r['director_name'] is String) directorName = r['director_name'] as String;
     directorSeenAt = _time(r['director_seen_at']) ?? directorSeenAt;
   }
+
+  /// The video goes on a person's profile. Facebook gives apps only the
+  /// counts there (viewers, reactions, how many comments): no comment text,
+  /// and no liking, answering or hiding comments, so no polls either. Pages
+  /// can do all of it.
+  bool get onProfile => destinationKind == 'profile';
 
   /// The director's phone hasn't been heard from for a minute (app closed,
   /// phone dead, no signal): any scorer's phone may carry on.
