@@ -1239,28 +1239,39 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     final p = inn.currentPartnership;
     final ready = !inn.needsBatter && !inn.needsBowler && !inn.isComplete;
 
-    Widget batterCell(BatterCard? c, bool isStriker) => InkWell(
-          onTap: c == null || isStriker ? null : () => _add(const SwapStrike()),
-          onLongPress: c == null ? null : () => _editPlayer(c.id),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Icon(isStriker ? Icons.radio_button_checked : Icons.radio_button_off,
-                  size: 20 * k, color: isStriker ? C.g700 : C.muted),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(c == null ? '—' : name(c.id),
-                    overflow: TextOverflow.ellipsis,
-                    style: T.inter(15, isStriker ? 700 : 400, C.ink)),
-              ),
-            ]),
-            const SizedBox(height: 4),
-            Text.rich(TextSpan(children: [
-              TextSpan(text: '${c?.runs ?? 0}', style: T.grotesk(24, 700, C.ink)),
-              TextSpan(text: ' (${c?.balls ?? 0})', style: T.sub),
-            ])),
-            Text('SR ${(c?.strikeRate ?? 0).toStringAsFixed(1)}', style: T.sub),
-          ]),
-        );
+    // Sideways and live the players take less height, so the keypad keeps
+    // its room: no strike rate ([sr] false), or name and runs on one line
+    // ([line]) on a short phone.
+    Widget batterCell(BatterCard? c, bool isStriker, {bool line = false, bool sr = true}) {
+      final mark = Icon(isStriker ? Icons.radio_button_checked : Icons.radio_button_off,
+          size: (line ? 18 : 20) * k, color: isStriker ? C.g700 : C.muted);
+      final who = Text(c == null ? '—' : name(c.id),
+          overflow: TextOverflow.ellipsis,
+          maxLines: 1,
+          style: T.inter(line ? 14 : 15, isStriker ? 700 : 400, C.ink));
+      final runs = Text.rich(
+        TextSpan(children: [
+          TextSpan(text: '${c?.runs ?? 0}', style: T.grotesk(line ? 18 : 24, 700, C.ink)),
+          TextSpan(text: ' (${c?.balls ?? 0})', style: T.sub),
+        ]),
+        maxLines: 1,
+      );
+      return InkWell(
+        onTap: c == null || isStriker ? null : () => _add(const SwapStrike()),
+        onLongPress: c == null ? null : () => _editPlayer(c.id),
+        child: line
+            ? Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(children: [mark, const SizedBox(width: 5), Flexible(child: who), const SizedBox(width: 6), runs]),
+              )
+            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [mark, const SizedBox(width: 6), Flexible(child: who)]),
+                const SizedBox(height: 4),
+                runs,
+                if (sr) Text('SR ${(c?.strikeRate ?? 0).toStringAsFixed(1)}', style: T.sub),
+              ]),
+      );
+    }
 
     final land = MediaQuery.of(context).orientation == Orientation.landscape;
     final streaming = _streamingThis;
@@ -1393,22 +1404,54 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
       ),
     ]);
 
-    final batterBowler = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Expanded(child: batterCell(striker, true)),
-      Expanded(child: batterCell(non, false)),
-      Expanded(
-        // The whole cell is the tap target, big enough for a thumb.
-        child: InkWell(
-          onTap: inn.bowler == null ? null : () => _editPlayer(inn.bowler!),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(name(inn.bowler), style: T.inter(15, 400, C.ink), overflow: TextOverflow.ellipsis),
-            const SizedBox(height: 4),
-            Text('${bowler?.wickets ?? 0}-${bowler?.runs ?? 0}', style: T.grotesk(land ? 20 : 24, 700, C.ink)),
-            Text('(${bowler?.overs(bpo) ?? '0'} ov)', style: T.sub),
-          ]),
-        ),
-      ),
-    ]);
+    // The whole cell is the tap target, big enough for a thumb.
+    Widget bowlerCell({bool line = false, bool sr = true}) {
+      final figures = Text.rich(
+        TextSpan(children: [
+          TextSpan(
+              text: '${bowler?.wickets ?? 0}-${bowler?.runs ?? 0}',
+              style: T.grotesk(line ? 18 : (land ? 20 : 24), 700, C.ink)),
+          TextSpan(text: ' (${bowler?.overs(bpo) ?? '0'})', style: T.sub),
+        ]),
+        maxLines: 1,
+      );
+      return InkWell(
+        onTap: inn.bowler == null ? null : () => _editPlayer(inn.bowler!),
+        child: line
+            ? Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                  Flexible(
+                    child: Text(name(inn.bowler),
+                        style: T.inter(14, 400, C.ink), overflow: TextOverflow.ellipsis, maxLines: 1),
+                  ),
+                  const SizedBox(width: 6),
+                  figures,
+                ]),
+              )
+            : Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text(name(inn.bowler), style: T.inter(15, 400, C.ink), overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 4),
+                if (sr) ...[
+                  Text('${bowler?.wickets ?? 0}-${bowler?.runs ?? 0}', style: T.grotesk(land ? 20 : 24, 700, C.ink)),
+                  Text('(${bowler?.overs(bpo) ?? '0'} ov)', style: T.sub),
+                ] else
+                  figures,
+              ]),
+      );
+    }
+
+    Widget players({bool line = false, bool sr = true}) => Row(
+          crossAxisAlignment: line ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+          children: [
+            Expanded(child: batterCell(striker, true, line: line, sr: sr)),
+            if (line) const SizedBox(width: 8),
+            Expanded(child: batterCell(non, false, line: line, sr: sr)),
+            if (line) const SizedBox(width: 8),
+            Expanded(child: bowlerCell(line: line, sr: sr)),
+          ],
+        );
+    final batterBowler = players();
 
     final needText = inn.runsNeeded != null && inn.ballsLeft != null
         ? '${m.team(batSide)} ${context.tr('need', {'r': inn.runsNeeded!, 'b': inn.ballsLeft!})}'
@@ -1540,8 +1583,11 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
         AppCard(padding: const EdgeInsets.fromLTRB(12, 6, 12, 6), child: batterBowler);
 
     if (land && streaming) {
-      // Sideways and live: the picture stays clear on the left with its
-      // controls under it; everything for scoring is on the right.
+      // Sideways and live: everything about the picture on the left (the
+      // picture, its controls and the stream graphics), everything for
+      // scoring on the right. The keypad always keeps three rows a thumb can
+      // hit: the picture gets smaller first, the players go on one line, and
+      // on a very short phone the cards above the keypad scroll.
       return Scaffold(
         appBar: appBar,
         backgroundColor: C.ground,
@@ -1553,32 +1599,48 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
                 child: LayoutBuilder(builder: (context, box) {
-                  const controlsH = 48.0;
-                  final vidW = [box.maxWidth * .6, (box.maxHeight - controlsH - 8) * 16 / 9]
-                      .reduce((a, b) => a < b ? a : b)
-                      .clamp(200.0, 900.0);
+                  const controlsH = 40.0, railH = 56.0;
+                  final picH = box.maxHeight - controlsH - 8 - (rail == null ? 0 : railH + 6);
+                  final leftW = (picH * 16 / 9).clamp(box.maxWidth * .38, box.maxWidth * .5).toDouble();
+                  final keypadMin = 3 * 46 * k + 8;
+                  // Players on two lines while the keypad still gets rows of
+                  // about 56 × k; on one line on a shorter phone.
+                  final roomy = box.maxHeight >= 345 * k;
                   return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     SizedBox(
-                      width: vidW,
+                      width: leftW,
                       child: Column(children: [
-                        const LivePreview(),
+                        const Flexible(child: LivePreview()),
                         const SizedBox(height: 8),
-                        SizedBox(height: controlsH, child: LiveControls(onStop: _endStream)),
+                        LiveControls(onStop: _endStream),
+                        if (rail != null) ...[
+                          const SizedBox(height: 6),
+                          ClipRRect(borderRadius: BorderRadius.circular(12), child: rail),
+                        ],
                       ]),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        scoreCard,
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxHeight: math.max(0.0, box.maxHeight - keypadMin - 6)),
+                          child: SingleChildScrollView(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                              scoreCard,
+                              const SizedBox(height: 6),
+                              prompt ??
+                                  AppCard(
+                                    padding: roomy
+                                        ? const EdgeInsets.fromLTRB(12, 6, 12, 6)
+                                        : const EdgeInsets.symmetric(horizontal: 10),
+                                    child: players(line: !roomy, sr: false),
+                                  ),
+                              const SizedBox(height: 6),
+                              thisOverRow,
+                            ]),
+                          ),
+                        ),
                         const SizedBox(height: 6),
-                        playersCard,
-                        const SizedBox(height: 6),
-                        thisOverRow,
-                        const SizedBox(height: 6),
-                        if (rail != null) ...[
-                          ClipRRect(borderRadius: BorderRadius.circular(12), child: rail),
-                          const SizedBox(height: 6),
-                        ],
                         Expanded(child: keypad),
                       ]),
                     ),
