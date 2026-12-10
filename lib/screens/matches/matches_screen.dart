@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/app_state.dart';
@@ -7,6 +6,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/match_card.dart';
 import '../../widgets/pro_gate.dart';
 import '../players/player_screens.dart';
 import '../teams/teams_screens.dart';
@@ -227,9 +227,8 @@ class _MatchesScreenState extends State<MatchesScreen> {
   }
 }
 
-/// A scheduled match: date on the left, teams, time, ground and rules, its
-/// tournament and stage, what it still needs, Start, and a menu for
-/// everything else.
+/// A scheduled match on the standard card: what it still needs as tags,
+/// who is coming, Start, and a menu for everything else.
 class UpcomingMatchCard extends StatelessWidget {
   final MatchRecord match;
   const UpcomingMatchCard({super.key, required this.match});
@@ -243,102 +242,46 @@ class UpcomingMatchCard extends StatelessWidget {
     final f = t?.fixtures.where((x) => x.id == m.fixtureId).firstOrNull;
     final coming = m.availability.values.where((v) => v == 'yes').length;
     final known = m.teamA.isNotEmpty && m.teamB.isNotEmpty;
-    TextStyle team(bool empty) => empty ? T.inter(16, 600, C.muted) : T.inter(16, 700, C.ink);
-    final tags = <Widget>[
-      if (t != null) _Tag('${t.name}${f == null ? '' : ' · ${fixtureTitle(t, f)}'}', C.dueBg, C.dueFg, icon: Icons.emoji_events_outlined),
-      if (m.kind == 'practice') _Tag(context.tr('practice'), const Color(0xFFE3ECFB), C.four),
+    final kind = m.kind == 'practice' ? context.tr('practice') : m.format;
+    final data = MatchCardData.ofMatch(context, s, m,
+        topLine: [kind, if (t != null) t.name, if (t != null && f != null) fixtureTitle(t, f)].join(' · '));
+    final tags = <MatchTag>[
       if (m.teamA.isEmpty || m.teamB.isEmpty)
-        _Tag(context.tr(m.teamA.isEmpty && m.teamB.isEmpty ? 'pick_teams' : 'pick_team_x', {'x': m.teamA.isEmpty ? 'A' : 'B'}),
+        MatchTag(context.tr(m.teamA.isEmpty && m.teamB.isEmpty ? 'pick_teams' : 'pick_team_x', {'x': m.teamA.isEmpty ? 'A' : 'B'}),
             C.dueBg, C.dueFg),
-      if (noDate) _Tag(context.tr('needs_a_date'), C.dueBg, C.dueFg),
+      if (noDate) MatchTag(context.tr('needs_a_date'), C.dueBg, C.dueFg),
       if (!noDate && m.startsAt.isBefore(DateTime.now().subtract(const Duration(hours: 6))))
-        _Tag(context.tr('overdue_tag'), C.overBg, C.overFg),
+        MatchTag(context.tr('overdue_tag'), C.overBg, C.overFg),
+      ...[
+        '${m.overs} ${context.tr('ov')}',
+        context.tr(m.ballType == 'hard' ? 'hard' : 'tape'),
+      ].map((x) => MatchTag(x, C.voidBg, C.muted)),
     ];
-    return AppCard(
-      padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+    return StandardMatchCard(
+      data: data.copyWith(tags: [...data.tags, ...tags]),
       onTap: () => openMatchActions(context, m),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(
-          width: 54,
-          child: Column(children: [
-            if (noDate) ...[
-              Text('—', style: T.grotesk(18, 700, C.muted)),
-              Text(context.tr('no_date_short'), style: T.inter(12, 500, C.muted), textAlign: TextAlign.center),
-            ] else ...[
-              Text(DateFormat.E(s.lang).format(m.startsAt), style: T.inter(13, 600, C.muted)),
-              Text(DateFormat.d(s.lang).format(m.startsAt), style: T.grotesk(20, 700, C.ink)),
-              Text(DateFormat.MMM(s.lang).format(m.startsAt), style: T.inter(12, 500, C.muted)),
-            ],
-          ]),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text.rich(
-              TextSpan(children: [
-                TextSpan(text: m.teamA.isEmpty ? context.tr('not_decided') : m.teamA, style: team(m.teamA.isEmpty)),
-                TextSpan(text: '  ${context.tr('vs')}  ', style: T.inter(13, 500, C.muted)),
-                TextSpan(text: m.teamB.isEmpty ? context.tr('not_decided') : m.teamB, style: team(m.teamB.isEmpty)),
-              ]),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 2),
-            Text(
-              [
-                noDate ? context.tr('time_not_set') : clockText(s.lang, m.startsAt),
-                m.ground.isEmpty ? context.tr('ground_not_set') : m.ground,
-                '${m.overs} ${context.tr('ov')}',
-                context.tr(m.ballType == 'hard' ? 'hard' : 'tape'),
-              ].join(' · '),
-              style: T.sub,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            if (tags.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Wrap(spacing: 6, runSpacing: 4, children: tags),
-            ],
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(child: Text(context.tr('n_coming', {'n': coming}), style: T.sub)),
-              if (m.kind == 'match')
-                FilledButton(
-                  style: FilledButton.styleFrom(minimumSize: const Size(80, 38), padding: const EdgeInsets.symmetric(horizontal: 14)),
-                  onPressed: known
-                      ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => NewMatchScreen(existing: m)))
-                      : null,
-                  child: Text(context.tr('start')),
-                ),
-            ]),
-          ]),
-        ),
+      action: Row(children: [
+        Expanded(child: Text(context.tr('n_coming', {'n': coming}), style: T.sub)),
         IconButton(
           tooltip: context.tr('more_options'),
-          icon: const Icon(Icons.more_vert),
+          icon: const Icon(Icons.more_vert, color: C.muted),
           onPressed: () => openMatchActions(context, m),
         ),
+        if (m.kind == 'match')
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(80, 38), padding: const EdgeInsets.symmetric(horizontal: 14)),
+            onPressed: known
+                ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => NewMatchScreen(existing: m)))
+                : null,
+            child: Text(context.tr('start')),
+          ),
       ]),
     );
   }
 }
 
-class _Tag extends StatelessWidget {
-  final String text;
-  final Color bg, fg;
-  final IconData? icon;
-  const _Tag(this.text, this.bg, this.fg, {this.icon});
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 4)],
-          Flexible(child: Text(text, style: T.inter(12, 600, fg), overflow: TextOverflow.ellipsis)),
-        ]),
-      );
-}
-
+/// A live or finished match on the standard card. Tap: the scorer while
+/// live, the result once done.
 class MatchCard extends StatelessWidget {
   final MatchRecord match;
   const MatchCard({super.key, required this.match});
@@ -347,93 +290,15 @@ class MatchCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final m = match;
-    String scoreFor(String side) {
-      if (m.isManual) return m.manualScore!['winner'] == 'nr' ? '' : m.manualLine(side);
-      for (var n = 0; n < m.innings.length; n++) {
-        if (m.battingSide(n) == side) {
-          final i = m.inningsAt(n);
-          return '${i.score}/${i.wickets} (${i.oversText})';
-        }
-      }
-      return m.status == MatchStatus.upcoming ? '' : context.tr('yet_to_bat');
-    }
-
-    final when = matchNoDate(m) ? context.tr('date_not_set') : DateFormat('EEE d MMM · h:mm a', s.lang).format(m.startsAt);
-    final tag = m.kind == 'practice' ? context.tr('practice') : m.format;
-    return AppCard(
-      onTap: () {
-        final page = switch (m.status) {
-          MatchStatus.live => ScoringScreen(matchId: m.id),
-          MatchStatus.completed => MatchResultScreen(matchId: m.id),
-          MatchStatus.upcoming => null,
-        };
-        if (page == null) {
-          openMatchActions(context, m);
-          return;
-        }
-        Navigator.push(context, MaterialPageRoute(builder: (_) => page));
-      },
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(
-              child: Text([tag, if (m.ground.isNotEmpty) m.ground, when].join(' · '),
-                  style: T.sub, maxLines: 1, overflow: TextOverflow.ellipsis)),
-          if (m.isManual) Padding(
-            padding: const EdgeInsets.only(left: 6),
-            child: StatusBadge(context.tr('result_only_tag'), BadgeKind.voided),
-          ),
-          if (m.status == MatchStatus.live) const StatusBadge.live(),
-        ]),
-        const SizedBox(height: 8),
-        for (final side in ['A', 'B'])
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Row(children: [
-              Expanded(child: Text(m.team(side).isEmpty ? context.tr('not_decided') : m.team(side), style: T.title)),
-              Text(scoreFor(side), style: T.grotesk(15, 700, C.ink)),
-            ]),
-          ),
-        if (m.result.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Text(m.result, style: T.inter(13, 600, C.g700)),
-        ] else if (m.status == MatchStatus.live && m.innings.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Text(_liveLine(context, m), style: T.sub),
-        ] else if (m.status == MatchStatus.upcoming) ...[
-          const SizedBox(height: 8),
-          Row(children: [
-            Expanded(
-              child: Text(
-                  '${m.availability.values.where((v) => v == 'yes').length} ${context.tr('coming')}',
-                  style: T.sub),
-            ),
-            if (m.kind == 'match')
-              FilledButton(
-                style: FilledButton.styleFrom(minimumSize: const Size(80, 40)),
-                onPressed: () => Navigator.push(
-                    context, MaterialPageRoute(builder: (_) => NewMatchScreen(existing: m))),
-                child: Text(context.tr('start')),
-              ),
-          ]),
-        ],
-      ]),
+    if (m.status == MatchStatus.upcoming) return UpcomingMatchCard(match: m);
+    return StandardMatchCard(
+      data: MatchCardData.ofMatch(context, s, m),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => m.status == MatchStatus.live ? ScoringScreen(matchId: m.id) : MatchResultScreen(matchId: m.id),
+        ),
+      ),
     );
-  }
-
-  String _liveLine(BuildContext context, MatchRecord m) {
-    final n = m.innings.length - 1;
-    final i = m.inningsAt(n);
-    final so = MatchRecord.isSuperOver(n) ? '${context.tr('super_over')} · ' : '';
-    if (n.isOdd && i.runsNeeded != null && i.ballsLeft != null) {
-      return '$so${m.team(m.battingSide(n))} ${context.tr('need', {'r': i.runsNeeded!, 'b': i.ballsLeft!})}';
-    }
-    if (so.isNotEmpty) return '$so${m.team(m.battingSide(n))} ${i.score}/${i.wickets} (${i.oversText})';
-    final parts = <String>[];
-    for (final id in [i.striker, i.nonStriker]) {
-      if (id == null) continue;
-      final c = i.batters[id]!;
-      parts.add('${m.playerName(id)} ${c.runs}*');
-    }
-    return parts.join(', ');
   }
 }
