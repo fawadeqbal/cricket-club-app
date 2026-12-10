@@ -1,6 +1,6 @@
 # Connecting Supabase
 
-> **Status:** the project `anyrtgkbfhvmkgavyamw` (https://anyrtgkbfhvmkgavyamw.supabase.co) has all three migrations applied, and the CI builds of the APK and the admin point at it. Steps 3 and 6.2 below (email code template, first platform admin) are still done by hand.
+> **Status:** the project `anyrtgkbfhvmkgavyamw` (https://anyrtgkbfhvmkgavyamw.supabase.co) has the migrations applied, and the CI builds of the APK and the admin point at it. Steps 3 and 6.2 below (email code template, first platform admin) are still done by hand.
 
 The app runs without a backend: on first launch, **Try with demo data** opens a sample club stored on the phone. To use real, shared data, connect a Supabase project.
 
@@ -79,20 +79,29 @@ Either:
 
 ## 6. Admin panel (SaaS owner)
 
-The admin panel is a web app in the same repo (`lib/admin/`). It is deployed to GitHub Pages on every push to `main` by the *Admin panel (web)* workflow, at `https://cricket.fawadiqbal.dev/admin/`. Without Supabase it shows demo data.
+The admin panel is a web app in the same repo ([`admin_web/`](../admin_web/README.md), Next.js). Every push to `main` builds it into the website at `https://cricket.fawadiqbal.dev/admin/` (the *Website* workflow). Built without Supabase keys it shows sample data.
 
-1. Sign in once (in the app or the admin) with your email so your user exists.
-2. Make yourself a platform admin in the SQL editor:
+1. Apply [`20261231000000_admin_panel.sql`](../supabase/migrations/20261231000000_admin_panel.sql): admin edit rights, the dashboard numbers, streams and the audit log.
+2. Sign in once in the app with your email so your user exists.
+3. Make yourself a platform admin in the SQL editor:
    ```sql
    insert into platform_admins (user_id, role)
    select id, 'owner' from auth.users where email = 'you@example.com';
    ```
-   Roles: `owner` (everything), `billing` (plans, payments, trials), `support` (read, notes, suspend).
-3. Open the admin, go to *Settings > Backend*, paste the same URL and anon key (or add the repo secrets so the build has them), reload and sign in with the email code.
+   After that, add other admins from the panel (*Team › Admins*). Roles: `owner` (everything, including prices, payment accounts, the download link, admins and deleting a club), `billing` (Pro, trials, payments, voiding money entries), `support` (clubs, members, players, teams, matches, tournaments, streams, announcements). Every admin can see everything; the roles limit changes, and the database enforces them.
+4. Open `/admin/` and sign in with the email code.
 
-What it does: dashboard (clubs, paying Pro, trials, MRR, activity), a clubs table with search and filters, a club panel (give Pro, extend trial, move to Free, record a manual payment, support notes, suspend or reactivate), billing history, plan prices and limits, announcements shown in the app, and the audit log. A suspended club becomes read-only for its members; this is enforced by RLS.
+What it covers: dashboard, live now, clubs and a page per club (owner, plan, members, matches, tournaments, teams, payments, billing, notes; Give Pro, trials, record a payment, suspend, delete), members, players, teams, matches, tournaments, streams and cameras (stop a stream), payments to check (receipt, approve or reject), billing history, plans and prices, payment accounts, club fees and funds (void an entry), announcements, website and download link, admins and the audit log. A suspended club becomes read-only for its members; this is enforced by RLS.
 
-Run it locally with `flutter run -d chrome -t lib/admin/admin_main.dart`.
+Run it locally:
+
+```bash
+cd admin_web && npm ci
+npm run dev                      # sample data on http://localhost:3001
+NEXT_PUBLIC_SUPABASE_URL=https://<ref>.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY=<publishable key> npm run dev
+```
+
+Test the database side on a local copy (Postgres 16): `supabase/tests/run_local.sh` applies every migration and checks what each admin role can and can't do; `admin_web/scripts/db-test.sh` runs the panel's own Supabase code against it.
 
 ## How sync works
 

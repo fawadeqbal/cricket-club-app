@@ -8,13 +8,13 @@ Every push to `main` builds the APK and publishes it under **Releases** (latest:
 
 ## Website
 
-The marketing site is at https://cricket.fawadiqbal.dev/ (Urdu: `/ur/`), built from `web_site/`. Every Download button, the `/download` short link and the "Get the app" buttons on public match pages use the download link set in the admin panel under **Settings › Website and app download** (Supabase `app_settings`). Plan prices and limits on the site come from the Plans page.
+The marketing site is at https://cricket.fawadiqbal.dev/ (Urdu: `/ur/`), built from `web_site/`. Every Download button, the `/download` short link and the "Get the app" buttons on public match pages use the download link set in the admin panel under **Website and download** (Supabase `app_settings`). Plan prices and limits on the site come from the Plans page.
 
 ## Admin panel (SaaS)
 
-A web admin for running the app as a service: dashboard (clubs, paying Pro, trials, MRR, activity), clubs table with search and filters, per-club actions (give Pro, extend trial, move to Free, record payment, notes, suspend), billing, plans, announcements and the audit log. Every push to `main` deploys it to GitHub Pages: https://cricket.fawadiqbal.dev/admin/ (demo data until Supabase is connected). Setup: [docs/SUPABASE.md](docs/SUPABASE.md#6-admin-panel-saas-owner).
+A back office for running the app as a service, in [`admin_web/`](admin_web/README.md) (Next.js, the same design system as the Vibe admin): dashboard, live now, clubs with a page per club, members, players, teams, matches, tournaments, streams, payments to check, billing, plans and prices, payment accounts, club fees and funds, announcements, the website's download link, admins with roles, and the audit log. Every list can be searched and filtered, and every record can be added, changed or deleted from the panel. Every push to `main` deploys it with the website: https://cricket.fawadiqbal.dev/admin/. Setup: [docs/SUPABASE.md](docs/SUPABASE.md#6-admin-panel-saas-owner).
 
-![Admin dashboard](test/shots/admin_dashboard.png)
+![Admin dashboard](admin_web/docs/dashboard.png)
 
 ## Modules
 
@@ -43,8 +43,9 @@ lib/
   data/         AppState, LocalRepository (demo), SupabaseRepository (+ outbox), demo seed
   services/     PDF, Excel, PNG export, sharing, WhatsApp
   screens/      auth, home, money, matches, tournaments, more
-  admin/        SaaS admin web app (entry: admin_main.dart)
+admin_web/      SaaS admin panel (Next.js), deployed at /admin/
 supabase/migrations/   schema, RLS, helper functions, platform admin
+supabase/tests/        migrations and admin rights on a local Postgres
 docs/SUPABASE.md       how to connect Supabase
 ```
 
@@ -54,7 +55,7 @@ docs/SUPABASE.md       how to connect Supabase
 flutter pub get
 flutter test --exclude-tags screenshots
 flutter run
-flutter run -d chrome -t lib/admin/admin_main.dart   # admin panel
+cd admin_web && npm ci && npm run dev   # admin panel, sample data
 # re-render screenshots in test/shots/
 flutter test test/screenshot_test.dart --update-goldens
 ```

@@ -3,7 +3,7 @@ name: Website (marketing site, admin panel and public match pages)
 # Builds the GitHub Pages site:
 #   /                 marketing site (web_site/), /ur/ in Urdu
 #   /download/        redirects to the APK link set in the admin panel
-#   /admin/           platform admin panel (Flutter web)
+#   /admin/           platform admin panel (admin_web/, Next.js static export)
 #   /m/<code>         public live scorecard for a match
 #   /t/<code>         public tournament page
 # Every 10 minutes it also writes a page with a WhatsApp link preview (title,
@@ -44,39 +44,38 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The admin panel only changes when the Dart code does, so scheduled
-      # runs reuse the last build instead of setting up Flutter.
-      - name: Cached admin build
-        id: admin
-        uses: actions/cache@v4
-        with:
-          path: build/admin-web
-          key: admin-web-root-admin-${{ hashFiles('lib/**', 'web/**', 'pubspec.yaml', 'pubspec.lock') }}
-
-      - if: steps.admin.outputs.cache-hit != 'true'
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.38.5'
-          channel: stable
-          cache: true
-      # The publishable key is meant to ship in clients (row-level security
-      # protects the data). Override with SUPABASE_URL / SUPABASE_ANON_KEY
-      # secrets or variables.
-      - name: Build admin web app
-        if: steps.admin.outputs.cache-hit != 'true'
-        run: |
-          flutter pub get
-          flutter build web --release -t lib/admin/admin_main.dart \
-            --base-href /admin/ \
-            --dart-define=SUPABASE_URL=$SUPABASE_URL \
-            --dart-define=SUPABASE_ANON_KEY=$SUPABASE_KEY
-          rm -rf build/admin-web && cp -r build/web build/admin-web
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: tool/public_site/package-lock.json
+          cache-dependency-path: |
+            tool/public_site/package-lock.json
+            admin_web/package-lock.json
+
+      # The admin panel only changes when admin_web/ does, so scheduled runs
+      # reuse the last build.
+      - name: Cached admin build
+        id: admin
+        uses: actions/cache@v4
+        with:
+          path: admin_web/out
+          key: admin-next-${{ env.PAGES_DOMAIN }}-${{ hashFiles('admin_web/src/**', 'admin_web/public/**', 'admin_web/package-lock.json', 'admin_web/next.config.ts', 'admin_web/postcss.config.mjs', 'admin_web/tsconfig.json') }}
+
+      # The publishable key is meant to ship in clients (row-level security
+      # protects the data). Override with SUPABASE_URL / SUPABASE_ANON_KEY
+      # secrets or variables.
+      - name: Build admin panel
+        if: steps.admin.outputs.cache-hit != 'true'
+        env:
+          BASE_PATH: /admin
+          NEXT_PUBLIC_BASE_PATH: /admin
+          NEXT_PUBLIC_SITE_URL: https://${{ env.PAGES_DOMAIN }}/
+          NEXT_PUBLIC_SUPABASE_URL: ${{ env.SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ env.SUPABASE_KEY }}
+          NEXT_TELEMETRY_DISABLED: 1
+        run: |
+          npm ci --prefix admin_web --no-audit --no-fund
+          npm run build --prefix admin_web
 
       - name: Build marketing site, public pages and link previews
         env:
@@ -87,9 +86,10 @@ jobs:
           CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL }}
         run: |
           npm ci --prefix tool/public_site --no-audit --no-fund
-          rm -rf site && mkdir site && cp -r build/admin-web site/admin
+          rm -rf site && mkdir site && cp -r admin_web/out site/admin
           node tool/public_site/build.mjs site
           echo "$PAGES_DOMAIN" > site/CNAME
+          touch site/.nojekyll  # serve admin/_next/ as it is
 
       # Scheduled runs deploy only when a public page changed.
       - name: Anything new?
