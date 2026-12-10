@@ -12,6 +12,7 @@ import '../models/models.dart';
 import '../public/public_card.dart';
 import '../stats/stats.dart';
 import '../tournament/bracket.dart';
+import 'account_security.dart';
 import 'fees.dart';
 import 'seed.dart' show newId;
 import 'local_repository.dart';
@@ -43,6 +44,21 @@ class AppState extends ChangeNotifier {
   bool get offline => repo?.behind ?? false;
 
   AppLifecycleListener? _life;
+
+  /// Devices and sign-ins ("Security & devices"). Null without a server.
+  SecurityApi? security;
+
+  /// Other devices that signed in for the first time and that nobody has
+  /// answered "Was this you?" for.
+  List<DeviceSession> signInAlerts = const [];
+
+  /// Ask "Was this you?" when a new device signs in (a setting on this phone).
+  bool signInAlertsOn = true;
+
+  /// This device was signed out from another device (or by support): the
+  /// sign-in screen says so.
+  bool signedOutElsewhere = false;
+  Timer? _beat;
   DateTime? _lastRefresh;
   bool _refreshing = false;
 
@@ -60,6 +76,7 @@ class AppState extends ChangeNotifier {
       onResume: () {
         // Back in the app: send anything waiting and pick up others' changes.
         repo?.sync();
+        checkIn();
         final last = _lastRefresh;
         if (last == null || DateTime.now().difference(last) > const Duration(seconds: 30)) {
           _refreshInBackground();
@@ -73,11 +90,14 @@ class AppState extends ChangeNotifier {
     );
     final p = await SharedPreferences.getInstance();
     lang = p.getString('lang') ?? 'en';
+    signInAlertsOn = p.getBool('signin_alerts') ?? true;
     await Env.load();
     try {
       if (Env.hasSupabase) {
         await Supabase.initialize(url: Env.supabaseUrl, publishableKey: Env.supabaseAnonKey);
         supabaseReady = true;
+        security ??= SupabaseSecurity();
+        if (SupabaseAuth.user != null) _startBeat();
         if (SupabaseAuth.user == null) {
           if (p.getBool('demo') == true) {
             await _open(LocalRepository());
@@ -278,6 +298,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> afterSignIn() async {
+    signedOutElsewhere = false;
+    _startBeat();
     final p = await SharedPreferences.getInstance();
     await _pickClub(p.getString('club_id'));
     notifyListeners();
@@ -305,12 +327,89 @@ class AppState extends ChangeNotifier {
     await p.remove('club_id');
     await p.remove('demo');
     await p.remove(_kMyClubs);
-    if (supabaseReady && SupabaseAuth.user != null) await SupabaseAuth.signOut();
+    _beat?.cancel();
+    _beat = null;
+    signInAlerts = const [];
+    if (supabaseReady && SupabaseAuth.user != null) {
+      if (!signedOutElsewhere) {
+        try {
+          await security?.noteSignOut().timeout(const Duration(seconds: 5));
+        } catch (_) {}
+      }
+      try {
+        await SupabaseAuth.signOut();
+      } catch (_) {
+        // Ended elsewhere: the server has no session to end. This phone
+        // forgets it anyway.
+      }
+    }
     stage = Stage.welcome;
     repo?.close();
     repo = null;
     _snap = null;
     notifyListeners();
+  }
+
+  // ------------------------------------------------------------ devices
+
+  /// Checks in now, then every minute while the app is open.
+  void _startBeat() {
+    _beat?.cancel();
+    _beat = Timer.periodic(const Duration(minutes: 1), (_) => checkIn());
+    checkIn();
+  }
+
+  /// Tells the server this device is in use. If the session was ended from
+  /// another device, signs out here; else picks up "Was this you?" alerts.
+  Future<void> checkIn() async {
+    final api = security;
+    if (api == null || !supabaseReady) return;
+    if (SupabaseAuth.user == null) {
+      // The server refused to refresh the sign-in: it was ended elsewhere.
+      if (connected) {
+        signedOutElsewhere = true;
+        await signOut();
+      }
+      return;
+    }
+    try {
+      final r = await api.touch();
+      if (r.ended) {
+        signedOutElsewhere = true;
+        await signOut();
+        return;
+      }
+      signInAlerts = r.alerts;
+      notifyListeners();
+    } catch (_) {
+      // Offline, or an older server without devices: try again later.
+    }
+  }
+
+  /// "Yes, it was me" / "No, sign it out".
+  Future<void> answerAlert(DeviceSession d, {required bool itWasMe}) async {
+    final api = security;
+    if (api == null) return;
+    if (itWasMe) {
+      await api.confirm(d.id);
+    } else {
+      await api.endSession(d.id, notMe: true);
+    }
+    signInAlerts = [for (final a in signInAlerts) if (a.id != d.id) a];
+    notifyListeners();
+  }
+
+  void dropAlert(String id) {
+    if (!signInAlerts.any((a) => a.id == id)) return;
+    signInAlerts = [for (final a in signInAlerts) if (a.id != id) a];
+    notifyListeners();
+  }
+
+  Future<void> setSignInAlerts(bool on) async {
+    signInAlertsOn = on;
+    notifyListeners();
+    final p = await SharedPreferences.getInstance();
+    await p.setBool('signin_alerts', on);
   }
 
   /// Deletes the account on the server, then clears this phone like sign out.

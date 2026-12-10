@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/env.dart';
+import '../../data/account_security.dart' show kAppVersion;
 import '../../data/app_state.dart';
 import '../../data/supabase_repository.dart';
 import '../../l10n/strings.dart';
@@ -21,6 +22,7 @@ import 'exports_screen.dart';
 import 'facebook_live_screen.dart';
 import 'notifications_screen.dart';
 import 'pro_screen.dart';
+import 'security_screen.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -94,6 +96,17 @@ class MoreScreen extends StatelessWidget {
         ]),
         const SizedBox(height: 12),
         ListGroup(children: [
+          if (s.connected && s.security != null)
+            ListRow(
+              leading: IconCircle(Icons.verified_user_outlined,
+                  bg: s.signInAlerts.isEmpty ? C.g100 : C.dueBg, fg: s.signInAlerts.isEmpty ? C.g700 : C.dueFg),
+              title: context.tr('sec_title'),
+              subtitle: s.signInAlerts.isEmpty
+                  ? context.tr('sec_row_sub')
+                  : context.tr('sec_row_new', {'d': deviceTitle(context, s.signInAlerts.first)}),
+              trailing: const Icon(Icons.chevron_right, color: C.muted),
+              onTap: () => open(const SecurityScreen()),
+            ),
           ListRow(
             leading: const IconCircle(Icons.translate),
             title: context.tr('language'),
@@ -191,7 +204,7 @@ class MoreScreen extends StatelessWidget {
             child: Text(context.tr('delete_account')),
           ),
         const SizedBox(height: 8),
-        Text('Cricket Club Manager 1.0.0', style: T.help, textAlign: TextAlign.center),
+        Text('Cricket Club Manager $kAppVersion', style: T.help, textAlign: TextAlign.center),
       ]),
     );
   }

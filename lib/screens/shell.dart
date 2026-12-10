@@ -7,6 +7,7 @@ import 'home/home_screen.dart';
 import 'matches/matches_screen.dart';
 import 'money/ledger_screen.dart';
 import 'more/more_screen.dart';
+import 'more/security_screen.dart';
 import 'tournaments/tournaments_screen.dart';
 
 /// Bottom navigation with five tabs: Home, Money, Matches, Tournaments, More.
@@ -22,9 +23,26 @@ class _ShellState extends State<Shell> {
   int index = 0;
   void go(int i) => setState(() => index = i);
 
+  /// Devices already asked about while the app is open, so "Was this you?"
+  /// comes once per device even if the sheet is closed without an answer.
+  final _asked = <String>{};
+  bool _asking = false;
+
+  void _maybeAsk(AppState s) {
+    if (_asking || !s.signInAlertsOn) return;
+    final next = s.signInAlerts.where((d) => !_asked.contains(d.id)).firstOrNull;
+    if (next == null) return;
+    _asking = true;
+    _asked.add(next.id);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (mounted) await askWasThisYou(context, next);
+      _asking = false;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    context.watch<AppState>();
+    _maybeAsk(context.watch<AppState>());
     return Scaffold(
       body: IndexedStack(index: index, children: const [
         HomeScreen(),
