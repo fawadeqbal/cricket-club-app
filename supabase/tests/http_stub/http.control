@@ -1,0 +1,3 @@
+comment = 'local stub of pgsql-http for migration tests'
+default_version = '1.6'
+relocatable = true

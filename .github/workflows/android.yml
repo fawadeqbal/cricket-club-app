@@ -9,8 +9,11 @@ on:
       - 'web_public/**'
       - 'web_site/**'
       - 'tool/public_site/**'
+      - 'admin_web/**'
+      - 'supabase/tests/**'
       - 'docs/**'
       - '.github/workflows/admin-web.yml'
+      - '.github/workflows/admin-panel.yml'
       - '.github/workflows/public-smoke.yml'
   pull_request:
   workflow_dispatch:

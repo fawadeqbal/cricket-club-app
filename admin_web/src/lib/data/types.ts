@@ -1,0 +1,346 @@
+/** What the panel works with. Field names follow the Supabase columns, in camelCase. */
+
+export type PlanId = "free" | "pro";
+export type ClubStatus = "active" | "suspended";
+
+export interface Club {
+  id: string;
+  name: string;
+  city: string;
+  plan: PlanId;
+  status: ClubStatus;
+  trialEndsAt: string | null;
+  planExpiresAt: string | null;
+  createdAt: string;
+  ownerName: string;
+  ownerEmail: string;
+  ownerPhone: string;
+  inviteCode: string;
+  members: number;
+  matches: number;
+  matchesThisMonth: number;
+  tournaments: number;
+  moneyIn: number;
+  moneyOut: number;
+  lastActivity: string;
+  pendingPayments: number;
+  notes: string;
+}
+
+/** Pro (paid, not expired), Trial, Free or Expired: what the club actually has today. */
+export type ClubAccess = "PRO" | "TRIAL" | "FREE" | "EXPIRED";
+
+export interface Member {
+  id: string;
+  clubId: string;
+  clubName: string;
+  name: string;
+  phone: string;
+  role: "owner" | "admin" | "treasurer" | "scorer" | "member" | "supporter";
+  status: "active" | "inactive";
+  monthlyFee: number;
+  joinedOn: string;
+  hasAccount: boolean;
+  /** Their sign-in (auth user id) when they joined the app. */
+  userId: string | null;
+  email: string;
+}
+
+/** A device someone is signed in on, from the app's sign-in security. */
+export interface UserSession {
+  id: string;
+  deviceName: string;
+  platform: string;
+  os: string;
+  appVersion: string;
+  /** How they signed in: email code, Google, … */
+  method: string;
+  ip: string;
+  /** "Lahore, PK" when the address could be placed. */
+  place: string;
+  createdAt: string;
+  lastSeenAt: string | null;
+  isNewDevice: boolean;
+  /** They confirmed a new device was theirs. */
+  reviewed: boolean;
+}
+
+export interface SignInEvent {
+  kind: "signed_in" | "signed_out" | "signed_out_remote" | "not_me" | "code_sent" | "wrong_code" | (string & {});
+  at: string;
+  deviceName: string;
+  platform: string;
+  method: string;
+  ip: string;
+  place: string;
+  isNewDevice: boolean;
+  times: number;
+  /** Who ended it, for a sign-out from elsewhere ("admin" when it was the panel). */
+  byDevice: string;
+}
+
+export interface UserDevices {
+  sessions: UserSession[];
+  history: SignInEvent[];
+}
+
+export interface Match {
+  id: string;
+  clubId: string;
+  clubName: string;
+  tournament: string | null;
+  teamA: string;
+  teamB: string;
+  format: string;
+  overs: number;
+  ballType: string;
+  venue: string;
+  startsAt: string;
+  status: "upcoming" | "live" | "completed";
+  scoreA: string;
+  scoreB: string;
+  result: string;
+  isPublic: boolean;
+  streaming: boolean;
+  viewers: number;
+  publicCode: string | null;
+  kind: "match" | "practice";
+}
+
+/** The app's tournament formats (fixtures are drawn in the app to match). */
+export type TournamentFormat = "league" | "double_league" | "groups_knockout" | "knockout" | "double_knockout" | "ipl" | "super" | "custom";
+
+/** The names the app shows for each format. */
+export const TOURNAMENT_FORMAT: Record<TournamentFormat, string> = {
+  league: "League",
+  double_league: "Double league",
+  groups_knockout: "Groups + knockout",
+  knockout: "Single knockout",
+  double_knockout: "Double knockout",
+  ipl: "IPL style",
+  super: "Super league",
+  custom: "Custom",
+};
+
+export interface Tournament {
+  id: string;
+  clubId: string;
+  clubName: string;
+  name: string;
+  format: TournamentFormat;
+  overs: number;
+  teams: number;
+  matchesPlayed: number;
+  matchesTotal: number;
+  startDate: string;
+  entryFee: number;
+  isPublic: boolean;
+  organiserName: string;
+  ballType: string;
+}
+
+export interface Payment {
+  id: string;
+  clubId: string;
+  clubName: string;
+  period: "month" | "year";
+  amount: number;
+  method: string;
+  payerName: string;
+  payerNumber: string;
+  status: "pending" | "approved" | "rejected";
+  rejectReason: string;
+  proUntil: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  receiptPath: string;
+}
+
+export interface Plan {
+  id: PlanId;
+  name: string;
+  priceMonth: number;
+  priceYear: number;
+  trialDays: number;
+  maxMembers: number | null;
+  maxMatchesMonth: number | null;
+  maxActiveTournaments: number | null;
+  maxTournamentTeams: number | null;
+  exports: boolean;
+  fundGoals: boolean;
+  autoReminders: boolean;
+  liveStream: boolean;
+  playerStats: boolean;
+  brackets: boolean;
+  clubs: number;
+}
+
+export interface DashboardDay {
+  day: string;
+  newClubs: number;
+  matches: number;
+  revenue: number;
+  activeClubs: number;
+}
+
+export interface Dashboard {
+  generatedAt: string;
+  clubs: { total: number; pro: number; trial: number; free: number; suspended: number };
+  current: { newClubs: number; matches: number; revenue: number; activeClubs: number; liveViewers: number };
+  previous: { newClubs: number; matches: number; revenue: number; activeClubs: number; liveViewers: number };
+  mrr: number;
+  queues: { paymentsToCheck: number; trialsEndingSoon: number; proExpiringSoon: number; liveNow: number };
+  daily: DashboardDay[];
+  topCities: { label: string; value: number }[];
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+}
+
+export interface ClubDetail {
+  club: Club;
+  members: Member[];
+  matches: Match[];
+  payments: Payment[];
+  tournaments: Tournament[];
+  billing: BillingEvent[];
+  teams: Team[];
+}
+
+export interface Player {
+  id: string;
+  clubId: string;
+  clubName: string;
+  name: string;
+  role: "" | "batter" | "bowler" | "allrounder" | "keeper";
+  team: string | null;
+  teamId: string | null;
+  phone: string;
+  status: "active" | "inactive" | "merged";
+  createdAt: string;
+}
+
+export interface Team {
+  id: string;
+  clubId: string;
+  clubName: string;
+  name: string;
+  shortName: string;
+  color: string;
+  isOwn: boolean;
+  players: number;
+  createdAt: string;
+}
+
+export interface BillingEvent {
+  id: string;
+  clubId: string;
+  clubName: string;
+  kind: string;
+  amount: number;
+  note: string;
+  at: string;
+}
+
+export interface Transaction {
+  id: string;
+  clubId: string;
+  clubName: string;
+  direction: "in" | "out";
+  amount: number;
+  date: string;
+  category: string;
+  partyName: string;
+  method: string;
+  note: string;
+  status: "active" | "void";
+  voidReason: string;
+  createdAt: string;
+}
+
+export interface FundGoal {
+  id: string;
+  clubId: string;
+  clubName: string;
+  title: string;
+  target: number;
+  raised: number;
+  deadline: string | null;
+}
+
+export interface Announcement {
+  id: string;
+  title: string;
+  body: string;
+  audience: "all" | "free" | "pro";
+  published: boolean;
+  createdAt: string;
+}
+
+export interface SiteSettings {
+  apkUrl: string;
+  playUrl: string;
+  appVersion: string;
+  apkSize: string;
+  updatedAt: string | null;
+}
+
+export interface PayMethod {
+  kind: string;
+  title: string;
+  accountName: string;
+  accountNumber: string;
+}
+
+export interface PayInfo {
+  methods: PayMethod[];
+  note: string;
+  whatsapp: string;
+}
+
+export interface Stream {
+  id: string;
+  clubId: string;
+  clubName: string;
+  matchId: string;
+  title: string;
+  subtitle: string;
+  state: "waiting" | "live" | "reconnecting" | "ended";
+  destination: string | null;
+  destinationKind: string | null;
+  device: string;
+  battery: number | null;
+  cameraSeenAt: string | null;
+  relayState: string;
+  liveSince: string | null;
+  stopRequested: boolean;
+  createdAt: string;
+  endedAt: string | null;
+  /** From Facebook while on air: watching now, and the most at once. */
+  viewers: number | null;
+  peak: number | null;
+}
+
+export type AdminRole = "owner" | "billing" | "support";
+
+export interface Admin {
+  userId: string;
+  email: string;
+  name: string;
+  role: AdminRole;
+  createdAt: string;
+  lastSignInAt: string | null;
+}
+
+export interface AdminAction {
+  id: string;
+  at: string;
+  actor: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  targetName: string;
+  summary: string;
+}

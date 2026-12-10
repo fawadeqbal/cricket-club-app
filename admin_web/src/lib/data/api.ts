@@ -1,0 +1,90 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+
+import { hasSupabase, supabase } from "../supabase";
+import type { Backend } from "./backend";
+import { demoBackend } from "./demo-backend";
+import { supabaseBackend } from "./supabase-backend";
+import type { Club, ClubAccess } from "./types";
+
+let current: Backend | null = null;
+/** Supabase when the build has a project, otherwise the in-memory sample data. */
+export function backend(): Backend {
+  if (!current) current = hasSupabase ? supabaseBackend(supabase()) : demoBackend;
+  return current;
+}
+
+export function clubAccess(c: Pick<Club, "plan" | "planExpiresAt" | "trialEndsAt">): ClubAccess {
+  const t = new Date().toISOString();
+  if (c.plan === "pro") return !c.planExpiresAt || c.planExpiresAt > t ? "PRO" : "EXPIRED";
+  return c.trialEndsAt && c.trialEndsAt > t ? "TRIAL" : "FREE";
+}
+
+export const has = (q: string, ...fields: (string | null | undefined)[]) => !q || fields.some((f) => (f ?? "").toLowerCase().includes(q.trim().toLowerCase()));
+
+/** Query keys: every write refreshes the lists it touches (see useAction's invalidate). */
+export const keys = {
+  dashboard: ["dashboard"] as const,
+  clubs: ["clubs"] as const,
+  club: (id: string) => ["club", id] as const,
+  members: ["members"] as const,
+  players: ["players"] as const,
+  teams: ["teams"] as const,
+  matches: ["matches"] as const,
+  tournaments: ["tournaments"] as const,
+  streams: ["streams"] as const,
+  payments: ["payments"] as const,
+  billing: ["billing"] as const,
+  plans: ["plans"] as const,
+  payInfo: ["payInfo"] as const,
+  transactions: ["transactions"] as const,
+  goals: ["goals"] as const,
+  announcements: ["announcements"] as const,
+  site: ["site"] as const,
+  team: ["team"] as const,
+  audit: ["audit"] as const,
+  devices: ["devices"] as const,
+};
+
+/** Everything a club change can show up in. */
+export const clubWide = [keys.clubs, ["club"], keys.dashboard, keys.billing, keys.audit, keys.payments];
+
+export const useDashboard = (days: number) =>
+  useQuery({ queryKey: [...keys.dashboard, days], queryFn: () => backend().dashboard(days), refetchInterval: 60_000 });
+export const useAllClubs = () => useQuery({ queryKey: keys.clubs, queryFn: () => backend().clubs() });
+
+export function useClubs(f: { q: string; access: string[]; city: string; status: string }) {
+  const q = useAllClubs();
+  const data = q.data
+    ?.filter((c) => has(f.q, c.name, c.ownerName, c.ownerEmail, c.inviteCode, c.city))
+    .filter((c) => !f.access.length || f.access.includes(clubAccess(c)))
+    .filter((c) => !f.city || c.city === f.city)
+    .filter((c) => !f.status || c.status === f.status)
+    .sort((a, b) => b.lastActivity.localeCompare(a.lastActivity));
+  return { ...q, data };
+}
+
+export const useClub = (id: string) => useQuery({ queryKey: keys.club(id), queryFn: () => backend().club(id), enabled: !!id });
+export const useMembers = () => useQuery({ queryKey: keys.members, queryFn: () => backend().members() });
+export const usePlayers = () => useQuery({ queryKey: keys.players, queryFn: () => backend().players() });
+export const useTeams = () => useQuery({ queryKey: keys.teams, queryFn: () => backend().teams() });
+export const useMatches = () => useQuery({ queryKey: keys.matches, queryFn: () => backend().matches(), refetchInterval: 30_000 });
+export const useTournaments = () => useQuery({ queryKey: keys.tournaments, queryFn: () => backend().tournaments() });
+export const useStreams = () => useQuery({ queryKey: keys.streams, queryFn: () => backend().streams(), refetchInterval: 15_000 });
+export const usePayments = () => useQuery({ queryKey: keys.payments, queryFn: () => backend().payments(), refetchInterval: 60_000 });
+export const useBilling = () => useQuery({ queryKey: keys.billing, queryFn: () => backend().billing() });
+export const usePlans = () => useQuery({ queryKey: keys.plans, queryFn: () => backend().plans() });
+export const usePayInfo = () => useQuery({ queryKey: keys.payInfo, queryFn: () => backend().payInfo() });
+export const useTransactions = () => useQuery({ queryKey: keys.transactions, queryFn: () => backend().transactions() });
+export const useGoals = () => useQuery({ queryKey: keys.goals, queryFn: () => backend().fundGoals() });
+export const useAnnouncements = () => useQuery({ queryKey: keys.announcements, queryFn: () => backend().announcements() });
+export const useSite = () => useQuery({ queryKey: keys.site, queryFn: () => backend().siteSettings() });
+export const useTeam = () => useQuery({ queryKey: keys.team, queryFn: () => backend().team() });
+export const useAudit = () => useQuery({ queryKey: keys.audit, queryFn: () => backend().auditLog() });
+
+/** Club picker options for forms. */
+export function useClubOptions() {
+  const q = useAllClubs();
+  return (q.data ?? []).map((c) => ({ value: c.id, label: c.name, hint: c.city })).sort((a, b) => a.label.localeCompare(b.label));
+}

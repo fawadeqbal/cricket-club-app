@@ -1,0 +1,299 @@
+import { format } from "@/lib/format";
+
+import type { Backend } from "./backend";
+import * as D from "./demo";
+import type { AdminAction, UserDevices } from "./types";
+
+/** A little latency so loading states are real in the demo. */
+const later = <T>(v: T, ms = 180) => new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), ms));
+const done = () => later(undefined, 250);
+const DAY = 86_400_000;
+let n = 1000;
+const newId = (p: string) => `${p}_${(n++).toString(36)}`;
+const now = () => new Date().toISOString();
+const clubName = (id: string) => D.demoClubs.find((c) => c.id === id)?.name ?? "";
+
+function log(action: string, targetType: string, targetId: string, targetName: string, summary: string) {
+  const row: AdminAction = { id: newId("a"), at: now(), actor: "Fawad Iqbal", action, targetType, targetId, targetName, summary };
+  D.demoAudit.unshift(row);
+}
+
+function upsert<T extends { id: string }>(list: T[], row: T) {
+  const i = list.findIndex((x) => x.id === row.id);
+  if (i >= 0) list[i] = { ...list[i], ...row };
+  else list.unshift(row);
+}
+
+/** Sign-in devices opened so far, so a sign-out sticks until the page reloads. */
+const devices: Record<string, UserDevices> = {};
+
+/** Sample data in memory: every action works until the page is reloaded. */
+export const demoBackend: Backend = {
+  demo: true,
+  dashboard: (days) => later(D.demoDashboard(days)),
+  clubs: () => later(D.demoClubs),
+  club: async (id) => {
+    const club = D.demoClubs.find((c) => c.id === id);
+    if (!club) throw Object.assign(new Error("No club with this id"), { status: 404 });
+    return later({
+      club,
+      members: D.demoMembers.filter((m) => m.clubId === id),
+      matches: D.demoMatches.filter((m) => m.clubId === id),
+      payments: D.demoPayments.filter((p) => p.clubId === id),
+      tournaments: D.demoTournaments.filter((t) => t.clubId === id),
+      billing: D.demoBilling.filter((b) => b.clubId === id),
+      teams: D.demoTeams.filter((t) => t.clubId === id),
+    });
+  },
+  updateClub: async (id, patch) => {
+    Object.assign(
+      D.demoClubs.find((c) => c.id === id)!,
+      patch,
+    );
+    log("club.update", "club", id, patch.name, `Name and city: ${patch.name}, ${patch.city}`);
+    return done();
+  },
+  setNotes: async (id, notes) => {
+    const c = D.demoClubs.find((x) => x.id === id)!;
+    c.notes = notes;
+    log("club.notes", "club", id, c.name, notes.slice(0, 120));
+    return done();
+  },
+  setPlan: async (id, plan, expires, note) => {
+    const c = D.demoClubs.find((x) => x.id === id)!;
+    c.plan = plan;
+    c.planExpiresAt = plan === "pro" ? expires : null;
+    if (plan === "free" && c.trialEndsAt && c.trialEndsAt > now()) c.trialEndsAt = now();
+    D.demoBilling.unshift({ id: newId("b"), clubId: id, clubName: c.name, kind: "plan_changed", amount: 0, note: `${plan} ${note}`.trim(), at: now() });
+    log("billing.plan_changed", "club", id, c.name, `${plan} ${note}`.trim());
+    return done();
+  },
+  extendTrial: async (id, days) => {
+    const c = D.demoClubs.find((x) => x.id === id)!;
+    const base = Math.max(Date.now(), c.trialEndsAt ? Date.parse(c.trialEndsAt) : 0);
+    c.trialEndsAt = new Date(base + days * DAY).toISOString();
+    D.demoBilling.unshift({ id: newId("b"), clubId: id, clubName: c.name, kind: "trial_extended", amount: 0, note: `${days} days`, at: now() });
+    log("billing.trial_extended", "club", id, c.name, `${days} days`);
+    return done();
+  },
+  setStatus: async (id, status, reason) => {
+    const c = D.demoClubs.find((x) => x.id === id)!;
+    c.status = status;
+    log(status === "suspended" ? "club.suspend" : "club.reactivate", "club", id, c.name, reason);
+    return done();
+  },
+  recordPayment: async (id, amount, note) => {
+    const c = D.demoClubs.find((x) => x.id === id)!;
+    D.demoBilling.unshift({ id: newId("b"), clubId: id, clubName: c.name, kind: "payment", amount, note, at: now() });
+    log("billing.payment", "club", id, c.name, `${note} · PKR ${amount}`);
+    return done();
+  },
+  deleteClub: async (id) => {
+    const i = D.demoClubs.findIndex((c) => c.id === id);
+    log("club.delete", "club", id, D.demoClubs[i].name, "Deleted the club and everything in it");
+    D.demoClubs.splice(i, 1);
+    return done();
+  },
+
+  members: () => later(D.demoMembers),
+  saveMember: async (m) => {
+    const existing = D.demoMembers.find((x) => x.id === m.id);
+    upsert(D.demoMembers, {
+      joinedOn: now().slice(0, 10),
+      hasAccount: false,
+      userId: null,
+      email: "",
+      ...existing,
+      ...m,
+      id: m.id ?? newId("mem"),
+      clubName: clubName(m.clubId),
+    });
+    log(m.id ? "member.update" : "member.add", "member", m.id ?? "", m.name, `${clubName(m.clubId)} · ${m.role}`);
+    return done();
+  },
+  deleteMember: async (id) => {
+    const i = D.demoMembers.findIndex((x) => x.id === id);
+    log("member.delete", "member", id, D.demoMembers[i].name, D.demoMembers[i].clubName);
+    D.demoMembers.splice(i, 1);
+    return done();
+  },
+  userDevices: (userId) => {
+    devices[userId] ??= D.demoUserDevices(userId);
+    return later(devices[userId]);
+  },
+  signOutDevices: async (userId, name, sessionId) => {
+    const d = (devices[userId] ??= D.demoUserDevices(userId));
+    const gone = d.sessions.filter((x) => !sessionId || x.id === sessionId);
+    d.sessions = d.sessions.filter((x) => !gone.includes(x));
+    for (const x of gone) d.history.unshift({ ...x, kind: "signed_out_remote", at: now(), times: 1, byDevice: "admin" });
+    log("user.sign_out", "user", userId, name, sessionId ? "Signed out of one device" : `Signed out of every device (${gone.length})`);
+    return later(gone.length, 250);
+  },
+
+  players: () => later(D.demoPlayers),
+  savePlayer: async (p) => {
+    const existing = D.demoPlayers.find((x) => x.id === p.id);
+    upsert(D.demoPlayers, {
+      createdAt: now(),
+      ...existing,
+      ...p,
+      id: p.id ?? newId("pl"),
+      clubName: clubName(p.clubId),
+      team: D.demoTeams.find((t) => t.id === p.teamId)?.name ?? null,
+    });
+    log(p.id ? "player.update" : "player.add", "player", p.id ?? "", p.name, clubName(p.clubId));
+    return done();
+  },
+  deletePlayer: async (id) => {
+    const i = D.demoPlayers.findIndex((x) => x.id === id);
+    log("player.delete", "player", id, D.demoPlayers[i].name, D.demoPlayers[i].clubName);
+    D.demoPlayers.splice(i, 1);
+    return done();
+  },
+  teams: () => later(D.demoTeams),
+  saveTeam: async (t) => {
+    const existing = D.demoTeams.find((x) => x.id === t.id);
+    upsert(D.demoTeams, { players: 0, createdAt: now(), ...existing, ...t, id: t.id ?? newId("team"), clubName: clubName(t.clubId) });
+    log(t.id ? "team.update" : "team.add", "team", t.id ?? "", t.name, clubName(t.clubId));
+    return done();
+  },
+  deleteTeam: async (id) => {
+    const i = D.demoTeams.findIndex((x) => x.id === id);
+    log("team.delete", "team", id, D.demoTeams[i].name, D.demoTeams[i].clubName);
+    D.demoTeams.splice(i, 1);
+    return done();
+  },
+
+  matches: () => later(D.demoMatches),
+  saveMatch: async (m) => {
+    const existing = D.demoMatches.find((x) => x.id === m.id);
+    upsert(D.demoMatches, {
+      tournament: null,
+      scoreA: "",
+      scoreB: "",
+      streaming: false,
+      viewers: 0,
+      publicCode: null,
+      ...existing,
+      ...m,
+      id: m.id ?? newId("match"),
+      clubName: clubName(m.clubId),
+    });
+    log(m.id ? "match.update" : "match.add", "match", m.id ?? "", `${m.teamA} v ${m.teamB}`, clubName(m.clubId));
+    return done();
+  },
+  deleteMatch: async (id) => {
+    const i = D.demoMatches.findIndex((x) => x.id === id);
+    log("match.delete", "match", id, `${D.demoMatches[i].teamA} v ${D.demoMatches[i].teamB}`, D.demoMatches[i].clubName);
+    D.demoMatches.splice(i, 1);
+    return done();
+  },
+  tournaments: () => later(D.demoTournaments),
+  saveTournament: async (t) => {
+    const existing = D.demoTournaments.find((x) => x.id === t.id);
+    upsert(D.demoTournaments, { teams: 0, matchesPlayed: 0, matchesTotal: 0, ...existing, ...t, id: t.id ?? newId("tour"), clubName: clubName(t.clubId) });
+    log(t.id ? "tournament.update" : "tournament.add", "tournament", t.id ?? "", t.name, clubName(t.clubId));
+    return done();
+  },
+  deleteTournament: async (id) => {
+    const i = D.demoTournaments.findIndex((x) => x.id === id);
+    log("tournament.delete", "tournament", id, D.demoTournaments[i].name, D.demoTournaments[i].clubName);
+    D.demoTournaments.splice(i, 1);
+    return done();
+  },
+  streams: () => later(D.demoStreams),
+  stopStream: async (id) => {
+    const s = D.demoStreams.find((x) => x.id === id)!;
+    s.stopRequested = true;
+    log("stream.stop", "stream", id, s.title, "Asked the camera to stop streaming");
+    return done();
+  },
+
+  payments: () => later(D.demoPayments),
+  decidePayment: async (id, approve, reason) => {
+    const p = D.demoPayments.find((x) => x.id === id)!;
+    const c = D.demoClubs.find((x) => x.id === p.clubId)!;
+    p.status = approve ? "approved" : "rejected";
+    p.rejectReason = approve ? "" : reason;
+    p.decidedAt = now();
+    c.pendingPayments = Math.max(0, c.pendingPayments - 1);
+    if (approve) {
+      const base = c.plan === "pro" && c.planExpiresAt && c.planExpiresAt > now() ? new Date(c.planExpiresAt) : new Date();
+      if (p.period === "year") base.setFullYear(base.getFullYear() + 1);
+      else base.setMonth(base.getMonth() + 1);
+      p.proUntil = base.toISOString();
+      c.plan = "pro";
+      c.planExpiresAt = p.proUntil;
+      D.demoBilling.unshift({
+        id: newId("b"),
+        clubId: c.id,
+        clubName: c.name,
+        kind: "payment",
+        amount: p.amount,
+        note: `Pro ${p.period === "year" ? "yearly" : "monthly"} · ${p.method} · ${p.payerName}`,
+        at: now(),
+      });
+    }
+    log(approve ? "billing.payment" : "billing.payment_rejected", "club", c.id, c.name, approve ? `PKR ${p.amount} · ${p.method}` : reason);
+    return done();
+  },
+  receiptUrl: async () => null,
+  billing: () => later(D.demoBilling),
+  plans: () => later(D.demoPlans),
+  savePlan: async (p) => {
+    upsert(D.demoPlans, p);
+    log("plan.update", "plan", p.id, p.name, `PKR ${p.priceMonth} a month · PKR ${p.priceYear} a year`);
+    return done();
+  },
+  payInfo: () => later(D.demoPayInfo),
+  savePayInfo: async (p) => {
+    Object.assign(D.demoPayInfo, p);
+    log("settings.pay_accounts", "settings", "pay", "Payment accounts", format.count(p.methods.length, "account"));
+    return done();
+  },
+  transactions: () => later(D.demoTransactions),
+  voidTransaction: async (id, reason) => {
+    const t = D.demoTransactions.find((x) => x.id === id)!;
+    t.status = "void";
+    t.voidReason = reason;
+    log("money.void", "transaction", id, t.clubName, `PKR ${t.amount} ${t.category} · ${reason}`);
+    return done();
+  },
+  fundGoals: () => later(D.demoGoals),
+
+  announcements: () => later(D.demoAnnouncements),
+  saveAnnouncement: async (a) => {
+    const existing = D.demoAnnouncements.find((x) => x.id === a.id);
+    upsert(D.demoAnnouncements, { createdAt: now(), ...existing, ...a, id: a.id ?? newId("an") });
+    log(a.published ? "announcement.publish" : "announcement.save", "announcement", a.id ?? "", a.title, `For ${a.audience}`);
+    return done();
+  },
+  deleteAnnouncement: async (id) => {
+    const i = D.demoAnnouncements.findIndex((x) => x.id === id);
+    log("announcement.delete", "announcement", id, D.demoAnnouncements[i].title, "");
+    D.demoAnnouncements.splice(i, 1);
+    return done();
+  },
+  siteSettings: () => later(D.demoSite),
+  saveSiteSettings: async (s) => {
+    Object.assign(D.demoSite, s, { updatedAt: now() });
+    log("settings.website", "settings", "site", "Website and download", s.apkUrl);
+    return done();
+  },
+
+  team: () => later(D.demoAdmins),
+  addAdmin: async (email, role) => {
+    D.demoAdmins.push({ userId: newId("u"), email, name: email.split("@")[0], role, createdAt: now(), lastSignInAt: null });
+    log("admin.add", "admin", "", email, `Role: ${role}`);
+    return done();
+  },
+  removeAdmin: async (userId) => {
+    const i = D.demoAdmins.findIndex((a) => a.userId === userId);
+    if (D.demoAdmins[i].role === "owner" && D.demoAdmins.filter((a) => a.role === "owner").length <= 1) throw new Error("There must always be one owner.");
+    log("admin.remove", "admin", userId, D.demoAdmins[i].email, "Removed from the admin panel");
+    D.demoAdmins.splice(i, 1);
+    return done();
+  },
+  auditLog: () => later(D.demoAudit),
+  log: async (action, t, summary) => log(action, t.type, t.id, t.name, summary),
+};

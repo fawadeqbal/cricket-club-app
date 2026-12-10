@@ -1,0 +1,101 @@
+import type {
+  Admin,
+  AdminAction,
+  AdminRole,
+  Announcement,
+  BillingEvent,
+  Club,
+  ClubDetail,
+  Dashboard,
+  FundGoal,
+  Match,
+  Member,
+  Payment,
+  PayInfo,
+  Plan,
+  Player,
+  SiteSettings,
+  Stream,
+  Team,
+  Tournament,
+  Transaction,
+  UserDevices,
+} from "./types";
+
+export type MemberInput = Pick<Member, "clubId" | "name" | "phone" | "role" | "status" | "monthlyFee"> & { id?: string };
+export type PlayerInput = Pick<Player, "clubId" | "name" | "role" | "teamId" | "phone" | "status"> & { id?: string };
+export type TeamInput = Pick<Team, "clubId" | "name" | "shortName" | "color" | "isOwn"> & { id?: string };
+export type MatchInput = Pick<
+  Match,
+  "clubId" | "teamA" | "teamB" | "format" | "overs" | "ballType" | "venue" | "startsAt" | "status" | "result" | "isPublic" | "kind"
+> & { id?: string };
+export type TournamentInput = Pick<
+  Tournament,
+  "clubId" | "name" | "format" | "overs" | "ballType" | "startDate" | "entryFee" | "isPublic" | "organiserName"
+> & { id?: string };
+export type AnnouncementInput = Pick<Announcement, "title" | "body" | "audience" | "published"> & { id?: string };
+
+/**
+ * Everything the panel reads and writes. Two implementations: Supabase (the
+ * real data, through RLS and the admin_* functions) and sample data in memory.
+ */
+export interface Backend {
+  demo: boolean;
+  dashboard(days: number): Promise<Dashboard>;
+  clubs(): Promise<Club[]>;
+  club(id: string): Promise<ClubDetail>;
+  updateClub(id: string, patch: { name: string; city: string }): Promise<void>;
+  setNotes(id: string, notes: string): Promise<void>;
+  setPlan(id: string, plan: "free" | "pro", expires: string | null, note: string): Promise<void>;
+  extendTrial(id: string, days: number): Promise<void>;
+  setStatus(id: string, status: "active" | "suspended", reason: string): Promise<void>;
+  recordPayment(id: string, amount: number, note: string): Promise<void>;
+  deleteClub(id: string): Promise<void>;
+
+  members(): Promise<Member[]>;
+  saveMember(m: MemberInput): Promise<void>;
+  deleteMember(id: string): Promise<void>;
+  /** The devices a person is signed in on and their sign-in history; null while the database doesn't have them yet. */
+  userDevices(userId: string): Promise<UserDevices | null>;
+  /** Signs a person out of one device, or of every device without `sessionId`. Returns how many. */
+  signOutDevices(userId: string, name: string, sessionId?: string): Promise<number>;
+  players(): Promise<Player[]>;
+  savePlayer(p: PlayerInput): Promise<void>;
+  deletePlayer(id: string): Promise<void>;
+  teams(): Promise<Team[]>;
+  saveTeam(t: TeamInput): Promise<void>;
+  deleteTeam(id: string): Promise<void>;
+
+  matches(): Promise<Match[]>;
+  saveMatch(m: MatchInput): Promise<void>;
+  deleteMatch(id: string): Promise<void>;
+  tournaments(): Promise<Tournament[]>;
+  saveTournament(t: TournamentInput): Promise<void>;
+  deleteTournament(id: string): Promise<void>;
+  streams(): Promise<Stream[]>;
+  stopStream(id: string): Promise<void>;
+
+  payments(): Promise<Payment[]>;
+  decidePayment(id: string, approve: boolean, reason: string): Promise<void>;
+  receiptUrl(path: string): Promise<string | null>;
+  billing(): Promise<BillingEvent[]>;
+  plans(): Promise<Plan[]>;
+  savePlan(p: Plan): Promise<void>;
+  payInfo(): Promise<PayInfo>;
+  savePayInfo(p: PayInfo): Promise<void>;
+  transactions(): Promise<Transaction[]>;
+  voidTransaction(id: string, reason: string): Promise<void>;
+  fundGoals(): Promise<FundGoal[]>;
+
+  announcements(): Promise<Announcement[]>;
+  saveAnnouncement(a: AnnouncementInput): Promise<void>;
+  deleteAnnouncement(id: string): Promise<void>;
+  siteSettings(): Promise<SiteSettings>;
+  saveSiteSettings(s: Omit<SiteSettings, "updatedAt">): Promise<void>;
+
+  team(): Promise<Admin[]>;
+  addAdmin(email: string, role: AdminRole): Promise<void>;
+  removeAdmin(userId: string): Promise<void>;
+  auditLog(): Promise<AdminAction[]>;
+  log(action: string, target: { type: string; id: string; name: string }, summary: string): Promise<void>;
+}
