@@ -18,6 +18,15 @@ In the app, the link icon on the scoring, scorecard, result and availability scr
 
 Database changes: `supabase/migrations/20261208040000_public_pages.sql`.
 
+## Live video player
+
+When the club's studio is sending the match, the Live tab shows the picture from the ground (WebRTC from the relay). Under it: sound, picture in picture (where the browser has it) and full screen.
+
+- Full screen opens from the button, a double tap, a double click or the F key (M toggles sound). Esc, the button, a double tap or the phone's Back button closes it.
+- Chrome, Edge, Firefox, Android and iPad use the browser's full screen for the whole player; Android phones also turn to landscape. iPhone Safari can only put a video full screen, so it opens Safari's own full-screen player; the score strip is drawn into the picture, so it stays. Anywhere full screen isn't allowed, the player fills the window instead.
+- In full screen the buttons sit along the top (the score strip is at the bottom) and fade after 3 seconds. The page under the player is not redrawn while full screen is open, because that would close it; it catches up on exit.
+- A phone held sideways without full screen gets a player that fits the screen height.
+
 ## Local preview
 
 ```
