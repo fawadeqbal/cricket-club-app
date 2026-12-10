@@ -28,7 +28,9 @@ if [ -f "$DIR/data/postmaster.pid" ]; then as_pg "$PGBIN/pg_ctl -D $DIR/data -m 
 rm -rf "$DIR" && mkdir -p "$DIR"
 [ "$(id -u)" = 0 ] && chown postgres "$DIR"
 as_pg "$PGBIN/initdb -D $DIR/data -U postgres -A trust" >/dev/null
-as_pg "$PGBIN/pg_ctl -D $DIR/data -o '-p $PORT -k $DIR -c listen_addresses=localhost -c wal_level=logical' -l $DIR/pg.log start" >/dev/null
+# jit=off, as on Supabase: with it on, queries that go through row-level
+# security spend 100-400 ms compiling and the panel's db test times out.
+as_pg "$PGBIN/pg_ctl -D $DIR/data -o '-p $PORT -k $DIR -c listen_addresses=localhost -c wal_level=logical -c jit=off' -l $DIR/pg.log start" >/dev/null
 trap '[ -n "${KEEP:-}" ] || as_pg "$PGBIN/pg_ctl -D $DIR/data -m fast stop" >/dev/null' EXIT
 
 "$PGBIN/psql" -h "$DIR" -p "$PORT" -U postgres -X -q -c 'create database app'
