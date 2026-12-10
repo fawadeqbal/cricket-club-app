@@ -2,9 +2,11 @@
 //
 //   node tool/public_site/build.mjs <site dir>
 //
-// 0. Writes the marketing site from web_site/ (/, /ur/, /download/), with the
-//    download link, version and plan numbers from Supabase public_site_config
-//    (edited in the admin panel). The pages refresh them again on load.
+// 0. Writes the marketing site from web_site/ (every index.html in it, English
+//    and Urdu), wrapped in the shared header and footer from site_layout.mjs,
+//    with the download link, version, prices, limits and Free/Pro features from
+//    Supabase public_site_config (edited in the admin panel's Plans page). The
+//    pages refresh those values again on load. Also sitemap.xml and robots.txt.
 // 1. Copies web_public/pub (page script, styles, vendored supabase-js).
 // 2. Writes m/index.html and t/index.html, and a 404.html router so any
 //    /m/<code> or /t/<code> link opens the public page. Also cam/index.html,
@@ -18,10 +20,11 @@
 // Environment: SITE_URL, BASE, SUPABASE_URL, SUPABASE_KEY, APK_URL, OG_TZ,
 // RECENT_DAYS, GITHUB_SHA. Without SUPABASE_URL it only writes the shell pages.
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fillPlans, renderPage } from './site_layout.mjs';
 
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -43,11 +46,22 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const write = (p, s) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, s); };
 
 // ---------------------------------------------------------------- marketing site
+// The plan defaults match supabase/migrations/20261226000000_pro_plans.sql.
+// A limit of null means unlimited.
+const FEATURES = ['live_stream', 'player_stats', 'brackets', 'exports', 'fund_goals', 'auto_reminders'];
 const DEFAULT_SITE = {
   apk_url: DEFAULT_APK, play_url: '', version: '', apk_size: '',
   plans: {
-    free: { max_members: 25, max_matches_month: 4, max_active_tournaments: 1, max_tournament_teams: 8 },
-    pro: { price_month_pkr: 999, price_year_pkr: 9999 },
+    free: {
+      price_month_pkr: 0, price_year_pkr: 0, trial_days: 0,
+      max_members: 25, max_matches_month: 4, max_active_tournaments: 1, max_tournament_teams: 8,
+      ...Object.fromEntries(FEATURES.map((f) => [f, false])),
+    },
+    pro: {
+      price_month_pkr: 999, price_year_pkr: 9999, trial_days: 7,
+      max_members: null, max_matches_month: null, max_active_tournaments: null, max_tournament_teams: null,
+      ...Object.fromEntries(FEATURES.map((f) => [f, true])),
+    },
   },
 };
 async function siteConfig() {
@@ -61,7 +75,9 @@ async function siteConfig() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const c = await res.json();
     if (!c || !/^https:\/\//.test(c.apk_url || '')) throw new Error('no apk_url');
-    return { ...DEFAULT_SITE, ...c, plans: { ...DEFAULT_SITE.plans, ...(c.plans || {}) } };
+    const plans = {};
+    for (const k of ['free', 'pro']) plans[k] = { ...DEFAULT_SITE.plans[k], ...(c.plans?.[k] || {}) };
+    return { ...DEFAULT_SITE, ...c, plans };
   } catch (e) {
     console.warn('public_site_config unavailable, using defaults:', e.message);
     return DEFAULT_SITE;
@@ -125,14 +141,43 @@ const SITE_VER = createHash('sha1')
     __CONTACT__: env.CONTACT_EMAIL
       ? `<a href="mailto:${esc(env.CONTACT_EMAIL)}">${esc(env.CONTACT_EMAIL)}</a>`
       : '<a href="https://github.com/fawadeqbal/cricket-club-app/issues">open an issue on GitHub</a>',
+    __CONTACT_HREF__: env.CONTACT_EMAIL
+      ? `mailto:${esc(env.CONTACT_EMAIL)}`
+      : 'https://github.com/fawadeqbal/cricket-club-app/issues',
   };
   const fill = (html) => html.replace(/__[A-Z_]+__/g, (k) => (k in vals ? vals[k] : k));
   cpSync(join(siteSrc, 'img'), join(site, 'img'), { recursive: true });
   for (const f of ['site.css', 'site.js']) cpSync(join(siteSrc, f), join(site, f));
   cpSync(join(root, 'web/favicon.png'), join(site, 'favicon.png'));
-  for (const f of ['index.html', 'ur/index.html', 'download/index.html', 'privacy/index.html', 'delete-data/index.html']) {
-    write(join(site, f), fill(readFileSync(join(siteSrc, f), 'utf8')));
+  // Every page is web_site/<path>/index.html. A page that starts with a
+  // <!--page {...}--> settings line gets the shared layout and plan values.
+  const pages = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(join(siteSrc, dir), { withFileTypes: true })) {
+      if (e.isDirectory() && e.name !== 'img') walk(join(dir, e.name));
+      else if (e.name === 'index.html') pages.push(dir);
+    }
+  };
+  walk('');
+  const have = (path) => existsSync(join(siteSrc, path, 'index.html'));
+  const urls = [];
+  for (const dir of pages.sort()) {
+    const src = readFileSync(join(siteSrc, dir, 'index.html'), 'utf8');
+    let html = src;
+    if (src.startsWith('<!--page ')) {
+      const page = renderPage(src, esc, have);
+      html = fillPlans(page.html, SITE.plans, page.meta.lang);
+      if (!page.meta.noindex) urls.push(page.meta.path);
+    }
+    write(join(site, dir, 'index.html'), fill(html));
   }
+  write(join(site, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map((u) => `<url><loc>${esc(SITE_URL + u)}</loc></url>`).join('\n')}
+</urlset>
+`);
+  // robots.txt only means something at the root of the domain.
+  if (BASE === '/') write(join(site, 'robots.txt'), `User-agent: *\nDisallow: /admin/\nDisallow: /cam/\nSitemap: ${SITE_URL}sitemap.xml\n`);
 }
 
 // ---------------------------------------------------------------- assets

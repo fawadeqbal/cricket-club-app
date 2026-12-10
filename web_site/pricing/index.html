@@ -1,0 +1,151 @@
+<!--page {"lang":"en","page":"pricing","path":"pricing/","title":"Pricing · Club Manager","description":"Club Manager is free for small cricket clubs. Pro adds Facebook Live, unlimited matches and tournaments, groups and knockouts, career stats and PDF statements. Compare Free and Pro."}-->
+<main id="main">
+<section class="phead">
+<div class="wrap">
+<span class="eyebrow">Pricing</span>
+<h1 class="h1">Start free. Upgrade when your club grows.</h1>
+<p class="lede">Every club starts on Free, with no payment and no card.<span data-show="pro.trial_days"> Try every Pro feature free for <span data-k="pro.trial_days">7</span> days,</span> then pay monthly or yearly by Easypaisa, JazzCash or bank transfer.</p>
+<div class="seg" role="group" aria-label="Billing period"><button type="button" data-billing="month" aria-pressed="true">Monthly</button><button type="button" data-billing="year" aria-pressed="false">Yearly <span class="save" data-show="calc.save_pct">Save <span data-k="calc.save_pct">17</span>%</span></button></div>
+</div>
+</section>
+
+<section class="sec sec-tight">
+<div class="wrap">
+<div class="plans">
+<div class="plan">
+<div><div class="plan-top"><span class="plan-name">Free</span></div><div class="plan-for">For new and small clubs</div></div>
+<div><div class="price"><span class="cur">PKR</span><span class="amt">0</span><span class="per">forever</span></div><div class="price-note">No payment needed</div></div>
+<a class="btn btn-secondary btn-block" href="download/">Download free</a>
+<hr>
+<ul class="ticks">
+<li>{{ck}}<span data-lim="free.max_members" data-n="Up to {n} members" data-u="Unlimited members"></span></li>
+<li>{{ck}}<span data-lim="free.max_matches_month" data-n="{n} scored matches a month" data-n1="1 scored match a month" data-u="Unlimited scored matches"></span></li>
+<li>{{ck}}<span data-lim="free.max_active_tournaments" data-n="{n} tournaments at a time" data-n1="1 tournament at a time" data-u="Unlimited tournaments"></span>, <span data-lim="free.max_tournament_teams" data-n="up to {n} teams" data-u="any number of teams"></span></li>
+<li>{{ck}}Live score link for family and fans</li>
+<li>{{ck}}Fees, expenses and WhatsApp reminders</li>
+<li>{{ck}}Points table with net run rate, and awards</li>
+<li data-show="free.live_stream" hidden>{{ck}}Facebook Live with the score on screen</li>
+<li data-show="free.brackets" hidden>{{ck}}Groups, semi-finals and finals</li>
+<li data-show="free.player_stats" hidden>{{ck}}Career charts and team stats</li>
+<li data-show="free.exports" hidden>{{ck}}Statements and scorecards as PDF and Excel</li>
+<li data-show="free.fund_goals" hidden>{{ck}}Fund goals for big costs</li>
+<li data-show="free.auto_reminders" hidden>{{ck}}Automatic fee reminders <span class="tag tag-soon">Soon</span></li>
+</ul>
+</div>
+<div class="plan plan-pro">
+<div><div class="plan-top"><span class="plan-name">Pro</span><span class="tag tag-pro" data-show="pro.trial_days"><span data-k="pro.trial_days">7</span>&nbsp;days free</span></div><div class="plan-for">For clubs that play every week</div></div>
+<div data-period="month"><div class="price"><span class="cur">PKR</span><span class="amt" data-k="pro.price_month_pkr">999</span><span class="per">a month</span></div><div class="price-note">or PKR <span data-k="pro.price_year_pkr">9,999</span> a year</div></div>
+<div data-period="year" hidden><div class="price"><span class="cur">PKR</span><span class="amt" data-k="pro.price_year_pkr">9,999</span><span class="per">a year</span></div><div class="price-note">PKR <span data-k="calc.year_month">833</span> a month, paid yearly</div></div>
+<a class="btn btn-primary btn-block" href="download/">Start free trial in the app</a>
+<hr>
+<ul class="ticks">
+<li class="plus"><b>Everything in Free, plus:</b></li>
+<li>{{ck}}<span data-lim="pro.max_members" data-n="Up to {n} members" data-u="Unlimited members"></span></li>
+<li>{{ck}}<span data-lim="pro.max_matches_month" data-n="{n} scored matches a month" data-u="Unlimited matches"></span> and <span data-lim="pro.max_active_tournaments" data-n="{n} tournaments" data-u="tournaments"></span></li>
+<li data-plus="live_stream">{{ck}}Facebook Live with the score on screen</li>
+<li data-plus="brackets">{{ck}}Groups, semi-finals and finals</li>
+<li data-plus="player_stats">{{ck}}Career charts, player comparisons and team stats</li>
+<li data-plus="exports">{{ck}}Statements and scorecards as PDF and Excel</li>
+<li data-plus="fund_goals">{{ck}}Fund goals for big costs, like a ground repair</li>
+<li data-plus="auto_reminders">{{ck}}Automatic fee reminders <span class="tag tag-soon">Soon</span></li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<section class="sec sec-soft" id="compare">
+<div class="wrap">
+<div class="sec-head center">
+<span class="eyebrow">Compare plans</span>
+<h2 class="h2">Every feature, side by side</h2>
+<p class="lede">Ticks show what your club gets on each plan.</p>
+</div>
+<div class="table-scroll">
+<table class="compare">
+<caption class="sr">Free and Pro plans compared</caption>
+<thead>
+<tr><th scope="col"><span class="sr">Feature</span></th><th scope="col">Free<small>PKR 0</small></th><th scope="col">Pro<small data-period="month">PKR <span data-k="pro.price_month_pkr">999</span> a month</small><small data-period="year" hidden>PKR <span data-k="pro.price_year_pkr">9,999</span> a year</small></th></tr>
+</thead>
+<tbody>
+<tr class="grp"><th colspan="3" scope="colgroup">Your club</th></tr>
+<tr><th scope="row">Players and members in your club</th><td data-lim="free.max_members"></td><td data-lim="pro.max_members"></td></tr>
+<tr><th scope="row">Give the treasurer and scorer their own access</th><td>{{ck}}</td><td>{{ck}}</td></tr>
+<tr><th scope="row">Use it in Urdu or English</th><td>{{ck}}</td><td>{{ck}}</td></tr>
+<tr><th scope="row">Works with no signal at the ground</th><td>{{ck}}</td><td>{{ck}}</td></tr>
+<tr class="grp"><th colspan="3" scope="colgroup">Match day</th></tr>
+<tr><th scope="row">Matches you can score each month</th><td data-lim="free.max_matches_month"></td><td data-lim="pro.max_matches_month"></td></tr>
+<tr><th scope="row">Ball-by-ball scoring, with undo for any ball</th><td>{{ck}}</td><td>{{ck}}</td></tr>
+<tr><th scope="row">Super overs and "last man bats"</th><td>{{ck}}</td><td>{{ck}}</td></tr>
+<tr><th scope="row">Live score link for family and fans</th><td>{{ck}}</td><td>{{ck}}</td></tr>
+<tr><th scope="row">Facebook Live with the score on screen</th><td data-feat="free.live_stream"></td><td data-feat="pro.live_stream"></td></tr>
+<tr><th scope="row">Download the scorecard as PDF</th><td data-feat="free.exports"></td><td data-feat="pro.exports"></td></tr>
+<tr class="grp"><th colspan="3" scope="colgroup">Tournaments</th></tr>
+<tr><th scope="row">Tournaments running at the same time</th><td data-lim="free.max_active_tournaments"></td><td data-lim="pro.max_active_tournaments"></td></tr>
+<tr><th scope="row">Teams in each tournament</th><td data-lim="free.max_tournament_teams"></td><td data-lim="pro.max_tournament_teams"></td></tr>
+<tr><th scope="row">Fixtures, points table and net run rate, done for you</th><td>{{ck}}</td><td>{{ck}}</td></tr>
+<tr><th scope="row">Awards, and a live tournament page for fans</th><td>{{ck}}</td><td>{{ck}}</td></tr>
+<tr><th scope="row">Groups, semi-finals and finals</th><td data-feat="free.brackets"></td><td data-feat="pro.brackets"></td></tr>
+<tr><th scope="row">Tournament report as PDF</th><td data-feat="free.exports"></td><td data-feat="pro.exports"></td></tr>
+<tr class="grp"><th colspan="3" scope="colgroup">Fees and money</th></tr>
+<tr><th scope="row">Record fees, donations and expenses</th><td>{{ck}}</td><td>{{ck}}</td></tr>
+<tr><th scope="row">See who owes and remind them on WhatsApp</th><td>{{ck}}</td><td>{{ck}}</td></tr>
+<tr><th scope="row">This month's statement, ready to share</th><td>{{ck}}</td><td>{{ck}}</td></tr>
+<tr><th scope="row">Full season statements as PDF and Excel</th><td data-feat="free.exports"></td><td data-feat="pro.exports"></td></tr>
+<tr><th scope="row">Save up for big costs with fund goals</th><td data-feat="free.fund_goals"></td><td data-feat="pro.fund_goals"></td></tr>
+<tr><th scope="row">Automatic fee reminders every month <span class="tag tag-soon">Soon</span></th><td data-feat="free.auto_reminders"></td><td data-feat="pro.auto_reminders"></td></tr>
+<tr class="grp"><th colspan="3" scope="colgroup">Players and stats</th></tr>
+<tr><th scope="row">Squads, player records and player of the match</th><td>{{ck}}</td><td>{{ck}}</td></tr>
+<tr><th scope="row">Career charts, player comparisons and team stats</th><td data-feat="free.player_stats"></td><td data-feat="pro.player_stats"></td></tr>
+<tr class="grp"><th colspan="3" scope="colgroup">Trial and payment</th></tr>
+<tr><th scope="row">Free trial</th><td>{{no}}</td><td><span data-show="pro.trial_days"><span data-k="pro.trial_days">7</span> days</span></td></tr>
+<tr><th scope="row">Pay by Easypaisa, JazzCash or bank transfer</th><td>{{no}}</td><td>{{ck}}</td></tr>
+</tbody>
+<tfoot>
+<tr><td></td><td><a class="btn btn-secondary btn-sm" href="download/">Download free</a></td><td><a class="btn btn-primary btn-sm" href="download/">Start free trial</a></td></tr>
+</tfoot>
+</table>
+</div>
+</div>
+</section>
+
+<section class="sec">
+<div class="wrap">
+<div class="sec-head center">
+<span class="eyebrow">Paying for Pro</span>
+<h2 class="h2">Pay the way you already do</h2>
+<p class="lede">No card needed. Pay from your phone and send the receipt in the app.</p>
+</div>
+<div class="grid g3">
+<div class="card step"><span class="num">1</span><h3 class="h3">Start the free trial</h3><p>Turn on Pro from the app. Every Pro feature opens for <span data-k="pro.trial_days">7</span> days, once per club.</p></div>
+<div class="card step"><span class="num">2</span><h3 class="h3">Send the payment</h3><p>Pay the monthly or yearly price to the account shown in the app.</p><div class="pay"><span>Easypaisa</span><span>JazzCash</span><span>Bank transfer</span></div></div>
+<div class="card step"><span class="num">3</span><h3 class="h3">Upload the receipt</h3><p>Add the receipt photo in the app. Pro turns on as soon as we approve it.</p></div>
+</div>
+</div>
+</section>
+
+<section class="sec sec-tight">
+<div class="wrap faq-wrap">
+<div class="sec-head">
+<span class="eyebrow">Pricing questions</span>
+<h2 class="h2">Before you upgrade</h2>
+<a class="link-arrow" href="help/#pro">More in Help{{i:arrow:i-dir}}</a>
+</div>
+<div class="faq">
+<details open><summary>Is Free really free?<span class="pm">{{i:plus}}</span></summary><div><p>Yes. Every club starts on Free and can stay on it for as long as it likes, with no card and no payment.<span data-show="pro.trial_days"> You can also try every Pro feature for <span data-k="pro.trial_days">7</span> days without paying.</span></p></div></details>
+<details><summary>What happens when the trial or Pro ends?<span class="pm">{{i:plus}}</span></summary><div><p>Your club goes back to Free. Nothing is deleted. Pro features lock until you renew, and Free limits apply to new matches and tournaments.</p></div></details>
+<details><summary>Can we pay for a whole year?<span class="pm">{{i:plus}}</span></summary><div><p>Yes. Choose yearly when you pay in the app. A year costs PKR <span data-k="pro.price_year_pkr">9,999</span><span data-show="calc.save_pct">, <span data-k="calc.save_pct">17</span>% less than paying monthly</span>.</p></div></details>
+<details><summary>Who in the club can pay?<span class="pm">{{i:plus}}</span></summary><div><p>The club owner, an admin or the treasurer can start the trial and send a payment from the app.</p></div></details>
+</div>
+</div>
+</section>
+
+<section class="sec sec-tight">
+<div class="wrap">
+<div class="cta">
+<div><h2 class="h2">Start free, upgrade when you need it</h2><p>Download the app and set up your club in one evening.</p></div>
+<div class="cta-actions"><a class="btn btn-white btn-lg" href="download/">{{i:download}}Download for Android</a></div>
+</div>
+</div>
+</section>
+</main>
