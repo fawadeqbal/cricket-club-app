@@ -8,8 +8,9 @@ import 'package:uuid/uuid.dart';
 
 import '../config/env.dart';
 
-/// Shown in More and sent with each session.
-const kAppVersion = '1.0.0';
+/// Shown in More and sent with each session. Release builds pass the real
+/// one (see .github/workflows/android.yml).
+const kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.1.0');
 
 /// One device signed in to the account (a session on the server).
 class DeviceSession {
