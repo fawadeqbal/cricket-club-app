@@ -548,3 +548,4 @@ html[lang=ur] .ba-list li>span,html[lang=ur] .ba-row>*{line-height:1.95}
 html[lang=ur] .facts-mini li{padding-block:2px}
 html[lang=ur] .cta-steps,html[lang=ur] .role p{line-height:2.05}
 .msg.ur-msg{font-family:var(--ur);line-height:2}
+html[lang=ur] .tag-soon{font-family:var(--ur);font-weight:400;font-size:12px;height:auto;min-height:22px;padding-block:1px 4px}
