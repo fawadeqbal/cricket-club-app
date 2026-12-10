@@ -3,11 +3,13 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/app_state.dart';
+import '../../data/fees.dart';
 import '../../data/seed.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import 'fee_ui.dart';
 import '../../widgets/tap_guard.dart';
 
 class AddEntryScreen extends StatefulWidget {
@@ -24,7 +26,10 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
   late Direction dir = widget.direction ?? Direction.inflow;
   late PartyType party = widget.memberId != null ? PartyType.member : PartyType.member;
   late String? memberId = widget.memberId;
-  late String category = widget.category ?? 'Monthly fee';
+  late String category = widget.category ?? _feeCategoryFor(widget.memberId) ?? kMonthlyFee;
+
+  /// Picked by hand (or given): don't change it when the member changes.
+  late bool categoryChosen = widget.category != null;
   String method = 'Cash';
   DateTime date = DateTime.now();
   String? goalId;
@@ -36,10 +41,76 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.amount != null) amount.text = '${widget.amount}';
+    if (widget.amount != null) {
+      amount.text = '${widget.amount}';
+    } else if (widget.memberId != null && dir == Direction.inflow) {
+      final s = context.read<AppState>();
+      final m = s.member(widget.memberId);
+      if (m != null) _suggestFor(s, m);
+    }
   }
 
   int get _amount => int.tryParse(amount.text.replaceAll(',', '').trim()) ?? 0;
+
+  /// The fee a member is most likely paying now: admission first, then
+  /// their weekly or monthly fee.
+  String? _feeCategoryFor(String? id) {
+    final s = context.read<AppState>();
+    final m = s.member(id);
+    if (m == null) return null;
+    return suggestedPayment(s.feeStatusOf(m)).$1;
+  }
+
+  /// Fills in the category and amount for [m]'s fee, unless set already.
+  void _suggestFor(AppState s, Member m) {
+    final (cat, amt) = suggestedPayment(s.feeStatusOf(m));
+    if (!categoryChosen && feeCategories.contains(category)) category = cat;
+    if (amount.text.isEmpty && feeCategories.contains(category)) {
+      final st = s.feeStatusOf(m);
+      final v = category == cat
+          ? amt
+          : switch (category) {
+              kAdmissionFee => st.admissionOwed > 0 ? st.admissionOwed : m.admissionFee,
+              kWeeklyFee => st.weeklyOwed > 0 ? st.weeklyOwed : st.current.amount,
+              _ => st.monthsOwed > 0 ? st.monthlyOwed ~/ st.monthsOwed : st.current.amount,
+            };
+      if (v > 0) amount.text = '$v';
+    }
+  }
+
+  /// What this payment covers, said before it is saved.
+  String? _covers(AppState s) {
+    final m = s.member(memberId);
+    if (m == null || dir != Direction.inflow || party != PartyType.member || _amount <= 0) return null;
+    final now = DateTime.now();
+    final before = s.feeStatusOf(m, now);
+    final name = m.name.split(' ').first;
+    switch (category) {
+      case kWeeklyFee:
+        final after = afterPaying(m, s.data.entries, kWeeklyFee, _amount, now);
+        final first = before.weeksOwedSince ?? before.nextDue;
+        final till = after.paidTill;
+        final weeks = first == null || till == null ? 0 : (till.difference(first).inDays + 1) ~/ 7;
+        if (weeks <= 0) {
+          return after.weeklyOwed > 0 ? translate(s.lang, 'covers_part_week', {'amt': pkr(after.weeklyOwed)}) : null;
+        }
+        final covers = translate(s.lang, weeks == 1 ? 'covers_one_week' : 'covers_weeks', {'n': weeks});
+        return after.weeklyOwed > 0
+            ? '$covers ${translate(s.lang, 'still_owed_after', {'amt': pkr(after.weeklyOwed)})}'
+            : '$covers ${translate(s.lang, 'covers_paid_till', {'name': name, 'date': feeDay(s.lang, till!)})}';
+      case kAdmissionFee:
+        if (!before.admissionDue) return null;
+        final after = afterPaying(m, s.data.entries, kAdmissionFee, _amount, now);
+        if (after.admissionDue) {
+          return translate(s.lang, 'admission_left_after', {'amt': pkr(after.admissionOwed)});
+        }
+        final cur = after.current;
+        if (!cur.paying) return translate(s.lang, 'admission_paid_full');
+        return '${translate(s.lang, 'admission_paid_full')} ${translate(s.lang, cur.period == FeePeriod.weekly ? 'covers_weekly_starts' : 'covers_monthly_starts', {'amt': pkr(cur.amount), 'day': feeWeekday(s.lang, now)})}';
+      default:
+        return null;
+    }
+  }
 
   void _setDir(Direction d) => setState(() {
         dir = d;
@@ -58,7 +129,7 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
           category = switch (p) {
             PartyType.donor => 'Donation',
             PartyType.sponsor => 'Sponsorship',
-            _ => 'Monthly fee',
+            _ => _feeCategoryFor(memberId) ?? kMonthlyFee,
           };
         }
       });
@@ -130,6 +201,9 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
             decoration: InputDecoration(
               prefixText: 'PKR ',
               errorText: amountErr ? context.tr('amount_error') : null,
+              helperText: amountErr ? null : _covers(s),
+              helperMaxLines: 3,
+              helperStyle: T.inter(12, 500, C.paidFg),
             ),
           ),
         ),
@@ -166,9 +240,7 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
               onChanged: (v) => setState(() {
                 memberId = v;
                 final m = s.member(v);
-                if (m != null && amount.text.isEmpty && category == 'Monthly fee') {
-                  amount.text = '${m.monthlyFee}';
-                }
+                if (m != null) _suggestFor(s, m);
               }),
             ),
           )
@@ -186,7 +258,10 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
           label: context.tr('category'),
           child: ChoiceChips<String>(
             value: category,
-            onChanged: (v) => setState(() => category = v),
+            onChanged: (v) => setState(() {
+              category = v;
+              categoryChosen = true;
+            }),
             options: [for (final c in cats) (c, c)],
           ),
         ),

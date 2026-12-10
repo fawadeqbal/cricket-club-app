@@ -41,8 +41,15 @@ Snapshot demoSnapshot() {
         phone: '+92300${(1234560 + i * 7919).toString().padLeft(7, '0')}',
         active: names[i].$1 != 'Owais Butt',
         joinedOn: DateTime(2025, 1 + i % 12, 1),
+        // Two members moved to the weekly fee at the start of last month.
+        plans: ['Hamza Zafar', 'Kamran Ali'].contains(names[i].$1)
+            ? [FeePlan(FeePeriod.monthly, 1000), FeePlan(FeePeriod.weekly, 300, from: lastMonth)]
+            : null,
       ),
   ];
+  final weekly = {'Hamza Zafar', 'Kamran Ali'};
+  // Weeks of the weekly fee that have started by today.
+  final weeksSoFar = DateTime(now.year, now.month, now.day).difference(lastMonth).inDays ~/ 7 + 1;
 
   final goal = FundGoal(id: 'g1', title: 'Ground repair fund', target: 100000);
   final entries = <MoneyEntry>[];
@@ -64,9 +71,22 @@ Snapshot demoSnapshot() {
   }
 
   // Last month: everyone but Bilal paid.
-  for (final m in members.where((m) => m.active && m.name != 'Bilal Ahmed')) {
-    add(Direction.inflow, m.monthlyFee, PartyType.member, m.name, 'Monthly fee',
+  for (final m in members.where((m) => m.active && m.name != 'Bilal Ahmed' && !weekly.contains(m.name))) {
+    add(Direction.inflow, m.latestPlan.amount, PartyType.member, m.name, 'Monthly fee',
         DateTime(lastMonth.year, lastMonth.month, 3), member: m.id, method: 'JazzCash');
+  }
+  // Weekly: Hamza is paid a week ahead, Kamran is 3 weeks behind.
+  final hamza = members.firstWhere((m) => m.name == 'Hamza Zafar');
+  final kamran = members.firstWhere((m) => m.name == 'Kamran Ali');
+  add(Direction.inflow, 1200, PartyType.member, hamza.name, 'Weekly fee',
+      DateTime(lastMonth.year, lastMonth.month, 2), member: hamza.id, method: 'JazzCash', note: '4 weeks');
+  if (weeksSoFar - 3 > 0) {
+    add(Direction.inflow, 300 * (weeksSoFar - 3), PartyType.member, hamza.name, 'Weekly fee', day(2),
+        member: hamza.id);
+  }
+  if (weeksSoFar > 3) {
+    add(Direction.inflow, 300 * (weeksSoFar - 3), PartyType.member, kamran.name, 'Weekly fee',
+        DateTime(lastMonth.year, lastMonth.month, 2), member: kamran.id);
   }
   add(Direction.outflow, 8000, PartyType.vendor, 'Ground rent', 'Ground rent',
       DateTime(lastMonth.year, lastMonth.month, 6), note: 'Model Town');
@@ -292,12 +312,25 @@ Snapshot demoSnapshot() {
     entryFee: 5000,
   );
 
+  // A new member who hasn't paid admission yet.
+  members.add(Member(
+    id: 'm_new',
+    name: 'Haris Nawaz',
+    phone: '+923001112233',
+    joinedOn: now.subtract(const Duration(days: 2)),
+    admissionFee: 2000,
+    plans: [FeePlan(FeePeriod.weekly, 300)],
+  ));
+
   return Snapshot(
     club: Club(
       id: 'club_demo',
       name: 'Lions Cricket Club',
       city: 'Lahore',
       trialEndsAt: now.add(const Duration(days: 14)),
+      admissionFee: 2000,
+      monthlyFee: 1000,
+      weeklyFee: 300,
     ),
     members: members,
     entries: entries,
