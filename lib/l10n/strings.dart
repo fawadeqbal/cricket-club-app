@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
+import 'strings_fees.dart';
 import 'strings_home.dart';
 import 'strings_live.dart';
 import 'strings_pro.dart';
@@ -777,6 +778,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       statsStrings[lang]?[key] ??
       homeStrings[lang]?[key] ??
       proStrings[lang]?[key] ??
+      feeStrings[lang]?[key] ??
       _strings['en']![key] ??
       teamStrings['en']![key] ??
       publicStrings['en']![key] ??
@@ -785,6 +787,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       statsStrings['en']![key] ??
       homeStrings['en']![key] ??
       proStrings['en']![key] ??
+      feeStrings['en']![key] ??
       key;
   args?.forEach((k, v) => s = s.replaceAll('{$k}', '$v'));
   return s;
