@@ -17,7 +17,7 @@ class Env {
   /// Where the public match pages live (GitHub Pages). Links are
   /// `<publicUrl>m/<code>` and `<publicUrl>t/<code>`.
   static const publicUrl = String.fromEnvironment('PUBLIC_URL',
-      defaultValue: 'https://fawadeqbal.github.io/cricket-club-app/');
+      defaultValue: 'https://cricket.fawadiqbal.dev/');
 
   static String supabaseUrl = '';
   static String supabaseAnonKey = '';
