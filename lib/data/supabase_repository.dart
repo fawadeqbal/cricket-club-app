@@ -426,6 +426,41 @@ class SupabaseRepository extends Repository {
   }
 
   @override
+  Future<Map<String, dynamic>?> fbPhoneLive(String destinationId, String matchId, String title, String description) async {
+    try {
+      final r = await db.rpc('fb_phone_live', params: {
+        'p_destination': destinationId,
+        'p_match': matchId,
+        'p_title': title,
+        'p_description': description,
+      });
+      return r == null ? null : Map<String, dynamic>.from(r as Map);
+    } on PostgrestException catch (e) {
+      // A database from before phone lives were kept: a new video each time.
+      if (e.code == 'PGRST202') return super.fbPhoneLive(destinationId, matchId, title, description);
+      throw ServerMessage(e.message);
+    }
+  }
+
+  @override
+  Future<void> fbPhoneSeen(String liveId) async {
+    try {
+      await db.rpc('fb_phone_seen', params: {'p_live': liveId});
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST202') rethrow;
+    }
+  }
+
+  @override
+  Future<void> fbPhoneEnd(String liveId) async {
+    try {
+      await db.rpc('fb_phone_end', params: {'p_live': liveId});
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST202') rethrow;
+    }
+  }
+
+  @override
   Future<void> saveLiveDestination(Map<String, dynamic> row) =>
       db.from('live_destinations').upsert({...row, 'club_id': clubId});
 

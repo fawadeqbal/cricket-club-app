@@ -5,10 +5,9 @@ import '../data/repository.dart';
 import 'club_live.dart';
 import 'live_stream.dart';
 
-/// Who films the live: the club camera (its link kept open on a phone or
-/// laptop at the ground), this phone, or another phone or laptop that gets
-/// a one-time link.
-enum LiveCam { club, phone, link }
+/// Who films the live: this phone, or another phone or laptop that gets a
+/// one-time link.
+enum LiveCam { phone, link }
 
 /// What the scoring screen does once it opens after Start, when the live
 /// needs this phone: stream from its camera, or send another phone the
@@ -39,7 +38,7 @@ class LivePlan extends ChangeNotifier {
   ClubLive? club;
   LiveSettings? settings;
   List<String> picked = []; // destination ids, the main one first
-  LiveCam cam = LiveCam.club;
+  LiveCam cam = LiveCam.link;
   bool strip = true, popups = true;
 
   // The post. Filled from the match until the scorer edits it.
@@ -145,7 +144,7 @@ class LivePlan extends ChangeNotifier {
       'title': cut(title.trim(), 120),
       'subtitle': cut(subtitle, 160),
       'post': {'text': postText, 'comment': ?comment},
-      'auto': cam == LiveCam.club,
+      'auto': false,
       'show_strip': strip,
       'show_popups': strip && popups,
       'overlay': overlay,
@@ -162,7 +161,7 @@ class LivePlan extends ChangeNotifier {
   /// What the scoring screen does next for this phone, if anything.
   LiveStart? get next {
     final m = main;
-    if (!ready || m == null || cam == LiveCam.club) return null;
+    if (!ready || m == null) return null;
     return LiveStart(cam, m.id, title.trim(), postText, strip: strip, popups: strip && popups);
   }
 
@@ -179,7 +178,7 @@ class LivePlan extends ChangeNotifier {
     club = c;
     try {
       final p = await SharedPreferences.getInstance();
-      cam = LiveCam.values.where((x) => x.name == p.getString(_camKey)).firstOrNull ?? LiveCam.club;
+      cam = LiveCam.values.where((x) => x.name == p.getString(_camKey)).firstOrNull ?? LiveCam.link;
       scoreLink = p.getBool(_linkKey) ?? true;
       firstComment = p.getBool(_commentKey) ?? true;
     } catch (_) {}
@@ -230,10 +229,10 @@ class LivePlan extends ChangeNotifier {
     }
   }
 
-  /// Makes the match's live: one camera link with every place on it. The
-  /// club camera page sees it and goes live by itself. Returns false when
-  /// it couldn't (the match still starts). This phone streams by itself
-  /// (see [next]), with no link.
+  /// Makes the match's live: one camera link with every place on it, for
+  /// the phone or laptop that films. Returns false when it couldn't (the
+  /// match still starts). This phone streams by itself (see [next]), with no
+  /// link.
   Future<bool> start(Repository repo, String matchId,
       {required Map<String, dynamic> overlay, String subtitle = '', bool approval = true}) async {
     if (!ready) return true;

@@ -22,6 +22,7 @@ import '../../live/camera_link.dart';
 import '../../live/club_live.dart';
 import '../../data/repository.dart';
 import '../../live/live_plan.dart';
+import '../../live/phone_live.dart';
 import '../../live/live_stream.dart';
 import '../../live/fan_commentary.dart';
 import '../../live/fans.dart';
@@ -50,7 +51,7 @@ class ScoringScreen extends StatefulWidget {
   State<ScoringScreen> createState() => _ScoringScreenState();
 }
 
-class _ScoringScreenState extends State<ScoringScreen> {
+class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserver {
   late MatchRecord m;
   late int n; // current innings index
   late Innings inn;
@@ -68,6 +69,13 @@ class _ScoringScreenState extends State<ScoringScreen> {
   OverlayPopup? get _popup => _banners.firstOrNull is OverlayPopup ? _banners.first as OverlayPopup : null;
   OverlayMoment? get _moment => _banners.firstOrNull is OverlayMoment ? _banners.first as OverlayMoment : null;
   bool get _streamingThis => live.matchId == m.id && live.hasPreview;
+
+  // This phone's live video on Facebook for the match: kept, so coming back
+  // to the match carries on with the same video, and ended when the scorer
+  // ends the live. The phone says every minute that it is still sending.
+  String? _phoneLiveId;
+  Timer? _seenTimer;
+  bool _resuming = false;
 
   // Camera link: another phone or laptop films through a web page.
   CameraLinkController? _cam;
@@ -119,8 +127,13 @@ class _ScoringScreenState extends State<ScoringScreen> {
       if (mounted) _cues.attach(context);
       _ensure();
       final start = widget.start;
-      if (start != null && mounted) _afterStart(start);
+      if (start != null && mounted) {
+        _afterStart(start);
+      } else {
+        _resumePhoneLive();
+      }
     });
+    WidgetsBinding.instance.addObserver(this);
     ShotDirections.load().then((v) {
       if (mounted) setState(() => _shotDirs = v);
     });
@@ -160,6 +173,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _seenTimer?.cancel();
     live.removeListener(_onLive);
     _cam?.removeListener(_onCam);
     _cam?.dispose();
@@ -167,9 +182,16 @@ class _ScoringScreenState extends State<ScoringScreen> {
     _overTimer?.cancel();
     _gfx.dispose();
     _cues.dispose();
-    // The camera is only shown here: leaving the scorer ends the stream.
+    // The camera is only shown here: leaving the scorer stops the stream.
+    // The video stays on Facebook a while, and coming back carries on with it.
     if (live.matchId == m.id) live.close();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Back from another app: the phone may have stopped sending meanwhile.
+    if (state == AppLifecycleState.resumed) _resumePhoneLive();
   }
 
   LiveState? _lastLiveState;
@@ -179,8 +201,57 @@ class _ScoringScreenState extends State<ScoringScreen> {
       toast(context, context.trr('stream_failed', {'reason': live.error ?? ''}),
           action: context.trr('stream_retry'), onAction: () => live.start());
     }
+    final sending = live.matchId == m.id && live.state == LiveState.live;
+    if (sending && _seenTimer == null && _phoneLiveId != null) {
+      _seen();
+      _seenTimer = Timer.periodic(const Duration(minutes: 1), (_) => _seen());
+    } else if (!sending && _seenTimer != null) {
+      _seenTimer?.cancel();
+      _seenTimer = null;
+    }
     _lastLiveState = live.state;
     setState(() {});
+  }
+
+  void _seen() {
+    final id = _phoneLiveId;
+    final repo = context.read<AppState>().repo;
+    if (id == null || repo == null) return;
+    repo.fbPhoneSeen(id).catchError((Object e) => debugPrint('phone live seen failed: $e'));
+  }
+
+  /// Ends this phone's video on Facebook and forgets it. Carries on after
+  /// the scorer has left the screen.
+  Future<void> _endPhoneLive() async {
+    final repo = context.read<AppState>().repo;
+    final known = _phoneLiveId;
+    _phoneLiveId = null;
+    _seenTimer?.cancel();
+    _seenTimer = null;
+    final id = known ?? (await PhoneLiveSaved.load(m.id))?.liveId;
+    await PhoneLiveSaved.clear(m.id);
+    if (id == null || repo == null) return;
+    try {
+      await repo.fbPhoneEnd(id);
+    } catch (e) {
+      debugPrint('phone live end failed: $e');
+    }
+  }
+
+  /// Back to a match this phone was live on (the app closed, or the scorer
+  /// left the match without ending the live): the same video carries on.
+  Future<void> _resumePhoneLive() async {
+    if (_resuming || !LiveStream.supported || m.status == MatchStatus.completed) return;
+    if (live.matchId == m.id && live.onAir) return;
+    _resuming = true;
+    try {
+      final saved = await PhoneLiveSaved.load(m.id);
+      if (saved == null || !mounted) return;
+      if (live.matchId == m.id) await live.close();
+      if (mounted) await _phoneLive(saved.start, resume: true);
+    } finally {
+      _resuming = false;
+    }
   }
 
   CameraStatus? _lastCam;
@@ -315,7 +386,9 @@ class _ScoringScreenState extends State<ScoringScreen> {
       body: context.tr('end_stream_body'),
       yes: context.tr('end_stream'),
     );
-    if (yes) await live.close();
+    if (!yes) return;
+    await live.close();
+    await _endPhoneLive();
   }
 
   String get _camTitle => '${m.teamA} ${context.tr('vs')} ${m.teamB}';
@@ -390,39 +463,64 @@ class _ScoringScreenState extends State<ScoringScreen> {
   }
 
   /// This phone films and streams to one place. True once it is going.
-  Future<bool> _phoneLive(LiveStart p) async {
+  /// [resume]: back to the match after the app closed; the same video
+  /// carries on while Facebook still has it.
+  Future<bool> _phoneLive(LiveStart p, {bool resume = false}) async {
     if (!LiveStream.supported) {
       toast(context, context.tr('live_android_only'));
       return false;
     }
     final app = context.read<AppState>();
+    String? made; // a video made just now: ended again if the phone can't start
     try {
       final st = await LiveSettings.load(repo: app.repo);
       st
         ..currentId = p.destinationId
         ..strip = p.strip
         ..popups = p.popups;
-      // The server starts this match's live video on the page or profile.
-      st.liveUrl = await app.repo?.fbStreamUrl(p.destinationId, p.title, p.text);
-      if (st.liveUrl == null) throw StateError('offline');
+      // The server keeps this match's live video on the page or profile:
+      // the one it had while Facebook still takes it, else a new one.
+      final got = PhoneLive.fromJson(await app.repo?.fbPhoneLive(p.destinationId, m.id, p.title, p.text));
+      if (got == null) throw StateError('offline');
+      st.liveUrl = got.url;
+      if (!got.resumed) made = got.liveId;
+      _phoneLiveId = got.liveId;
       if (!await live.askPermissions()) {
         if (mounted) toast(context, context.tr('camera_denied'));
+        await _dropPhoneLive(app.repo, made);
         return false;
       }
       await live.open(m.id, st);
       await live.start();
       _pushOverlay();
+      await PhoneLiveSaved(m.id, got.liveId, p).save();
+      if (resume && mounted) toast(context, context.tr(got.resumed ? 'gl_resumed' : 'gl_resumed_new'));
       return true;
     } on PlatformException catch (e) {
       await live.close();
+      await _dropPhoneLive(app.repo, made);
       if (mounted) toast(context, context.trr('camera_failed', {'reason': e.message ?? e.code}));
     } catch (e) {
+      await _dropPhoneLive(app.repo, made);
       if (mounted) {
         final why = e is ServerMessage ? e.message : context.trr('fbl_connect_failed');
         toast(context, context.trr('fbl_stream_failed', {'reason': why}));
       }
     }
     return false;
+  }
+
+  /// The phone couldn't start: the video Facebook made for it ([made]) is
+  /// ended, so nothing is left on Facebook with no picture.
+  Future<void> _dropPhoneLive(Repository? repo, String? made) async {
+    _phoneLiveId = null;
+    await PhoneLiveSaved.clear(m.id);
+    if (made == null || repo == null) return;
+    try {
+      await repo.fbPhoneEnd(made);
+    } catch (e) {
+      debugPrint('phone live end failed: $e');
+    }
   }
 
   /// Right after Start match with Live on Facebook: this phone goes live,
@@ -940,6 +1038,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
     if (_camOn && (_club?.endAfterResult ?? true)) {
       _cam!.endAfter(const Duration(minutes: 1)).catchError((Object e) => debugPrint('camera end failed: $e'));
     }
+    // This phone stops sending when the scorer moves on: its video ends too.
+    if (_phoneLiveId != null || _streamingThis) unawaited(_endPhoneLive());
     if (mounted) {
       Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => PlayerOfMatchScreen(matchId: m.id)));
     }
