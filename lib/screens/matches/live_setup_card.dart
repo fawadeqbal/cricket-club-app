@@ -207,7 +207,9 @@ class _LiveSetupCardState extends State<LiveSetupCard> {
         ]),
       );
 
-  Widget _row(String label, Widget value, String action, VoidCallback onTap, {Color? bg, Key? key}) => Material(
+  /// A row of the card. With no [onTap] it only says what is set: no
+  /// button.
+  Widget _row(String label, Widget value, String action, VoidCallback? onTap, {Color? bg, Key? key}) => Material(
         key: key,
         color: bg ?? Colors.transparent,
         child: InkWell(
@@ -222,12 +224,14 @@ class _LiveSetupCardState extends State<LiveSetupCard> {
                   value,
                 ]),
               ),
-              const SizedBox(width: 8),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 36), padding: const EdgeInsets.symmetric(horizontal: 12)),
-                onPressed: onTap,
-                child: Text(action),
-              ),
+              if (onTap != null) ...[
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 36), padding: const EdgeInsets.symmetric(horizontal: 12)),
+                  onPressed: onTap,
+                  child: Text(action),
+                ),
+              ],
             ]),
           ),
         ),
@@ -288,7 +292,8 @@ class _LiveSetupCardState extends State<LiveSetupCard> {
         ),
       ]),
       context.tr('fbl_change'),
-      _camera,
+      // Who films? only when there is a choice (see Features.phoneCamera).
+      Features.phoneCamera ? _camera : null,
       key: const ValueKey('live_camera_row'),
     );
   }

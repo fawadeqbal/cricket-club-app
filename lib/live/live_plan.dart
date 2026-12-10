@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../config/features.dart';
 import '../data/repository.dart';
 import 'club_live.dart';
 import 'live_stream.dart';
@@ -194,6 +195,8 @@ class LivePlan extends ChangeNotifier {
       final p = await SharedPreferences.getInstance();
       cam = LiveCam.values.where((x) => x.name == p.getString(_camKey)).firstOrNull ?? LiveCam.link;
       if (cam == LiveCam.score && !studio) cam = LiveCam.link;
+      // Only another phone or laptop films while the others are hidden.
+      if (!Features.phoneCamera) cam = LiveCam.link;
       scoreLink = p.getBool(_linkKey) ?? true;
       firstComment = p.getBool(_commentKey) ?? true;
     } catch (_) {}
