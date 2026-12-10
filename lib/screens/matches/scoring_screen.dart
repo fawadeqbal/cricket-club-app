@@ -21,12 +21,14 @@ import 'live_panel.dart';
 import '../../live/camera_link.dart';
 import '../../live/club_live.dart';
 import '../../data/repository.dart';
+import '../../live/live_plan.dart';
 import '../../live/live_stream.dart';
 import '../../live/fan_commentary.dart';
 import '../../live/fans.dart';
 import '../../live/overlay.dart';
 import 'camera_link_panel.dart';
 import 'fans_screen.dart';
+import 'live_setup_card.dart';
 import 'innings_summary_screen.dart';
 import 'score_feedback.dart';
 import 'stream_dock.dart';
@@ -39,7 +41,11 @@ import '../../widgets/pro_gate.dart';
 /// Score on top, 15-key keypad below. Every tap is saved to the phone first.
 class ScoringScreen extends StatefulWidget {
   final String matchId;
-  const ScoringScreen({super.key, required this.matchId});
+
+  /// Started with Live on Facebook, needing this phone: stream from its
+  /// camera, or send another phone the camera link.
+  final LiveStart? start;
+  const ScoringScreen({super.key, required this.matchId, this.start});
   @override
   State<ScoringScreen> createState() => _ScoringScreenState();
 }
@@ -65,6 +71,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
 
   // Camera link: another phone or laptop films through a web page.
   CameraLinkController? _cam;
+  Future<void>? _camReady; // the match's link, read once at the start
   bool get _camOn => _cam?.active != null;
   ClubLive? _club; // the club's Facebook live settings, when set up
 
@@ -111,6 +118,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _cues.attach(context);
       _ensure();
+      final start = widget.start;
+      if (start != null && mounted) _afterStart(start);
     });
     ShotDirections.load().then((v) {
       if (mounted) setState(() => _shotDirs = v);
@@ -121,8 +130,22 @@ class _ScoringScreenState extends State<ScoringScreen> {
       _cam = CameraLinkController(repo, m.id)
         ..addListener(_onCam)
         ..onFansChanged = _pushOverlay;
-      _cam!.init();
+      _camReady = _cam!.init();
       _loadClub(repo);
+      _loadPlaces(repo);
+    }
+  }
+
+  /// The club's pages and profiles, for each place's name in the status.
+  Future<void> _loadPlaces(Repository repo, [LiveSettings? known]) async {
+    try {
+      final s = known ?? await LiveSettings.load(repo: repo);
+      final cam = _cam;
+      if (cam == null || !mounted) return;
+      cam.placeDests = {for (final d in s.destinations) d.id: d};
+      setState(() {});
+    } catch (e) {
+      debugPrint('live places load failed: $e');
     }
   }
 
@@ -301,7 +324,119 @@ class _ScoringScreenState extends State<ScoringScreen> {
     return [if (t != null) t.name, m.format, if (m.ground.isNotEmpty) m.ground].join(' · ');
   }
 
-  /// Make a camera link (or send the current one again).
+  /// What the Facebook post is made from.
+  LivePostInfo _postInfo() {
+    final s = context.read<AppState>();
+    List<String> xi(String side) => [for (final p in m.squad(side)) p.name];
+    final toss = m.tossWinner == null || m.tossDecision == null
+        ? ''
+        : context.trr(m.tossDecision == 'bat' ? 'gl_toss_bat' : 'gl_toss_bowl',
+            {'team': m.tossWinner == 'A' ? m.teamA : m.teamB});
+    return LivePostInfo(
+      teamA: m.teamA,
+      teamB: m.teamB,
+      format: m.format,
+      ground: m.ground,
+      tournament: s.tournament(m.tournamentId)?.name ?? '',
+      toss: toss,
+      xiA: xi('A'),
+      xiB: xi('B'),
+      link: m.isPublic ? publicLink('m', m.id) : null,
+    );
+  }
+
+  /// Go live on Facebook during the match: the same card and pickers as
+  /// Start match, and Go live now.
+  Future<void> _goLiveSheet() async {
+    final cam = _cam;
+    if (cam == null) {
+      toast(context, context.tr('cam_not_online'));
+      return;
+    }
+    if (_streamingThis) {
+      toast(context, context.tr('cam_phone_live_first'));
+      return;
+    }
+    final plan = LivePlan(now: true);
+    final went = await showAppSheet<bool>(
+        context, GoLiveSheet(plan: plan, info: _postInfo(), onGo: () => _goLive(plan)));
+    if (went != true || !mounted) return;
+    final repo = context.read<AppState>().repo;
+    if (repo != null && plan.settings != null) _loadPlaces(repo, plan.settings);
+    // Another phone films: send it the link now.
+    if (plan.cam == LiveCam.link && cam.active != null) _cameraLink();
+  }
+
+  /// Starts the live from the Go live sheet. True when it did.
+  Future<bool> _goLive(LivePlan plan) async {
+    final cam = _cam;
+    final repo = context.read<AppState>().repo;
+    if (cam == null || repo == null) return false;
+    if (plan.cam == LiveCam.phone) {
+      await plan.remember(repo);
+      final next = plan.next;
+      return next != null && await _phoneLive(next);
+    }
+    try {
+      await plan.remember(repo);
+      await cam.createRow(plan.linkRow(overlay: _camOverlay(), subtitle: _camSubtitle, approval: cam.approval));
+      _pushOverlay();
+      return true;
+    } catch (e) {
+      debugPrint('go live failed: $e');
+      if (mounted) toast(context, context.tr('gl_failed'));
+      return false;
+    }
+  }
+
+  /// This phone films and streams to one place. True once it is going.
+  Future<bool> _phoneLive(LiveStart p) async {
+    if (!LiveStream.supported) {
+      toast(context, context.tr('live_android_only'));
+      return false;
+    }
+    final app = context.read<AppState>();
+    try {
+      final st = await LiveSettings.load(repo: app.repo);
+      st
+        ..currentId = p.destinationId
+        ..strip = p.strip
+        ..popups = p.popups;
+      // The server starts this match's live video on the page or profile.
+      st.liveUrl = await app.repo?.fbStreamUrl(p.destinationId, p.title, p.text);
+      if (st.liveUrl == null) throw StateError('offline');
+      if (!await live.askPermissions()) {
+        if (mounted) toast(context, context.tr('camera_denied'));
+        return false;
+      }
+      await live.open(m.id, st);
+      await live.start();
+      _pushOverlay();
+      return true;
+    } on PlatformException catch (e) {
+      await live.close();
+      if (mounted) toast(context, context.trr('camera_failed', {'reason': e.message ?? e.code}));
+    } catch (e) {
+      if (mounted) {
+        final why = e is ServerMessage ? e.message : context.trr('fbl_connect_failed');
+        toast(context, context.trr('fbl_stream_failed', {'reason': why}));
+      }
+    }
+    return false;
+  }
+
+  /// Right after Start match with Live on Facebook: this phone goes live,
+  /// or the link is ready to send to the phone that films.
+  Future<void> _afterStart(LiveStart start) async {
+    if (start.cam == LiveCam.phone) {
+      await _phoneLive(start);
+      return;
+    }
+    await _camReady;
+    if (mounted && _cam?.active != null) _cameraLink();
+  }
+
+  /// Send the camera link again, or go live when there is none.
   Future<void> _cameraLink() async {
     final cam = _cam;
     if (cam == null) {
@@ -312,7 +447,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
       toast(context, context.tr('cam_phone_live_first'));
       return;
     }
-    if (cam.active == null && !await requirePro(context, 'live_stream')) return;
+    if (cam.active == null) {
+      if (await requirePro(context, 'live_stream') && mounted) await _goLiveSheet();
+      return;
+    }
     if (!mounted) return;
     final settings = await LiveSettings.load(repo: context.read<AppState>().repo);
     if (!mounted) return;
@@ -1060,7 +1198,9 @@ class _ScoringScreenState extends State<ScoringScreen> {
               );
               if (ok) _add(const EndInnings());
             } else if (v == 'camera') {
-              _cameraLink();
+              _manageCamera();
+            } else if (v == 'golive') {
+              if (await requirePro(context, 'live_stream') && mounted) _goLiveSheet();
             } else if (v == 'shots') {
               setState(() => _shotDirs = !_shotDirs);
               ShotDirections.save(_shotDirs);
@@ -1072,7 +1212,14 @@ class _ScoringScreenState extends State<ScoringScreen> {
           items: [
             AppMenuItem(
                 value: 'commentary', icon: Icons.subject, label: context.tr('commentary'), sub: context.tr('menu_commentary_sub')),
-            if (!streaming && _cam != null)
+            if (!streaming && _cam != null && !_camOn)
+              AppMenuItem(
+                value: 'golive',
+                icon: Icons.sensors,
+                label: context.tr('go_live_fb'),
+                sub: context.tr('gl_menu_sub'),
+              ),
+            if (!streaming && _cam != null && _camOn)
               AppMenuItem(
                 value: 'camera',
                 icon: Icons.videocam_outlined,
@@ -1242,6 +1389,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
     // Stream graphics, in one row over the keypad, while a stream is on.
     final rail = _camOn || streaming ? StreamRail(director: _gfx, match: m, innings: n) : null;
 
+    final camLink = _cam?.active;
     final banners = [
       if (_cam != null && !streaming && _camOn)
         CameraLinkBar(
@@ -1250,6 +1398,20 @@ class _ScoringScreenState extends State<ScoringScreen> {
           onManage: _manageCamera,
           onResend: _cameraLink,
           compact: true, // one thin line, so the score has the room
+        ),
+      // Each place while they start, or one Facebook refused: it folds into
+      // the bar once every place is live.
+      if (_cam != null && !streaming && camLink != null && !land && LivePlacesList.worthShowing(camLink))
+        Material(
+          color: Colors.white,
+          child: InkWell(
+            onTap: _manageCamera,
+            child: Container(
+              decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.line))),
+              padding: const EdgeInsets.fromLTRB(12, 2, 12, 2),
+              child: LivePlacesList(controller: _cam!),
+            ),
+          ),
         ),
       if (app.offline) InfoBanner(context.tr('saved_offline')),
       if (inn.freeHitNext) InfoBanner(context.tr('free_hit_on'), kind: BannerKind.error),

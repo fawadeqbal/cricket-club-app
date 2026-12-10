@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
 import 'strings_fees.dart';
+import 'strings_golive.dart';
 import 'strings_home.dart';
 import 'strings_live.dart';
 import 'strings_pro.dart';
@@ -776,6 +777,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       teamStrings[lang]?[key] ??
       publicStrings[lang]?[key] ??
       liveStrings[lang]?[key] ??
+      goLiveStrings[lang]?[key] ??
       tournamentStrings[lang]?[key] ??
       statsStrings[lang]?[key] ??
       homeStrings[lang]?[key] ??
@@ -786,6 +788,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       teamStrings['en']![key] ??
       publicStrings['en']![key] ??
       liveStrings['en']![key] ??
+      goLiveStrings['en']![key] ??
       tournamentStrings['en']![key] ??
       statsStrings['en']![key] ??
       homeStrings['en']![key] ??

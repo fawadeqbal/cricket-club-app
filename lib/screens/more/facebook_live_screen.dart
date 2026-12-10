@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/app_state.dart';
 import '../../data/repository.dart';
@@ -17,6 +18,7 @@ import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
 import '../matches/live_destinations.dart'
     show FbAccountGroup, FbAvatar, audienceLabel, destinationTitle, groupByAccount, pickAudience;
+import '../matches/live_setup_card.dart' show FbPublicTipSheet;
 
 const fbBlue = Color(0xFF1877F2);
 
@@ -113,6 +115,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
   Future<void> _connect({bool fresh = false}) async {
     final r = repo;
     if (r == null || _busy || !await requirePro(context, 'live_stream')) return;
+    if (!await _tipFirst()) return;
     setState(() => _busy = true);
     var closed = false;
     try {
@@ -141,6 +144,23 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
       if (mounted) setState(() => _busy = false);
     }
     if (closed && mounted) await _notLoaded(fresh: fresh);
+  }
+
+  /// Once on this phone, before Facebook Login: Facebook asks who can see
+  /// what this app posts, and only Public keeps the lives public. False
+  /// when the sheet was closed without carrying on.
+  Future<bool> _tipFirst() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (p.getBool(FbPublicTipSheet.seenKey) ?? false) return true;
+      if (!mounted) return false;
+      final go = await showAppSheet<bool>(context, const FbPublicTipSheet());
+      if (go != true) return false;
+      await p.setBool(FbPublicTipSheet.seenKey, true);
+      return true;
+    } catch (_) {
+      return true;
+    }
   }
 
   /// After a login: the owner ticks what to use from what Facebook offered.
@@ -179,6 +199,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
   Future<void> _connectElsewhere() async {
     final r = repo;
     if (r == null || _busy || !await requirePro(context)) return;
+    if (!await _tipFirst()) return;
     setState(() => _busy = true);
     try {
       final state = await r.fbConnectStart();

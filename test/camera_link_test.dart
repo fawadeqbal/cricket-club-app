@@ -1,10 +1,11 @@
 import 'package:cricket_club/data/seed.dart';
 import 'package:cricket_club/live/camera_link.dart';
 import 'package:cricket_club/live/club_live.dart';
+import 'package:cricket_club/live/live_plan.dart';
 import 'package:cricket_club/live/live_stream.dart';
 import 'package:cricket_club/live/overlay.dart';
-import 'package:cricket_club/screens/matches/facebook_start_card.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_camera_db.dart';
 
@@ -317,33 +318,150 @@ void main() {
     c.dispose();
   });
 
-  test('starting a match makes a link the club camera joins by itself', () async {
+  test('starting a match makes one link for every place, and the club camera joins it by itself', () async {
+    SharedPreferences.setMockInitialValues({});
     final db = FakeCameraDb();
     final m = demoSnapshot().matches.firstWhere((m) => m.id == 'match_live');
-    final ch = FbStartChoice()
+    const a = '0b6c1f2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e',
+        b = '7e1d2c3b-4a59-4687-9a0b-1c2d3e4f5a6b',
+        c = '5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
+        p = '9c8b7a6d-5e4f-4321-8765-0fedcba98765';
+    LiveDestination dest(String id, String name, {String kind = 'page', Map<String, dynamic>? check}) =>
+        LiveDestination(id: id, name: name, kind: kind, fbPageId: 'fb_$name', liveCheck: check);
+    final settings = LiveSettings(destinations: [
+      dest(a, 'Lions CC'),
+      dest(b, 'Lions Juniors'),
+      dest(c, 'Model Town Strikers', check: {'ok': false, 'reason': 'followers', 'n': 64}),
+      dest(p, 'Bilal Ahmed', kind: 'profile'),
+    ]);
+    LivePlan plan({bool now = false}) => LivePlan(now: now)
       ..club = ClubLive.fromRow({'show_popups': false, 'camera_token': 'LIONS7K2345A'})
-      ..dest = LiveDestination(id: '0b6c1f2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e', name: 'Lions CC page', key: 'FB-1')
-      ..on = true;
-    expect(await ch.start(db, m, clubName: 'Lions CC', tournament: 'Winter Cup'), isTrue);
+      ..settings = settings
+      ..loaded = true
+      ..on = true
+      ..link = 'https://example.org/m/8KQ2'
+      ..linkLabel = 'Live scorecard: https://example.org/m/8KQ2'
+      ..draft(title: 'Lions vs Eagles · T20 · LIVE', text: 'Come and support the team!');
+
+    // Three picked; one can't go live yet (64 followers): it is skipped.
+    final x = plan()
+      ..picked = [a, c, b]
+      ..popups = false;
+    expect(x.skipped.map((d) => d.name), ['Model Town Strikers']);
+    expect(x.going.map((d) => d.id), [a, b]);
+    expect(x.toggle(p), isFalse, reason: 'up to three places');
+    expect(await x.start(db, m.id, overlay: const {'score': 1}, subtitle: 'Winter Cup · T20'), isTrue);
     final row = db.rows['cam1']!;
     expect(row['match_id'], 'match_live');
-    expect(row['destination_id'], '0b6c1f2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e');
+    expect(row['destination_id'], a);
+    expect(row['extra_destinations'], [b]);
     expect(row['auto'], isTrue);
     expect(row['show_strip'], isTrue);
     expect(row['show_popups'], isFalse);
-    expect(row['title'], '${m.teamA} vs ${m.teamB}');
-    expect(row['subtitle'], startsWith('Winter Cup · ${m.format}'));
-    expect(row['overlay'], isA<Map>());
+    expect(row['title'], 'Lions vs Eagles · T20 · LIVE');
+    expect(row['subtitle'], 'Winter Cup · T20');
+    expect(row['post'], {
+      'text': 'Come and support the team!\n\nLive scorecard: https://example.org/m/8KQ2',
+      'comment': 'Live scorecard: https://example.org/m/8KQ2',
+    });
+    expect(row['overlay'], {'score': 1});
     expect(row['overlay_seq'], 1);
+    expect(row.containsKey('on_air_at'), isFalse, reason: 'it goes live when the camera opens');
+    expect(row.containsKey('secure'), isFalse);
+    expect(x.next, isNull, reason: 'nothing more for this phone to do');
+    // The picks are kept for the club's next match.
+    expect(db.clubLive?['destination_id'], a);
+    expect(db.clubLive?['extra_destinations'], [c, b]);
+
+    // Another phone films, in a running match: a secure link, live now.
+    final y = plan(now: true)
+      ..picked = [p]
+      ..cam = LiveCam.link;
+    final r = y.linkRow(overlay: const {});
+    expect(r['secure'], isTrue);
+    expect(r['approval'], isTrue);
+    expect(r['auto'], isFalse);
+    expect(r['on_air_at'], isNotNull);
+    expect(r['extra_destinations'], isEmpty);
+    // A profile only: Facebook doesn't let apps comment as a person.
+    expect((r['post'] as Map).containsKey('comment'), isFalse);
+    expect(y.next?.cam, LiveCam.link);
+
+    // This phone films: one place only, and no link; the scoring screen
+    // streams from the phone.
+    final z = plan()
+      ..picked = [b, a]
+      ..cam = LiveCam.phone;
+    expect(z.going.map((d) => d.id), [b]);
+    expect(await z.start(db, m.id, overlay: const {}), isTrue);
+    expect(db.rows.length, 1);
+    expect(z.next?.destinationId, b);
+    expect(z.next?.text, contains('Live scorecard'));
+
+    // Edited text stays when the match changes; the title follows it.
+    final e = plan()..textEdited = true;
+    e.draft(title: 'Lions vs Hawks · T20 · LIVE', text: 'new');
+    expect(e.title, 'Lions vs Hawks · T20 · LIVE');
+    expect(e.text, 'Come and support the team!');
 
     // Switched off: no link. Offline: the match still starts, with a note.
-    final off = FbStartChoice()
-      ..club = ch.club
-      ..dest = ch.dest;
-    expect(await off.start(db, m, clubName: 'Lions CC'), isTrue);
+    x.on = false;
+    expect(await x.start(db, m.id, overlay: const {}), isTrue);
     expect(db.rows.length, 1);
+    x.on = true;
     db.offline = true;
-    expect(await ch.start(db, m, clubName: 'Lions CC'), isFalse);
+    expect(await x.start(db, m.id, overlay: const {}), isFalse);
+  });
+
+  test('each place a link goes live on: made, live, refused, ended', () {
+    final now = DateTime.now().toUtc();
+    final l = CameraLink.fromRow({
+      'id': 'cam1',
+      'token': 'ABCDEFGHJK',
+      'match_id': 'm1',
+      'destination_id': 'a',
+      'extra_destinations': ['b', 'c'],
+      'created_at': now.toIso8601String(),
+      'state': 'live',
+      'camera_seen_at': now.toIso8601String(),
+      'relay': {'state': 'sending'},
+      'studio': {
+        'targets': {'a': 'sending', 'b': 'starting', 'c': 'failed'},
+      },
+      'lives': {
+        'a': {'state': 'made', 'url': 'https://www.facebook.com/lionscc/videos/1/', 'viewers': 120},
+        'b': {'state': 'made'},
+        'c': {'state': 'failed', 'reason': 'followers', 'error': 'needs 100 followers'},
+      },
+    });
+    expect(l.placeIds, ['a', 'b', 'c']);
+    final ps = l.places;
+    expect(ps.map((p) => p.state), [PlaceState.live, PlaceState.made, PlaceState.failed]);
+    expect(ps.first.main, isTrue);
+    expect(ps.first.viewers, 120);
+    expect(ps.first.url, 'https://www.facebook.com/lionscc/videos/1/');
+    expect(ps.last.reason, 'followers');
+
+    // A relay from before several places reports only the main one.
+    final old = CameraLink.fromRow({
+      'id': 'cam2',
+      'token': 'ABCDEFGHJK',
+      'destination_id': 'a',
+      'created_at': now.toIso8601String(),
+      'relay': {'state': 'sending'},
+    });
+    expect(old.places.single.state, PlaceState.live);
+
+    // Ended: every place.
+    final ended = CameraLink.fromRow({
+      'id': 'cam3',
+      'token': 'ABCDEFGHJK',
+      'destination_id': 'a',
+      'extra_destinations': ['b'],
+      'created_at': now.toIso8601String(),
+      'state': 'ended',
+    });
+    expect(ended.places.map((p) => p.state), [PlaceState.ended, PlaceState.ended]);
   });
 
   test('a connected page goes live through the server, with no key', () {

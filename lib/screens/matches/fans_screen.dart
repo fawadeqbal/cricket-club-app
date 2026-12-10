@@ -287,6 +287,11 @@ class _FansScreenState extends State<FansScreen> {
                       child: Text(cm.who, style: T.inter(13, 700, C.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
                     if (cm.mine) ...[const SizedBox(width: 6), _Tag(context.tr('fans_you'), C.g700, Colors.white)],
+                    // Written on another place's video (the live goes to more than one).
+                    if (cm.page != null) ...[
+                      const SizedBox(width: 6),
+                      Flexible(child: _Tag(cm.page!, const Color(0xFFE7F0FE), _fbBlue)),
+                    ],
                     if (question) ...[
                       const SizedBox(width: 6),
                       _Tag(context.tr('fans_question'), C.dueBg, C.dueFg),

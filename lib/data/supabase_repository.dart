@@ -354,12 +354,34 @@ class SupabaseRepository extends Repository {
 
   @override
   Future<List<Map<String, dynamic>>?> loadLiveDestinations() async {
-    final rows = await db
-        .from('live_destinations')
-        .select('id, name, kind, stream_key, fb_page_id, audience, fb_account_id, fb_account_name')
-        .eq('club_id', clubId)
-        .order('created_at');
-    return [for (final r in rows) Map<String, dynamic>.from(r)];
+    const base = 'id, name, kind, stream_key, fb_page_id, audience, fb_account_id, fb_account_name';
+    Future<List<Map<String, dynamic>>> read(String cols) async {
+      final rows = await db.from('live_destinations').select(cols).eq('club_id', clubId).order('created_at');
+      return [for (final r in rows) Map<String, dynamic>.from(r)];
+    }
+
+    try {
+      return await read('$base, followers, live_check, cap');
+    } on PostgrestException catch (e) {
+      // A database from before the go-live checks.
+      if (e.code != '42703') rethrow;
+      return await read(base);
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>?> fbCheckLive(String destinationId, {bool force = false}) async {
+    final r = await db.rpc('fb_check_live', params: {'p_destination': destinationId, 'p_force': force});
+    return r is Map ? Map<String, dynamic>.from(r) : null;
+  }
+
+  @override
+  Future<void> fbCheckLives() async {
+    try {
+      await db.rpc('fb_check_lives', params: {'p_club': clubId});
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST202') rethrow; // not on this database yet
+    }
   }
 
   @override
@@ -414,6 +436,7 @@ class SupabaseRepository extends Repository {
       'id, token, match_id, destination_id, title, state, camera, camera_seen_at, relay, live_since, '
       'stop_requested, ended_at, created_at, overlay_seq, show_strip, show_popups, auto, end_at, fans, '
       'on_air_at, background, studio, note, director, director_name, director_seen_at, secure, approval, join_until, '
+      'extra_destinations, lives, post, '
       'poll:overlay->poll, dest:live_destinations(kind, name)';
 
   @override
@@ -422,6 +445,21 @@ class SupabaseRepository extends Repository {
   @override
   Future<Map<String, dynamic>?> createCameraLink(Map<String, dynamic> row) async =>
       await db.from('live_cameras').insert({...row, 'club_id': clubId}).select(_cameraCols).single();
+
+  @override
+  Future<List<Map<String, dynamic>>> cameraLinksForMatch(String matchId) async {
+    final rows = await db
+        .from('live_cameras')
+        .select('id, destination_id, extra_destinations, lives, title, created_at, ended_at, live_since, on_air_at, '
+            'fans, dest:live_destinations(kind, name)')
+        .eq('club_id', clubId)
+        .eq('match_id', matchId)
+        .order('created_at');
+    return [for (final r in rows) Map<String, dynamic>.from(r)];
+  }
+
+  @override
+  Future<void> cameraRetry(String id) => db.rpc('camera_retry', params: {'p_camera': id});
 
   @override
   Future<Map<String, dynamic>?> loadCameraLink(String matchId) async => await db
@@ -501,7 +539,7 @@ class SupabaseRepository extends Repository {
   Future<bool> cameraStudio() async => await db.rpc('camera_studio') == true;
 
   static const _clubLiveCols = 'destination_id, auto_start, show_strip, show_popups, end_after_result, '
-      'camera_token, camera, camera_seen_at';
+      'camera_token, camera, camera_seen_at, extra_destinations';
 
   @override
   Future<Map<String, dynamic>?> loadClubLive() async =>

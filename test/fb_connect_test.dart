@@ -44,7 +44,13 @@ void main() {
     await t.pumpAndSettle();
     check(t, 'intro');
 
+    // Once on a phone, before Facebook: pick Public when Facebook asks who
+    // can see what the app posts. Closing it goes nowhere.
     await tapText(t, 'Continue with Facebook');
+    expect(find.text('One thing in Facebook'), findsOneWidget);
+    check(t, 'public tip');
+    expect(urls, isEmpty);
+    await tapText(t, 'Continue to Facebook');
     expect(urls.single, 'https://example.org/functions/v1/fb-oauth?state=state1.x fresh=false');
     check(t, 'choose');
     expect(find.text('Use 4 selected'), findsOneWidget, reason: 'a new account starts with everything ticked');

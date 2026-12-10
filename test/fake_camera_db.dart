@@ -211,6 +211,28 @@ class FakeCameraDb extends LocalRepository {
     };
   }
 
+  /// Every link a match made, oldest first (the videos after the match).
+  @override
+  Future<List<Map<String, dynamic>>> cameraLinksForMatch(String matchId) async =>
+      [for (final r in rows.values) if (r['match_id'] == matchId) Map.of(r)];
+
+  /// Retry: the server asks Facebook again for the places that failed.
+  int retries = 0;
+  @override
+  Future<void> cameraRetry(String id) async {
+    if (offline) throw StateError('offline');
+    retries++;
+    rows[id]!['retry_at'] = DateTime.now().toUtc().toIso8601String();
+  }
+
+  /// fb_check_live(): what Facebook says now, by destination id.
+  final liveChecks = <String, Map<String, dynamic>>{};
+  @override
+  Future<Map<String, dynamic>?> fbCheckLive(String destinationId, {bool force = false}) async {
+    if (offline) throw StateError('offline');
+    return liveChecks[destinationId] ?? {'ok': true};
+  }
+
   @override
   Future<void> updateCameraLink(String id, Map<String, dynamic> fields) async {
     if (offline) throw StateError('offline');

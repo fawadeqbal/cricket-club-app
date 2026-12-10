@@ -11,6 +11,7 @@ import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import 'live_destinations.dart';
+import 'live_setup_card.dart' show LivePlacesList;
 
 String _clock(Duration d) {
   final h = d.inHours, m = d.inMinutes % 60, s = d.inSeconds % 60;
@@ -100,6 +101,14 @@ Widget? _batteryBadge(CameraLink l, Color fg, Color low) {
     const SizedBox(width: 2),
     Text('$b%', style: T.inter(12, 700, c)),
   ]);
+}
+
+/// "3 places · 214 watching" when the live goes to more than one place.
+String _places(BuildContext context, CameraLink l) {
+  final n = l.placeIds.length;
+  if (n < 2) return '';
+  final v = l.fans?.allViewers ?? l.fans?.viewers;
+  return v == null ? context.tr('gl_live_on_n', {'n': n}) : context.tr('gl_bar_places', {'n': n, 'v': v});
 }
 
 /// "Fans on the stream", with the viewer count when Facebook shares it.
@@ -330,12 +339,15 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
         // From Go live when the studio started the live: a camera joining
         // later doesn't restart the clock.
         final onAir = now.difference(l.onAirSince ?? now);
-        final warn = l.relayState == 'retrying' || l.batteryLow;
+        final failed = l.places.any((p) => p.state == PlaceState.failed);
+        final warn = l.relayState == 'retrying' || l.batteryLow || failed;
         final fb = l.relayState == 'retrying'
             ? context.tr('cam_fb_retrying')
             : l.batteryLow
                 ? context.tr('cam_battery_low')
                 : [
+                    _places(context, l),
+                    if (failed) context.tr('gl_st_failed'),
                     _quality(context, l),
                     if (l.mic == false) context.tr('cam_no_sound'),
                   ].where((x) => x.isNotEmpty).join(' · ');
@@ -658,6 +670,13 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
       if (l.reconnects > 0) (context.tr('cam_reconnects'), '${l.reconnects}'),
       if (heard) (context.tr('cam_updated'), context.trr('cam_secs_ago', {'n': '${now.difference(l.seenAt!).inSeconds.clamp(0, 9999)}'})),
     ];
+    final places = l.places;
+    final failed = places.any((p) => p.state == PlaceState.failed);
+    final capped = places.any((p) {
+      final d = c.placeDests[p.id];
+      return d != null && d.kind == 'profile' && d.cap != null && d.audience == 'public' && p.state != PlaceState.ended;
+    });
+    final many = places.length > 1;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -669,6 +688,43 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
           ),
         ]),
         const SizedBox(height: 12),
+        if (many || failed || capped) ...[
+          if (many) Text(context.tr('gl_live_on_n', {'n': places.length}), style: T.title),
+          if (many) Text(context.tr('gl_one_pic'), style: T.sub),
+          AppCard(
+            padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
+            child: LivePlacesList(controller: c, open: true),
+          ),
+          if (capped) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF8E8),
+                border: Border.all(color: const Color(0xFFF0DDAE)),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(context.tr('gl_fix_tip'), style: T.inter(13, 500, const Color(0xFF5C3600))),
+            ),
+          ],
+          if (failed) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const ValueKey('places_retry'),
+              onPressed: () async {
+                toast(context, context.tr('gl_retrying'));
+                try {
+                  await c.retry();
+                } catch (_) {
+                  if (context.mounted) toast(context, context.tr('cam_action_failed'));
+                }
+              },
+              icon: const Icon(Icons.refresh),
+              label: Text(context.tr('gl_retry')),
+            ),
+          ],
+          const SizedBox(height: 12),
+        ],
         if (rows.isNotEmpty)
           AppCard(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -762,7 +818,7 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
           style: FilledButton.styleFrom(backgroundColor: C.danger),
           onPressed: _end,
           icon: const Icon(Icons.stop_rounded),
-          label: Text(context.tr('end_stream')),
+          label: Text(context.tr(many ? 'gl_end_all' : 'end_stream')),
         ),
       ]),
     );

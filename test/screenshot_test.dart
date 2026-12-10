@@ -9,7 +9,6 @@ import 'package:cricket_club/data/app_state.dart';
 import 'package:cricket_club/main.dart';
 import 'package:cricket_club/public/share_sheet.dart';
 import 'package:cricket_club/screens/matches/awards_screens.dart';
-import 'package:cricket_club/screens/matches/facebook_start_card.dart';
 import 'package:cricket_club/screens/matches/new_match_screen.dart';
 import 'package:cricket_club/screens/more/facebook_live_screen.dart';
 import 'package:cricket_club/screens/matches/scorecard_screen.dart';
@@ -237,12 +236,8 @@ void main() {
       row: reconnecting, size: const Size(720, 1280), dpr: 2));
   testWidgets('scoring_size_tablet', (t) => camera(t, 'scoring_size_tablet',
       row: camLive, size: const Size(1600, 2560), dpr: 2));
-  testWidgets('camera_link_pick', (t) => camera(t, 'camera_link_pick', prefs: savedDests, then: (t) async {
-        await t.tap(find.byIcon(Icons.more_vert));
-        await t.pumpAndSettle();
-        await t.tap(find.text('Live with camera phone'));
-      }));
-  // The menu offers only the camera phone for going live.
+  // The menu offers Go live on Facebook (the same card as Start match; see
+  // go_live_shots_test.dart).
   testWidgets('scoring_menu', (t) => camera(t, 'scoring_menu', then: (t) async {
         await t.tap(find.byIcon(Icons.more_vert));
       }));
@@ -345,21 +340,6 @@ void main() {
     await t.pumpWidget(const SizedBox());
   }
 
-  /// The last step of a new match, with the Facebook card above Start.
-  Widget startStep(FbStartChoice ch) => Builder(
-        builder: (context) => Scaffold(
-          appBar: AppBar(title: const Text('New match')),
-          body: ListView(padding: const EdgeInsets.all(16), children: [
-            const Text('Openers can be picked later, when scoring starts.', style: TextStyle(color: Color(0xFF53625C))),
-            FacebookStartCard(choice: ch),
-            Padding(
-              padding: const EdgeInsets.only(top: 24, bottom: 16),
-              child: FilledButton(onPressed: () {}, child: const Text('Start scoring')),
-            ),
-          ]),
-        ),
-      );
-
   testWidgets('fb_live_intro', (t) => fb(t, 'fb_live_intro', const FacebookLiveScreen()));
   testWidgets('fb_live_settings',
       (t) => fb(t, 'fb_live_settings', const FacebookLiveScreen(), club: clubRow(), prefs: clubPages));
@@ -376,17 +356,14 @@ void main() {
   // Back from Facebook Login: tick what to use.
   testWidgets('fb_live_choose', (t) async {
     FacebookLiveScreen.login = (url, {fresh = false}) async => 'com.cricketclubmanager.app://facebook?choice=c1';
-    await fb(t, 'fb_live_choose', const FacebookLiveScreen(), pro: true, then: (t) async {
+    await fb(t, 'fb_live_choose', const FacebookLiveScreen(), pro: true, prefs: const {'fb_public_tip_seen': true},
+        then: (t) async {
       await t.tap(find.text('Continue with Facebook'));
       await t.pumpAndSettle();
     });
   });
   testWidgets('fb_live_account_menu', (t) => fb(t, 'fb_live_account_menu', const FacebookLiveScreen(),
       club: clubRow(), prefs: clubPages, then: (t) => t.tap(find.byIcon(Icons.more_vert).first)));
-  testWidgets('fb_start_ready', (t) => fb(t, 'fb_start_ready', startStep(FbStartChoice()),
-      club: clubRow(), prefs: clubPages, pro: true));
-  testWidgets('fb_start_camera_closed', (t) => fb(t, 'fb_start_camera_closed', startStep(FbStartChoice()),
-      club: clubRow(open: false), prefs: clubPages, pro: true));
   testWidgets('stream_overlay', (t) async {
     SharedPreferences.setMockInitialValues({'demo': true});
     final s = AppState();

@@ -12,6 +12,7 @@ import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../players/player_screens.dart';
 import '../teams/teams_screens.dart';
+import 'live_setup_card.dart' show MatchVideos;
 import 'schedule_match_screen.dart';
 import 'scorecard_screen.dart';
 
@@ -253,6 +254,8 @@ class MatchResultScreen extends StatelessWidget {
               ),
           ]),
         ),
+        // Each Facebook live from this match, one post per place.
+        MatchVideos(matchId: m.id),
         if (pomId != null) ...[
           const SizedBox(height: 16),
           SectionLabel(context.tr('player_of_match')),
