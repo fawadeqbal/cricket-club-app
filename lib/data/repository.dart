@@ -156,6 +156,16 @@ abstract class Repository {
   /// the tab goes to [fbReturnScheme]://facebook?choice=... (or ?error=...).
   String fbConnectUrl(String state) => '';
 
+  /// The same login for [state] on another device (a phone or computer on
+  /// Wi-Fi), for when Facebook won't load in this phone's tab. That page
+  /// ends there; this phone waits with [fbConnectResult].
+  String fbConnectElsewhereUrl(String state) => '';
+
+  /// While the login happens on another device: {state: ok, choice} once
+  /// Facebook is done, {state: waiting} until then, {state: expired} after
+  /// 30 minutes.
+  Future<Map<String, dynamic>?> fbConnectResult(String state) async => null;
+
   /// After the login: the Facebook account and its profile and pages to
   /// pick from ({state, account: {id, name}, items: [{id, name, kind,
   /// category, on}]}), without tokens.

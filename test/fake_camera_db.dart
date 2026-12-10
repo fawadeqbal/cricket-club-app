@@ -56,6 +56,19 @@ class FakeCameraDb extends LocalRepository {
   String fbConnectUrl(String state) => 'https://example.org/functions/v1/fb-oauth?state=$state.x';
 
   @override
+  String fbConnectElsewhereUrl(String state) => 'https://example.org/functions/v1/fb-oauth?state=$state.r';
+
+  /// What fbConnectResult answers, one per ask; the last one repeats.
+  List<Map<String, dynamic>> fbResults = [
+    {'state': 'ok', 'choice': 'c1'},
+  ];
+  int fbResultAsks = 0;
+
+  @override
+  Future<Map<String, dynamic>?> fbConnectResult(String state) async =>
+      fbResults[(fbResultAsks++).clamp(0, fbResults.length - 1)];
+
+  @override
   Future<Map<String, dynamic>?> fbConnectOptions(String choice) async => fbOptions;
 
   @override
