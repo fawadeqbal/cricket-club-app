@@ -1,25 +1,33 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<base href="__BASE__">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0B3D2E">
-<meta name="robots" content="noindex">
-<title>Download Club Manager for Android</title>
-<link rel="icon" type="image/png" href="favicon.png">
-<link rel="stylesheet" href="site.css?v=__VER__">
-</head>
-<body style="min-height:100vh;display:grid;place-items:center;padding:24px">
-<main class="card" style="max-width:420px;padding:28px;display:flex;flex-direction:column;gap:14px;text-align:center">
-<h1 style="margin:0;font:700 24px 'Space Grotesk',Inter,sans-serif">Your download is starting</h1>
-<p class="sub" style="font-size:15px;line-height:22px;margin:0">If nothing happens, tap the button. When the file finishes, open it to install.</p>
-<a class="btn primary block" id="go" href="__APK__">Download for Android</a>
-<a href="./" style="font-size:14px">Back to Club Manager</a>
+<!--page {"lang":"en","page":"download","path":"download/","noindex":true,"title":"Download Club Manager for Android","description":"Download Club Manager for Android and install it in three steps."}-->
+<main id="main">
+<section class="dl">
+<div class="wrap">
+<div class="dl-card">
+<img class="app-icon" src="img/app-icon.png" width="84" height="84" alt="">
+<h1 class="h2">Your download is starting</h1>
+<p class="muted">Club Manager for Android<span data-opt="version" __VERSION_HIDDEN__> · Version <span data-k="version">__VERSION__</span></span><span data-opt="apk_size" __SIZE_HIDDEN__> · <span data-k="apk_size">__SIZE__</span></span></p>
+<div class="dl-actions">
+<a class="btn btn-primary btn-lg btn-block" id="go" href="__APK__">{{i:download}}Download again</a>
+<a class="btn btn-secondary btn-lg btn-block" href="__PLAY__" data-play __PLAY_HIDDEN__>Get it on Google Play</a>
+<a class="link-arrow" href="./">Back to Club Manager</a>
+</div>
+</div>
+<div class="dl-steps">
+<h2 class="h3">Install in three steps</h2>
+<div class="grid g3">
+<div class="card step"><span class="num">1</span><h3 class="h3">Open the file</h3><p>When the download finishes, tap it in your notifications or in Downloads.</p></div>
+<div class="card step"><span class="num">2</span><h3 class="h3">Allow the install</h3><p>If your phone asks, allow your browser to install apps, then tap Install.</p></div>
+<div class="card step"><span class="num">3</span><h3 class="h3">Create your club</h3><p>Open Club Manager, sign in with your email and name your club.</p></div>
+</div>
+<div class="note">{{i:phone}}<span>On an iPhone? There is no iPhone app yet, but members can follow live scores and tournaments through the web links.</span></div>
+</div>
+</div>
+</section>
 </main>
 <script>
 (function () {
-  // Read the link the admin panel controls; fall back to the one baked in at build.
+  // Start the download with the link the admin panel controls; fall back to
+  // the one baked in at build.
   var CFG = __CFG__, done = false, fallback = document.getElementById('go').href;
   function go(url) { if (done) return; done = true; document.getElementById('go').href = url; location.replace(url); }
   setTimeout(function () { go(fallback); }, 2500);
@@ -31,5 +39,3 @@
     .catch(function () { go(fallback); });
 })();
 </script>
-</body>
-</html>
