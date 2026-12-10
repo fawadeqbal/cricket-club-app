@@ -17,8 +17,9 @@ import { useAction } from "@/hooks/use-action";
 import { useUrlState } from "@/hooks/use-url-state";
 import { useCan } from "@/lib/auth";
 import { backend, clubAccess, keys, useClub } from "@/lib/data/api";
-import type { ClubDetail, Match, Member, Payment } from "@/lib/data/types";
+import { TOURNAMENT_FORMAT, type ClubDetail, type Match, type Member, type Payment } from "@/lib/data/types";
 import { format } from "@/lib/format";
+import { whatsappLink } from "@/lib/phone";
 
 import { billingColumns } from "../billing/billing-page";
 import { MatchScore, MatchSheet, MatchStatus } from "../matches/matches-page";
@@ -26,7 +27,7 @@ import { MemberSheet, roleLabel } from "../members/member-sheet";
 import { roleTone } from "../members/members-page";
 import { paymentColumns, PaymentSheet } from "../payments/payments-page";
 import { TeamBadge } from "../teams/teams-page";
-import { ClubActions, whatsappLink } from "./club-actions";
+import { ClubActions } from "./club-actions";
 import { AccessBadge } from "./clubs-page";
 
 export function ClubPage() {
@@ -211,7 +212,7 @@ function ClubView({ data }: { data: ClubDetail }) {
                   empty={{ title: "No tournaments yet" }}
                   columns={[
                     { id: "n", header: "Tournament", cell: (x) => <span className="font-medium text-text">{x.name}</span> },
-                    { id: "f", header: "Format", cell: (x) => format.enum(x.format.toUpperCase()) },
+                    { id: "f", header: "Format", cell: (x) => TOURNAMENT_FORMAT[x.format] ?? format.enum(x.format) },
                     { id: "teams", header: "Teams", align: "right", cell: (x) => <span className="tabular">{x.teams}</span> },
                     {
                       id: "p",

@@ -20,6 +20,7 @@ import { useCan } from "@/lib/auth";
 import type { PlayerInput } from "@/lib/data/backend";
 import { backend, has, keys, useClubOptions, usePlayers, useTeams } from "@/lib/data/api";
 import type { Player } from "@/lib/data/types";
+import { format } from "@/lib/format";
 
 const ROLE_LABEL: Record<string, string> = { batter: "Batter", bowler: "Bowler", allrounder: "All-rounder", keeper: "Wicket-keeper", "": "—" };
 
@@ -85,7 +86,7 @@ export function PlayersPage() {
         onRowClick={setEdit}
         empty={{ icon: UserRound, title: filtered ? "No players match these filters" : "No players yet" }}
         toolbar={
-          <FilterBar end={<span className="text-xs text-muted tabular">{rows?.length ?? 0} players</span>}>
+          <FilterBar end={<span className="text-xs text-muted tabular">{format.count(rows?.length ?? 0, "player")}</span>}>
             <SearchInput value={f.q} onChange={(q) => setF({ q })} placeholder="Name, phone, team, club" />
             <FilterSelect label="Club" value={f.club} onChange={(club) => setF({ club })} options={clubs} />
             <FilterSelect

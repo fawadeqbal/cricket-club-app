@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" scripts",
     "test": "vitest run",
+    "smoke": "node scripts/smoke.mjs",
     "screenshots": "node scripts/tour.mjs"
   },
   "dependencies": {

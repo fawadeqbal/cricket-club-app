@@ -10,11 +10,13 @@
 --   Billing can void a club's money entries.
 -- * admin_dashboard(days), admin_streams(), admin_stop_stream(),
 --   admin_delete_club(), admin_team(), admin_add_admin(), admin_remove_admin().
+-- * admin_decide_payment() no longer fails on a payment sent without a method.
+-- * admin_actions.actor is set to null when that sign-in is deleted.
 
 -- ------------------------------------------------------------ audit trail
 create table if not exists public.admin_actions (
   id bigserial primary key,
-  actor uuid not null default auth.uid() references auth.users on delete set null,
+  actor uuid default auth.uid() references auth.users on delete set null, -- null once that sign-in is deleted
   action text not null check (length(action) between 3 and 60),
   target_type text not null default '',
   target_id text not null default '',
@@ -65,10 +67,13 @@ drop policy if exists "platform reads dues" on public.dues;
 create policy "platform reads dues" on public.dues for select using (is_platform_admin());
 drop policy if exists "platform reads fixtures" on public.fixtures;
 create policy "platform reads fixtures" on public.fixtures for select using (is_platform_admin());
+drop policy if exists "platform reads tournament teams" on public.tournament_teams;
+create policy "platform reads tournament teams" on public.tournament_teams for select using (is_platform_admin());
 
 -- ----------------------------------------------------------- dashboard
 -- Numbers for the last p_days against the p_days before, one row per day,
--- the club mix and the queues that need someone.
+-- the club mix and the queues that need someone. liveViewers adds up the
+-- Facebook peak of each live that started in the window.
 create or replace function public.admin_dashboard(p_days integer default 7)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare
@@ -95,6 +100,12 @@ begin
   ), win as (
     select (day >= t0) as cur, sum(new_clubs) nc, sum(matches) m, sum(revenue) r, round(avg(active_clubs)) ac
     from daily group by 1
+  ), viewers as (
+    select (coalesce(l.live_since, l.created_at) >= t0) as cur,
+           sum(case when l.fans->>'peak' ~ '^[0-9]+$' then (l.fans->>'peak')::bigint else 0 end) as v
+    from live_cameras l
+    where coalesce(l.live_since, l.created_at) >= p0
+    group by 1
   ), mix as (
     select
       count(*) as total,
@@ -106,8 +117,10 @@ begin
   select jsonb_build_object(
     'generatedAt', now(),
     'clubs', (select jsonb_build_object('total', total, 'pro', pro, 'trial', trial, 'free', total - pro - trial, 'suspended', suspended) from mix),
-    'current', (select jsonb_build_object('newClubs', coalesce(nc, 0), 'matches', coalesce(m, 0), 'revenue', coalesce(r, 0), 'activeClubs', coalesce(ac, 0), 'liveViewers', 0) from win where cur),
-    'previous', (select jsonb_build_object('newClubs', coalesce(nc, 0), 'matches', coalesce(m, 0), 'revenue', coalesce(r, 0), 'activeClubs', coalesce(ac, 0), 'liveViewers', 0) from win where not cur),
+    'current', (select jsonb_build_object('newClubs', coalesce(nc, 0), 'matches', coalesce(m, 0), 'revenue', coalesce(r, 0), 'activeClubs', coalesce(ac, 0),
+                   'liveViewers', coalesce((select v from viewers where viewers.cur), 0)) from win where cur),
+    'previous', (select jsonb_build_object('newClubs', coalesce(nc, 0), 'matches', coalesce(m, 0), 'revenue', coalesce(r, 0), 'activeClubs', coalesce(ac, 0),
+                    'liveViewers', coalesce((select v from viewers where not viewers.cur), 0)) from win where not cur),
     'mrr', (select pro from mix) * coalesce((select price_month_pkr from plans where id = 'pro'), 0),
     'queues', jsonb_build_object(
       'paymentsToCheck', (select count(*) from payment_requests where status = 'pending'),
@@ -130,10 +143,11 @@ create or replace function public.admin_streams()
 returns table (
   id uuid, club_id uuid, club_name text, match_id text, title text, subtitle text, state text,
   destination text, destination_kind text, camera jsonb, camera_seen_at timestamptz, relay jsonb,
-  live_since timestamptz, stop_requested boolean, created_at timestamptz, ended_at timestamptz
+  live_since timestamptz, stop_requested boolean, created_at timestamptz, ended_at timestamptz, fans jsonb
 ) language sql stable security definer set search_path = public as $$
   select l.id, l.club_id, c.name, l.match_id, l.title, l.subtitle, l.state,
-         d.name, d.kind, l.camera, l.camera_seen_at, l.relay, l.live_since, l.stop_requested, l.created_at, l.ended_at
+         d.name, d.kind, l.camera, l.camera_seen_at, l.relay, l.live_since, l.stop_requested, l.created_at, l.ended_at,
+         l.fans - 'comments'
   from live_cameras l
   join clubs c on c.id = l.club_id
   left join live_destinations d on d.id = l.destination_id
@@ -168,11 +182,50 @@ begin
   perform set_config('app.deleting_club', 'on', true);  -- same flag delete_my_account() uses
   delete from clubs where id = p_club;
   perform set_config('app.deleting_club', 'off', true);
+  delete from audit_log where club_id = p_club;  -- the club's own change log has no foreign key
   insert into admin_actions (action, target_type, target_id, target_name, summary)
     values ('club.delete', 'club', p_club::text, n, 'Deleted the club and everything in it');
 end $$;
 revoke all on function public.admin_delete_club(uuid) from public, anon;
 grant execute on function public.admin_delete_club(uuid) to authenticated;
+
+-- -------------------------------------------------------------- payments
+-- Approving a payment sent without a method (the app allows that) failed:
+-- the billing note came out null. The same function, with the note joined
+-- by concat_ws so a blank method is just left out.
+create or replace function public.admin_decide_payment(p_id uuid, p_approve boolean, p_reason text default '')
+returns timestamptz language plpgsql security definer set search_path = public as $$
+declare
+  r payment_requests;
+  c clubs;
+  base timestamptz;
+  until timestamptz;
+begin
+  if not is_platform_admin(array['owner', 'billing']) then raise exception 'Not allowed'; end if;
+  select * into r from payment_requests where id = p_id for update;
+  if r.id is null then raise exception 'Payment not found'; end if;
+  if r.status <> 'pending' then raise exception 'This payment was already %.', r.status; end if;
+  if not p_approve then
+    update payment_requests set status = 'rejected', reject_reason = coalesce(p_reason, ''),
+           decided_by = auth.uid(), decided_at = now() where id = p_id;
+    insert into billing_events (club_id, kind, note)
+      values (r.club_id, 'payment_rejected', concat_ws(' · ', r.payer_name, nullif(p_reason, '')));
+    return null;
+  end if;
+  select * into c from clubs where id = r.club_id for update;
+  base := case when c.plan = 'pro' and c.plan_expires_at > now() then c.plan_expires_at else now() end;
+  until := base + case when r.period = 'year' then interval '1 year' else interval '1 month' end;
+  update clubs set plan = 'pro', plan_expires_at = until where id = r.club_id;
+  update payment_requests set status = 'approved', pro_until = until,
+         decided_by = auth.uid(), decided_at = now() where id = p_id;
+  insert into billing_events (club_id, kind, amount_pkr, note)
+    values (r.club_id, 'payment', r.amount_pkr,
+            concat_ws(' · ', 'Pro ' || case when r.period = 'year' then 'yearly' else 'monthly' end,
+                      nullif(r.method, ''), r.payer_name));
+  return until;
+end $$;
+revoke all on function public.admin_decide_payment(uuid, boolean, text) from public, anon;
+grant execute on function public.admin_decide_payment(uuid, boolean, text) to authenticated;
 
 -- Log the existing admin functions' changes too.
 create or replace function public.admin_actions_from_billing()
@@ -212,6 +265,10 @@ begin
   if p_role not in ('owner', 'billing', 'support') then raise exception 'Unknown role'; end if;
   select id into uid from auth.users where lower(email) = lower(trim(p_email));
   if uid is null then raise exception 'No account with this e-mail. Ask them to sign in once first.'; end if;
+  if p_role <> 'owner' and (select role from platform_admins where user_id = uid) = 'owner'
+     and (select count(*) from platform_admins where role = 'owner') <= 1 then
+    raise exception 'There must always be one owner.';
+  end if;
   insert into platform_admins (user_id, role) values (uid, p_role)
     on conflict (user_id) do update set role = excluded.role;
   insert into admin_actions (action, target_type, target_id, target_name, summary)
@@ -236,3 +293,5 @@ begin
 end $$;
 revoke all on function public.admin_remove_admin(uuid) from public, anon;
 grant execute on function public.admin_remove_admin(uuid) to authenticated;
+
+notify pgrst, 'reload schema';

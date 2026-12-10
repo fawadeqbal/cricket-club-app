@@ -71,7 +71,7 @@ export function BillingPage() {
         onRetry={() => void all.refetch()}
         empty={{ icon: Receipt, title: filtered ? "Nothing matches these filters" : "No billing yet" }}
         toolbar={
-          <FilterBar end={<span className="text-xs text-muted tabular">{rows?.length ?? 0} entries</span>}>
+          <FilterBar end={<span className="text-xs text-muted tabular">{format.count(rows?.length ?? 0, "entry", "entries")}</span>}>
             <SearchInput value={f.q} onChange={(q) => setF({ q })} placeholder="Club or details" />
             <FilterSelect
               label="What"

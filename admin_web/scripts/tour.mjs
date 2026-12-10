@@ -1,27 +1,51 @@
-// Screenshot tour (light + dark). Serve `out/` first, e.g. `npx serve out -l 3001`.
-// Usage: ADMIN_URL=http://localhost:3001 OUT=./shots node scripts/tour.mjs
+// Screenshot tour: every screen, plus the sheets and dialogs, in light and dark.
+// Serve a sample-data build first:  npm run build && python3 -m http.server 3001 -d out
+// Usage: ADMIN_URL=http://localhost:3001 OUT=./shots [ONLY=clubs,club] [THEMES=light] node scripts/tour.mjs
+import { mkdirSync } from "node:fs";
+
 import { chromium } from "playwright";
+
 const BASE = process.env.ADMIN_URL ?? "http://localhost:3001";
 const OUT = process.env.OUT ?? "./shots";
+const ONLY = process.env.ONLY?.split(",");
+mkdirSync(OUT, { recursive: true });
+
 const b = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.DPR ?? 2) });
 const p = await ctx.newPage();
 const errors = [];
 p.on("pageerror", (e) => errors.push(`${p.url()} :: ${e.message}`));
+// Next prefetches routes as links come into view; a 404 there is not an error on the page.
 p.on("console", (m) => m.type() === "error" && !m.text().includes("404") && errors.push(`${p.url()} :: ${m.text().slice(0, 200)}`));
+
+const row = () => p.locator("tbody tr[tabindex]").first().click();
 const shots = [
   ["dashboard", "/"],
+  ["live", "/live/"],
   ["clubs", "/clubs/"],
   ["club", "/club/?id=club_0003"],
-  ["payments", "/payments/"],
-  [
-    "payment-sheet",
-    "/payments/",
-    async () => {
-      await p.locator("tbody tr[tabindex]").first().click();
-    },
-  ],
+  ["club-give-pro", "/club/?id=club_0003", () => p.getByRole("button", { name: /Give Pro|Extend Pro/ }).click()],
+  ["members", "/members/"],
+  ["member-sheet", "/members/", row],
+  ["players", "/players/"],
+  ["teams", "/teams/"],
+  ["team-sheet", "/teams/", row],
   ["matches", "/matches/"],
+  ["match-sheet", "/matches/", row],
+  ["tournaments", "/tournaments/"],
+  ["streams", "/streams/"],
+  ["payments", "/payments/"],
+  ["payment-sheet", "/payments/", row],
+  ["billing", "/billing/"],
+  ["plans", "/plans/"],
+  ["pay-accounts", "/pay-accounts/"],
+  ["club-money", "/club-money/"],
+  ["announcements", "/announcements/"],
+  ["announcement-sheet", "/announcements/", () => p.getByRole("button", { name: "New announcement" }).click()],
+  ["website", "/website/"],
+  ["settings", "/settings/"],
+  ["admins", "/admins/"],
+  ["audit", "/audit/"],
   [
     "palette",
     "/clubs/",
@@ -31,19 +55,31 @@ const shots = [
       await p.waitForTimeout(700);
     },
   ],
+  [
+    "suspend-confirm",
+    "/club/?id=club_0003",
+    async () => {
+      await p.getByRole("button", { name: "More actions" }).click();
+      await p.getByRole("menuitem", { name: /Suspend club/ }).click();
+    },
+  ],
 ];
-for (const theme of ["light", "dark"]) {
+
+for (const theme of (process.env.THEMES ?? "light,dark").split(",")) {
   await p.goto(`${BASE}/`);
   await p.evaluate((t) => localStorage.setItem("cricket-admin-theme", t), theme);
   for (const [name, path, act] of shots) {
+    if (ONLY && !ONLY.includes(name)) continue;
     await p.goto(`${BASE}${path}`);
-    await p.waitForTimeout(900);
+    await p.waitForLoadState("networkidle");
+    await p.waitForTimeout(700);
     if (act) {
       await act();
-      await p.waitForTimeout(500);
+      await p.waitForTimeout(600);
     }
     await p.screenshot({ path: `${OUT}/${theme}-${name}.png` });
   }
 }
 console.log(errors.length ? errors.join("\n") : "no console errors");
 await b.close();
+process.exit(errors.length ? 1 : 0);

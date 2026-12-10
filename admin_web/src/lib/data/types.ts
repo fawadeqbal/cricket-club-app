@@ -67,12 +67,27 @@ export interface Match {
   kind: "match" | "practice";
 }
 
+/** The app's tournament formats (fixtures are drawn in the app to match). */
+export type TournamentFormat = "league" | "double_league" | "groups_knockout" | "knockout" | "double_knockout" | "ipl" | "super" | "custom";
+
+/** The names the app shows for each format. */
+export const TOURNAMENT_FORMAT: Record<TournamentFormat, string> = {
+  league: "League",
+  double_league: "Double league",
+  groups_knockout: "Groups + knockout",
+  knockout: "Single knockout",
+  double_knockout: "Double knockout",
+  ipl: "IPL style",
+  super: "Super league",
+  custom: "Custom",
+};
+
 export interface Tournament {
   id: string;
   clubId: string;
   clubName: string;
   name: string;
-  format: "league" | "groups_knockout" | "knockout";
+  format: TournamentFormat;
   overs: number;
   teams: number;
   matchesPlayed: number;
@@ -263,6 +278,9 @@ export interface Stream {
   stopRequested: boolean;
   createdAt: string;
   endedAt: string | null;
+  /** From Facebook while on air: watching now, and the most at once. */
+  viewers: number | null;
+  peak: number | null;
 }
 
 export type AdminRole = "owner" | "billing" | "support";

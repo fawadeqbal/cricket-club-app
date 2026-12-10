@@ -11,6 +11,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { useNow } from "@/hooks/use-now";
 import { useMatches, useStreams } from "@/lib/data/api";
 import type { Match } from "@/lib/data/types";
+import { format } from "@/lib/format";
 
 import { MatchScore, MatchSheet, MatchStatus } from "../matches/matches-page";
 import { streamColumns } from "../streams/streams-page";
@@ -32,7 +33,7 @@ export function LivePage() {
         <StatCard
           label="Streams on air"
           value={onAir.filter((s) => s.state === "live").length}
-          hint={`${onAir.filter((s) => s.state === "reconnecting").length} reconnecting`}
+          hint={`${format.number(onAir.reduce((a, s) => a + (s.viewers ?? 0), 0))} watching on Facebook · ${onAir.filter((s) => s.state === "reconnecting").length} reconnecting`}
           tone="bad"
           loading={streams.isLoading}
         />

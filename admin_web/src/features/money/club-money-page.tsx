@@ -164,7 +164,7 @@ export function ClubMoneyPage() {
               rowClassName={(t) => (t.status === "void" ? "opacity-60" : undefined)}
               empty={{ icon: Wallet, title: filtered ? "Nothing matches these filters" : "No money recorded yet" }}
               toolbar={
-                <FilterBar end={<span className="text-xs text-muted tabular">{rows?.length ?? 0} entries</span>}>
+                <FilterBar end={<span className="text-xs text-muted tabular">{format.count(rows?.length ?? 0, "entry", "entries")}</span>}>
                   <SearchInput value={f.q} onChange={(q) => setF({ q })} placeholder="Category, person, club" />
                   <FilterSelect
                     label="In or out"

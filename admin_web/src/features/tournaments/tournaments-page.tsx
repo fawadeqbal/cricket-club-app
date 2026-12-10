@@ -19,10 +19,10 @@ import { useUrlState } from "@/hooks/use-url-state";
 import { useCan } from "@/lib/auth";
 import type { TournamentInput } from "@/lib/data/backend";
 import { backend, has, keys, useClubOptions, useTournaments } from "@/lib/data/api";
-import type { Tournament } from "@/lib/data/types";
+import { TOURNAMENT_FORMAT, type Tournament } from "@/lib/data/types";
 import { format } from "@/lib/format";
 
-const FORMAT: Record<Tournament["format"], string> = { league: "League", groups_knockout: "Groups + knockout", knockout: "Knockout" };
+// The app's names (Schedule screen).
 
 function Progress({ t }: { t: Tournament }) {
   const pct = t.matchesTotal ? t.matchesPlayed / t.matchesTotal : 0;
@@ -50,7 +50,7 @@ const columns: Column<Tournament>[] = [
       <span>
         <span className="block font-medium text-text">{t.name}</span>
         <span className="text-xs text-muted">
-          {FORMAT[t.format]} · {t.overs} overs · {format.enum(t.ballType.toUpperCase())} ball
+          {TOURNAMENT_FORMAT[t.format]} · {t.overs} overs · {format.enum(t.ballType.toUpperCase())} ball
         </span>
       </span>
     ),
@@ -121,14 +121,14 @@ export function TournamentsPage() {
         onRowClick={setEdit}
         empty={{ icon: Trophy, title: filtered ? "No tournaments match these filters" : "No tournaments yet" }}
         toolbar={
-          <FilterBar end={<span className="text-xs text-muted tabular">{rows?.length ?? 0} tournaments</span>}>
+          <FilterBar end={<span className="text-xs text-muted tabular">{format.count(rows?.length ?? 0, "tournament")}</span>}>
             <SearchInput value={f.q} onChange={(q) => setF({ q })} placeholder="Tournament, club, organiser" />
             <FilterSelect label="Club" value={f.club} onChange={(club) => setF({ club })} options={clubs} />
             <FilterSelect
               label="Format"
               value={f.format}
               onChange={(v) => setF({ format: v })}
-              options={Object.entries(FORMAT).map(([value, label]) => ({ value, label }))}
+              options={Object.entries(TOURNAMENT_FORMAT).map(([value, label]) => ({ value, label }))}
             />
             <ResetFilters show={filtered} onReset={reset} />
           </FilterBar>
@@ -185,7 +185,7 @@ function TournamentForm({ t, onClose }: { t: Tournament | "new"; onClose: () => 
       title={existing ? existing.name : "Add a tournament"}
       description={
         existing
-          ? `${existing.clubName} · ${existing.teams} teams · ${existing.matchesPlayed} of ${existing.matchesTotal} matches played`
+          ? `${existing.clubName} · ${format.count(existing.teams, "team")} · ${existing.matchesPlayed} of ${format.count(existing.matchesTotal, "match", "matches")} played`
           : "Teams and fixtures are set up in the app."
       }
       pending={save.isPending}
@@ -222,9 +222,9 @@ function TournamentForm({ t, onClose }: { t: Tournament | "new"; onClose: () => 
         <Input value={v.organiserName} onChange={(e) => set({ organiserName: e.target.value })} />
       </Field>
       <Row>
-        <Field label="Format">
-          <NativeSelect value={v.format} onChange={(e) => set({ format: e.target.value as TournamentInput["format"] })}>
-            {Object.entries(FORMAT).map(([value, label]) => (
+        <Field label="Format" hint={existing ? "Fixtures follow it, so it changes in the app." : undefined}>
+          <NativeSelect value={v.format} disabled={!!existing} onChange={(e) => set({ format: e.target.value as TournamentInput["format"] })}>
+            {Object.entries(TOURNAMENT_FORMAT).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>

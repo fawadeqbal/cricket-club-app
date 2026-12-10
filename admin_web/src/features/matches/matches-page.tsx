@@ -134,7 +134,7 @@ export function MatchesPage() {
         onRowClick={setEdit}
         empty={{ icon: CalendarDays, title: filtered ? "No matches match these filters" : "No matches yet" }}
         toolbar={
-          <FilterBar end={<span className="text-xs text-muted tabular">{rows?.length ?? 0} matches</span>}>
+          <FilterBar end={<span className="text-xs text-muted tabular">{format.count(rows?.length ?? 0, "match", "matches")}</span>}>
             <SearchInput value={f.q} onChange={(q) => setF({ q })} placeholder="Team, club, venue, tournament, page code" />
             <FilterSelect
               label="Status"

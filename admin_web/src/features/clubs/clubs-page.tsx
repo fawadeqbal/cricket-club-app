@@ -175,7 +175,7 @@ export function ClubsPage() {
         }}
         toolbar={
           <>
-            <FilterBar end={<span className="text-xs text-muted tabular">{list.data?.length ?? 0} clubs</span>}>
+            <FilterBar end={<span className="text-xs text-muted tabular">{format.count(list.data?.length ?? 0, "club")}</span>}>
               <SearchInput value={f.q} onChange={(q) => setF({ q })} placeholder="Name, owner, city, invite code" />
               <FilterMulti
                 label="Plan"
@@ -202,7 +202,7 @@ export function ClubsPage() {
                 loading={trial.isPending}
                 onClick={() =>
                   void confirm({
-                    title: `Give ${selected.size} clubs 7 more trial days?`,
+                    title: `Give ${format.count(selected.size, "club")} 7 more trial days?`,
                     description: "Each gets Pro features for 7 more days, then goes back to Free on its own.",
                     confirmLabel: "Extend trials",
                     action: () => trial.mutateAsync({ ids: [...selected], days: 7 }),

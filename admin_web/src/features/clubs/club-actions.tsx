@@ -18,6 +18,7 @@ import { useCan } from "@/lib/auth";
 import { backend, clubAccess, clubWide } from "@/lib/data/api";
 import type { Club } from "@/lib/data/types";
 import { format } from "@/lib/format";
+import { whatsappLink } from "@/lib/phone";
 
 const DAY = 86_400_000;
 const addMonths = (from: Date, m: number) => {
@@ -25,15 +26,6 @@ const addMonths = (from: Date, m: number) => {
   d.setMonth(d.getMonth() + m);
   return d;
 };
-
-/** wa.me wants the number with the country code and no + or spaces; Pakistani numbers start 03… */
-export function whatsappLink(phone: string, text = "") {
-  let n = phone.replace(/[^\d+]/g, "");
-  if (n.startsWith("+")) n = n.slice(1);
-  else if (n.startsWith("00")) n = n.slice(2);
-  else if (n.startsWith("0")) n = `92${n.slice(1)}`;
-  return n.length >= 10 ? `https://wa.me/${n}${text ? `?text=${encodeURIComponent(text)}` : ""}` : null;
-}
 
 type Open = "pro" | "trial" | "payment" | "edit" | null;
 

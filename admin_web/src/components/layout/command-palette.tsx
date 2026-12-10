@@ -61,7 +61,9 @@ function Palette({ close }: { close: () => void }) {
         className="h-12 border-b border-line bg-transparent px-4 text-sm text-text outline-none placeholder:text-muted"
       />
       <Command.List className="max-h-[50vh] overflow-y-auto p-2">
-        <Command.Empty className="px-3 py-6 text-center text-sm text-muted">{clubs.isFetching || matches.isFetching ? "Searching…" : "No matches"}</Command.Empty>
+        <Command.Empty className="px-3 py-6 text-center text-sm text-muted">
+          {clubs.isFetching || matches.isFetching ? "Searching…" : "No matches"}
+        </Command.Empty>
         {foundClubs.length > 0 && (
           <Command.Group heading="Clubs" className={heading}>
             {foundClubs.map((c) => (

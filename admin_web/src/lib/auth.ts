@@ -22,7 +22,7 @@ export const useSession = () =>
     queryKey: ["session"],
     staleTime: 5 * 60_000,
     queryFn: async (): Promise<SessionState> => {
-      if (!hasSupabase) return { kind: "admin", me: { id: "demo", name: "Fawad Iqbal", email: "owner@cricketclub.app", role: "owner", demo: true } };
+      if (!hasSupabase) return { kind: "admin", me: { id: "u1", name: "Fawad Iqbal", email: "owner@cricketclub.app", role: "owner", demo: true } };
       const db = supabase();
       const { data } = await db.auth.getSession();
       const user = data.session?.user;

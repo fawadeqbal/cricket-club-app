@@ -110,6 +110,21 @@ export const streamColumns: Column<Stream>[] = [
     ),
   },
   {
+    id: "viewers",
+    header: "Watching",
+    align: "right",
+    className: "hidden md:table-cell",
+    cell: (s) =>
+      s.viewers != null || s.peak != null ? (
+        <span className="text-right tabular">
+          <span className="block text-text">{s.viewers != null ? format.number(s.viewers) : "—"}</span>
+          {s.peak != null && <span className="block text-xs text-muted">peak {format.number(s.peak)}</span>}
+        </span>
+      ) : (
+        <span className="text-xs text-muted">—</span>
+      ),
+  },
+  {
     id: "since",
     header: "Live since",
     className: "hidden sm:table-cell",

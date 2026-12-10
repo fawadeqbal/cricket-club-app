@@ -100,7 +100,7 @@ export function MembersPage() {
         rowClassName={(m) => (m.status === "inactive" ? "opacity-70" : undefined)}
         empty={{ icon: Users, title: filtered ? "No members match these filters" : "No members yet" }}
         toolbar={
-          <FilterBar end={<span className="text-xs text-muted tabular">{rows?.length ?? 0} members</span>}>
+          <FilterBar end={<span className="text-xs text-muted tabular">{format.count(rows?.length ?? 0, "member")}</span>}>
             <SearchInput value={f.q} onChange={(q) => setF({ q })} placeholder="Name, phone, club" />
             <FilterSelect label="Club" value={f.club} onChange={(club) => setF({ club })} options={clubs} />
             <FilterSelect label="Role" value={f.role} onChange={(role) => setF({ role })} options={ROLES.map((r) => ({ value: r, label: roleLabel(r) }))} />

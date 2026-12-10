@@ -402,17 +402,15 @@ export const demoTransactions: Transaction[] = Array.from({ length: 90 }, (_, i)
   };
 });
 
-export const demoGoals: FundGoal[] = demoClubs
-  .slice(0, 6)
-  .map((c, i) => ({
-    id: id("goal", i),
-    clubId: c.id,
-    clubName: c.name,
-    title: pick(["New kit", "Bowling machine", "Tournament entry", "Ground nets", "Tour to Murree"] as const),
-    target: pick([25000, 50000, 80000, 150000] as const),
-    raised: int(3, 70) * 1000,
-    deadline: rnd() < 0.6 ? ahead(int(10, 90)).slice(0, 10) : null,
-  }));
+export const demoGoals: FundGoal[] = demoClubs.slice(0, 6).map((c, i) => ({
+  id: id("goal", i),
+  clubId: c.id,
+  clubName: c.name,
+  title: pick(["New kit", "Bowling machine", "Tournament entry", "Ground nets", "Tour to Murree"] as const),
+  target: pick([25000, 50000, 80000, 150000] as const),
+  raised: int(3, 70) * 1000,
+  deadline: rnd() < 0.6 ? ahead(int(10, 90)).slice(0, 10) : null,
+}));
 
 export const demoBilling: BillingEvent[] = [
   ...demoPayments
@@ -426,17 +424,15 @@ export const demoBilling: BillingEvent[] = [
       note: `Pro ${p.period === "year" ? "yearly" : "monthly"} · ${p.method} · ${p.payerName}`,
       at: p.decidedAt!,
     })),
-  ...demoClubs
-    .slice(5, 10)
-    .map((c, i) => ({
-      id: id("bt", i),
-      clubId: c.id,
-      clubName: c.name,
-      kind: i % 2 ? "trial_extended" : "trial_started",
-      amount: 0,
-      note: "7 days",
-      at: ago(i * 3 + 1),
-    })),
+  ...demoClubs.slice(5, 10).map((c, i) => ({
+    id: id("bt", i),
+    clubId: c.id,
+    clubName: c.name,
+    kind: i % 2 ? "trial_extended" : "trial_started",
+    amount: 0,
+    note: "7 days",
+    at: ago(i * 3 + 1),
+  })),
   { id: "bpc", clubId: demoClubs[4].id, clubName: demoClubs[4].name, kind: "plan_changed", amount: 0, note: "pro · gift for the Ramzan cup", at: ago(12) },
 ].sort((a, b) => b.at.localeCompare(a.at));
 
@@ -504,6 +500,8 @@ export const demoStreams: Stream[] = demoMatches
     stopRequested: false,
     createdAt: m.startsAt,
     endedAt: m.status === "live" ? null : ago(int(1, 9)),
+    viewers: m.status === "live" && m.streaming ? m.viewers : null,
+    peak: m.streaming ? Math.round(m.viewers * 1.4) : m.status === "live" ? null : int(30, 900),
   }));
 
 export const demoAdmins: Admin[] = [

@@ -20,6 +20,7 @@ import { useCan } from "@/lib/auth";
 import type { TeamInput } from "@/lib/data/backend";
 import { backend, has, keys, useClubOptions, useTeams } from "@/lib/data/api";
 import type { Team } from "@/lib/data/types";
+import { format } from "@/lib/format";
 
 export function TeamBadge({ team }: { team: Pick<Team, "name" | "shortName" | "color"> }) {
   return (
@@ -73,7 +74,7 @@ export function TeamsPage() {
         onRowClick={setEdit}
         empty={{ icon: Shirt, title: filtered ? "No teams match these filters" : "No teams yet" }}
         toolbar={
-          <FilterBar end={<span className="text-xs text-muted tabular">{rows?.length ?? 0} teams</span>}>
+          <FilterBar end={<span className="text-xs text-muted tabular">{format.count(rows?.length ?? 0, "team")}</span>}>
             <SearchInput value={f.q} onChange={(q) => setF({ q })} placeholder="Team or club" />
             <FilterSelect label="Club" value={f.club} onChange={(club) => setF({ club })} options={clubs} />
             <FilterSelect

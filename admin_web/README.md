@@ -1,13 +1,48 @@
 # Cricket admin (Vibe design system)
 
-The new back office for Cricket Club Manager, built on the same design system as the Vibe admin panel: the same tokens (surface, line, muted, primary, trust, money, bad), sidebar + top bar shell, ⌘K command palette, `DataTable` with filter chips and bulk bar, KPI cards with ▲▼ against the period before, right-hand detail sheets and one confirm dialog for every "are you sure". Primary colour is the app's club green; everything else matches Vibe, in light and dark.
+The back office for Cricket Club Manager, built on the same design system as the Vibe admin panel: the same tokens (surface, line, muted, primary, trust, money, bad), sidebar and top bar shell, ⌘K search, `DataTable` with filters kept in the URL and a bulk bar, KPI cards with ▲▼ against the period before, right-hand sheets for every add and edit, and one confirm dialog for every "are you sure" (with a reason or a typed DELETE where it matters). The primary colour is the app's club green; everything else matches Vibe, in light and dark.
 
-Next.js 16 static export, served from GitHub Pages at `/admin/` and talking to Supabase from the browser (row-level security and the `admin_*` functions check that the signer-in is a platform admin). Until Supabase is wired in it runs on sample data (`src/lib/data/demo.ts`).
+![Dashboard](docs/dashboard.png)
+
+## What it manages
+
+| Menu | Screens |
+|---|---|
+| Overview | Dashboard (active clubs, matches, new clubs, paying clubs, revenue, charts, what needs someone), Live now |
+| Clubs | Clubs (search, filters, CSV, bulk trial), a page per club (owner, plan, members, matches, tournaments, teams, payments, billing, notes; Give Pro, trial, record a payment, edit, suspend, delete), Members, Players, Teams |
+| Cricket | Matches, Tournaments, Streams and cameras (Facebook viewers, stop a stream) |
+| Money | Payments to check (receipt, approve, reject), Billing history, Plans and prices, Payment accounts, Club fees and funds (void an entry) |
+| Operations | Announcements, Website and download link, Settings |
+| Team | Admins (roles), Audit log |
+
+Every list is searchable, and every record can be added, changed or deleted. Roles: `owner` does everything; `billing` handles Pro, trials, payments and voiding money entries; `support` handles clubs, people, cricket, streams and announcements. Every admin sees everything. The database enforces the roles (row-level security and the `admin_*` functions in [`20261231000000_admin_panel.sql`](../supabase/migrations/20261231000000_admin_panel.sql)), and the panel shows read-only forms where a role can't change something.
+
+## How it runs
+
+Next.js 16 static export, served from GitHub Pages at `/admin/` by the *Website* workflow, talking to Supabase from the browser with the publishable key and the admin's own sign-in (email code). Built without Supabase keys it runs on sample data (`src/lib/data/demo.ts`), and every action works on that data until the page reloads.
 
 ```bash
-npm install
-npm run dev            # http://localhost:3001
-npm run build          # static site in out/
+npm ci
+npm run dev                # sample data, http://localhost:3001
+NEXT_PUBLIC_SUPABASE_URL=https://<ref>.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY=<publishable key> npm run dev
+npm run build              # static site in out/ (BASE_PATH=/admin NEXT_PUBLIC_BASE_PATH=/admin for the website)
 ```
 
-Status: design preview. Built so far: Dashboard, Clubs, Club page, Payments (with the receipt sheet), Matches. The rest of the menu is next.
+| Folder | |
+|---|---|
+| `src/app/(panel)/` | one route per menu item; the pages live in `src/features/` |
+| `src/components/` | the Vibe design system: `ui/`, `data-table/`, `common/`, `layout/`, `charts/` |
+| `src/lib/data/` | `Backend` (every read and write), with `supabase-backend.ts` and the sample `demo-backend.ts` |
+
+## Checks
+
+```bash
+npm run lint && npm run typecheck && npm test && npm run build
+../supabase/tests/run_local.sh   # every migration on a local Postgres 16, then what each admin role can and can't do
+./scripts/db-test.sh             # this panel's Supabase code against that database, through PostgREST
+python3 -m http.server 3001 -d out &   # serve the sample-data build for the two below
+npm run smoke                    # every add, edit, delete and approve in Chromium
+npm run screenshots              # every screen in light and dark, into shots/
+```
+
+The *Admin panel checks* workflow runs all but the screenshots on every pull request.

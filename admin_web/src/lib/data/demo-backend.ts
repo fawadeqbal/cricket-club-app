@@ -1,3 +1,5 @@
+import { format } from "@/lib/format";
+
 import type { Backend } from "./backend";
 import * as D from "./demo";
 import type { AdminAction } from "./types";
@@ -49,7 +51,9 @@ export const demoBackend: Backend = {
     return done();
   },
   setNotes: async (id, notes) => {
-    D.demoClubs.find((c) => c.id === id)!.notes = notes;
+    const c = D.demoClubs.find((x) => x.id === id)!;
+    c.notes = notes;
+    log("club.notes", "club", id, c.name, notes.slice(0, 120));
     return done();
   },
   setPlan: async (id, plan, expires, note) => {
@@ -227,7 +231,7 @@ export const demoBackend: Backend = {
   payInfo: () => later(D.demoPayInfo),
   savePayInfo: async (p) => {
     Object.assign(D.demoPayInfo, p);
-    log("settings.pay_accounts", "settings", "pay", "Payment accounts", `${p.methods.length} accounts`);
+    log("settings.pay_accounts", "settings", "pay", "Payment accounts", format.count(p.methods.length, "account"));
     return done();
   },
   transactions: () => later(D.demoTransactions),

@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { format } from "@/lib/format";
+
 import type { Backend } from "./backend";
 import type {
   Admin,
@@ -23,9 +25,12 @@ import type {
 /* eslint-disable @typescript-eslint/no-explicit-any -- rows from PostgREST are mapped right here */
 type Row = Record<string, any>;
 
-const LIMIT = 2000;
+/** Supabase sends at most 1,000 rows a request, so lists show the newest 1,000. */
+const LIMIT = 1000;
 const s = (v: unknown) => (v == null ? "" : String(v));
 const n = (v: unknown) => (typeof v === "number" ? v : Number(v ?? 0) || 0);
+/** A count when there is one (Facebook sends viewers only while on air). */
+const num = (v: unknown) => (v == null || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
 
 /** Throws PostgREST errors with their message, and the status the UI checks. */
 async function q<T = Row[]>(p: PromiseLike<{ data: unknown; error: { message: string; code?: string } | null; status?: number }>): Promise<T> {
@@ -234,7 +239,10 @@ export function supabaseBackend(db: SupabaseClient): Backend {
       await save("clubs", id, { name: patch.name.trim(), city: patch.city.trim() });
       await log("club.update", { type: "club", id, name: patch.name }, `Name and city: ${patch.name}, ${patch.city}`);
     },
-    setNotes: (id, notes) => rpc("admin_set_notes", { p_club: id, p_notes: notes }),
+    setNotes: async (id, notes) => {
+      await rpc("admin_set_notes", { p_club: id, p_notes: notes });
+      await log("club.notes", { type: "club", id, name: await clubName(id) }, notes.slice(0, 120));
+    },
     setPlan: (id, plan, expires, note) => rpc("admin_set_plan", { p_club: id, p_plan: plan, p_expires: expires, p_note: note }),
     extendTrial: (id, days) => rpc("admin_extend_trial", { p_club: id, p_days: days }),
     setStatus: async (id, status, reason) => {
@@ -310,8 +318,11 @@ export function supabaseBackend(db: SupabaseClient): Backend {
         q(db.from("matches").select(MATCH_COLS).order("starts_at", { ascending: false }).limit(LIMIT)),
         rpc("admin_streams").catch(() => []),
       ]);
-      const onAir = new Set((cams as Row[]).filter((c) => c.state === "live" || c.state === "reconnecting").map((c) => c.match_id));
-      return rows.map((r) => ({ ...toMatch(r), streaming: onAir.has(r.id) }));
+      // Streams on air now, by match, with Facebook's "watching now".
+      const onAir = new Map<string, number>();
+      for (const c of cams as Row[])
+        if (c.state === "live" || c.state === "reconnecting") onAir.set(c.match_id, (onAir.get(c.match_id) ?? 0) + (num(c.fans?.viewers) ?? 0));
+      return rows.map((r) => ({ ...toMatch(r), streaming: onAir.has(r.id), viewers: onAir.get(r.id) ?? 0 }));
     },
     saveMatch: async (m) => {
       const row: Row = {
@@ -339,9 +350,9 @@ export function supabaseBackend(db: SupabaseClient): Backend {
     tournaments: async () => (await q(db.from("tournaments").select(TOURNAMENT_COLS).order("start_date", { ascending: false }).limit(LIMIT))).map(toTournament),
     saveTournament: async (t) => {
       const id = await save("tournaments", t.id, {
-        club_id: t.clubId,
+        // The club and the format stay as they are: fixtures follow the format.
+        ...(t.id ? {} : { club_id: t.clubId, format: t.format }),
         name: t.name.trim(),
-        format: t.format,
         overs: t.overs,
         ball_type: t.ballType,
         start_date: t.startDate,
@@ -375,6 +386,8 @@ export function supabaseBackend(db: SupabaseClient): Backend {
         stopRequested: !!r.stop_requested,
         createdAt: r.created_at,
         endedAt: r.ended_at,
+        viewers: num(r.fans?.viewers),
+        peak: num(r.fans?.peak),
       })),
     stopStream: (id) => rpc("admin_stop_stream", { p_id: id }),
 
@@ -442,7 +455,7 @@ export function supabaseBackend(db: SupabaseClient): Backend {
           .select("id"),
       );
       if (!rows.length) throw Object.assign(new Error("Only an owner can change payment accounts."), { status: 403 });
-      await log("settings.pay_accounts", { type: "settings", id: "pay", name: "Payment accounts" }, `${p.methods.length} accounts`);
+      await log("settings.pay_accounts", { type: "settings", id: "pay", name: "Payment accounts" }, format.count(p.methods.length, "account"));
     },
     transactions: async () =>
       (await q(db.from("transactions").select("*, clubs(name)").order("created_at", { ascending: false }).limit(LIMIT))).map((r): Transaction => ({
@@ -467,21 +480,26 @@ export function supabaseBackend(db: SupabaseClient): Backend {
       if (!r.length) throw Object.assign(new Error("Only an owner or billing admin can void entries."), { status: 403 });
       await log("money.void", { type: "transaction", id, name: s(r[0].clubs?.name) }, `PKR ${r[0].amount_pkr} ${r[0].category} · ${reason}`);
     },
-    fundGoals: async () => {
-      const [goals, tx] = await Promise.all([
-        q(db.from("fund_goals").select("*, clubs(name)").order("created_at", { ascending: false }).limit(LIMIT)),
-        q(db.from("transactions").select("fund_goal_id, amount_pkr").not("fund_goal_id", "is", null).eq("status", "active").eq("direction", "in").limit(10000)),
-      ]);
-      return goals.map((g): FundGoal => ({
+    fundGoals: async () =>
+      (
+        await q(
+          db
+            .from("fund_goals")
+            .select("*, clubs(name), transactions(amount_pkr)")
+            .eq("transactions.status", "active")
+            .eq("transactions.direction", "in")
+            .order("created_at", { ascending: false })
+            .limit(LIMIT),
+        )
+      ).map((g): FundGoal => ({
         id: g.id,
         clubId: g.club_id,
         clubName: s(g.clubs?.name),
         title: s(g.title),
         target: n(g.target_pkr),
         deadline: g.deadline,
-        raised: tx.filter((t) => t.fund_goal_id === g.id).reduce((a, t) => a + n(t.amount_pkr), 0),
-      }));
-    },
+        raised: (g.transactions ?? []).reduce((a: number, t: Row) => a + n(t.amount_pkr), 0),
+      })),
 
     announcements: async () =>
       (await q(db.from("announcements").select("*").order("created_at", { ascending: false }))).map((r): Announcement => ({

@@ -64,7 +64,7 @@ function PlanCard({ plan }: { plan: Plan }) {
       <CardHeader
         title={
           <span className="flex items-center gap-2">
-            {plan.name} <Badge tone={plan.id === "pro" ? "money" : "neutral"}>{plan.clubs} clubs</Badge>
+            {plan.name} <Badge tone={plan.id === "pro" ? "money" : "neutral"}>{format.count(plan.clubs, "club")}</Badge>
           </span>
         }
         description={plan.id === "pro" ? "Paid plan. Clubs pay by Easypaisa, JazzCash or bank and send a receipt." : "Every new club starts here."}

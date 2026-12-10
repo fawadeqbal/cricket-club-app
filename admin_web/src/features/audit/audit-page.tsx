@@ -12,6 +12,7 @@ import { Avatar } from "@/components/ui/controls";
 import { useUrlState } from "@/hooks/use-url-state";
 import { has, useAudit } from "@/lib/data/api";
 import type { AdminAction } from "@/lib/data/types";
+import { format } from "@/lib/format";
 
 const AREA: Record<string, string> = {
   club: "Clubs",
@@ -46,7 +47,12 @@ const verb = (a: string) => {
   const [area, what = ""] = a.split(".");
   return { area, what, label: `${AREA[area] ?? area} · ${what.replaceAll("_", " ")}`, tone: TONE[what] ?? "neutral" };
 };
-const link = (r: AdminAction) => (r.targetType === "club" && r.targetId ? `/club?id=${r.targetId}` : null);
+const link = (r: AdminAction) => {
+  if (!r.targetId || r.action.endsWith(".delete")) return null;
+  if (r.targetType === "club") return `/club?id=${r.targetId}`;
+  if (r.targetType === "match") return `/matches?open=${r.targetId}`;
+  return null;
+};
 
 const columns: Column<AdminAction>[] = [
   { id: "at", header: "When", cell: (r) => <Time iso={r.at} className="text-text-2" /> },
@@ -107,7 +113,7 @@ export function AuditPage() {
         onRetry={() => void q.refetch()}
         empty={{ icon: FileClock, title: filtered ? "Nothing matches these filters" : "Nothing yet" }}
         toolbar={
-          <FilterBar end={<span className="text-xs text-muted tabular">{rows?.length ?? 0} entries</span>}>
+          <FilterBar end={<span className="text-xs text-muted tabular">{format.count(rows?.length ?? 0, "entry", "entries")}</span>}>
             <SearchInput value={f.q} onChange={(v) => setF({ q: v })} placeholder="Club, record or details" />
             <FilterSelect
               label="Area"

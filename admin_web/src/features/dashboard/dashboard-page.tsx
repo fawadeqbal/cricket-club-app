@@ -31,22 +31,22 @@ export function DashboardPage() {
         r.queues.paymentsToCheck && {
           key: "pay",
           icon: CreditCard,
-          text: `${r.queues.paymentsToCheck} payments to check`,
+          text: `${format.count(r.queues.paymentsToCheck, "payment")} to check`,
           href: "/payments?status=pending",
           tone: "warn",
         },
-        r.queues.liveNow && { key: "live", icon: Radio, text: `${r.queues.liveNow} matches live now`, href: "/live", tone: "bad" },
+        r.queues.liveNow && { key: "live", icon: Radio, text: `${format.count(r.queues.liveNow, "match", "matches")} live now`, href: "/live", tone: "bad" },
         r.queues.trialsEndingSoon && {
           key: "trial",
           icon: Timer,
-          text: `${r.queues.trialsEndingSoon} trials end in 3 days`,
+          text: `${format.count(r.queues.trialsEndingSoon, "trial")} ending in 3 days`,
           href: "/clubs?access=TRIAL",
           tone: "warn",
         },
         r.queues.proExpiringSoon && {
           key: "pro",
           icon: TrendingUp,
-          text: `${r.queues.proExpiringSoon} Pro clubs renew this week`,
+          text: `${format.count(r.queues.proExpiringSoon, "Pro club")} renewing this week`,
           href: "/clubs?access=PRO,EXPIRED",
           tone: "warn",
         },
@@ -101,7 +101,7 @@ export function DashboardPage() {
           help="Clubs that scored, added money or changed members on a day, averaged."
           loading={q.isLoading}
           value={format.number(c?.activeClubs)}
-          sub={r && `of ${r.clubs.total} clubs`}
+          sub={r && `of ${format.count(r.clubs.total, "club")}`}
           status={c && p ? trend(c.activeClubs, p.activeClubs) : null}
           delta={c && p && <Delta cur={c.activeClubs} prev={p.activeClubs} label={vs} />}
         />
@@ -180,7 +180,7 @@ export function DashboardPage() {
           </CardBody>
         </Card>
         <Card>
-          <CardHeader title="Clubs by plan and city" description={r && `${r.clubs.total} clubs · ${r.clubs.suspended} suspended`} />
+          <CardHeader title="Clubs by plan and city" description={r && `${format.count(r.clubs.total, "club")} · ${r.clubs.suspended} suspended`} />
           <CardBody className="grid gap-6 sm:grid-cols-2">
             <ShareBars
               valueFormat={format.number}

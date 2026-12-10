@@ -106,7 +106,7 @@ function SignIn() {
     const r =
       step === "email"
         ? await db.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: false } })
-        : await db.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: "email" });
+        : await db.auth.verifyOtp({ email: email.trim(), token: code.replace(/\s/g, ""), type: "email" });
     setBusy(false);
     if (r.error)
       return setError(
