@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/app_state.dart';
@@ -11,6 +10,7 @@ import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/tap_guard.dart';
 import '../../widgets/player_picker.dart';
+import '../teams/team_picker.dart';
 import '../teams/teams_screens.dart';
 import 'facebook_start_card.dart';
 import 'scoring_screen.dart';
@@ -37,14 +37,13 @@ class NewMatchScreen extends StatefulWidget {
 class _NewMatchScreenState extends State<NewMatchScreen> {
   int step = 0;
   Team? teamA, teamB;
-  // Step 1: one search box per side, for picking or creating a team.
-  final teamSearch = {'A': TextEditingController(), 'B': TextEditingController()};
+  // Step 1: teams and match rules. A scheduled match brings its own.
   late final ground = TextEditingController(text: widget.existing?.ground ?? '');
   late String format = widget.existing?.format ?? (widget.overs == 10 ? 'T10' : 'T20');
   late final overs = TextEditingController(text: '${widget.existing?.overs ?? widget.overs ?? 20}');
-  final bpo = TextEditingController(text: '6');
-  String ballType = 'tape';
-  bool freeHit = true, lastMan = false;
+  late final bpo = TextEditingController(text: '${widget.existing?.ballsPerOver ?? 6}');
+  late String ballType = widget.existing?.ballType ?? 'tape';
+  late bool freeHit = widget.existing?.freeHit ?? true, lastMan = widget.existing?.lastManBats ?? false;
 
   // Step 2: picked player ids per side, in batting order.
   final picked = {'A': <String>[], 'B': <String>[]};
@@ -85,6 +84,28 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
     for (final side in ['A', 'B']) {
       _defaultXI(side);
     }
+    // A scheduled match may already have its XI, captain and keeper.
+    if (ex != null) {
+      for (final side in ['A', 'B']) {
+        final named = [for (final p in ex.squad(side)) if (s.clubPlayer(p.id) != null) p.id];
+        if (named.isNotEmpty) {
+          picked[side]!
+            ..clear()
+            ..addAll(named);
+        }
+        captain[side] = ex.captain(side) ?? captain[side];
+        keeper[side] = ex.keeper(side) ?? keeper[side];
+        planned[side] = side == 'A' ? ex.xiSizeA : ex.xiSizeB;
+      }
+    }
+  }
+
+  /// Quick start: players are added as they come in to bat or bowl.
+  void _skipPlayers() {
+    for (final side in ['A', 'B']) {
+      if (picked[side]!.length < 11 && planned[side] == null) planned[side] = 11;
+    }
+    setState(() => step = 3);
   }
 
   Team? _team(String side) => side == 'A' ? teamA : teamB;
@@ -150,15 +171,11 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
         } else {
           teamB = t;
         }
-        teamSearch[side]!.clear();
         _defaultXI(side);
       });
 
   @override
   void dispose() {
-    for (final c in teamSearch.values) {
-      c.dispose();
-    }
     fb.dispose();
     super.dispose();
   }
@@ -223,6 +240,9 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
       fixtureId: widget.fixtureId ?? ex?.fixtureId,
       availability: ex?.availability,
       kind: ex?.kind ?? 'match',
+      isPublic: ex?.isPublic ?? true,
+      publicHide: ex?.publicHide,
+      details: ex?.details,
     );
     // Openers typed as new names at the toss join the XI and the squad.
     Future<String?> resolveId(String? id, String side) async {
@@ -263,7 +283,7 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
     final titles = [context.tr('teams'), context.tr('players'), context.tr('roles'), context.tr('toss_openers')];
     return Scaffold(
       appBar: AppBar(
-        title: Text(context.tr('new_match')),
+        title: Text(context.tr(widget.existing != null ? 'start_match' : 'new_match')),
         leading: BackButton(onPressed: () => step == 0 ? Navigator.pop(context) : setState(() => step--)),
       ),
       body: Column(children: [
@@ -294,90 +314,25 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
 
   // ---------------------------------------------------------------- step 1
 
-  Widget _teamCard(String side) {
-    final s = context.read<AppState>();
-    final t = _team(side)!;
-    final n = s.squadOf(t.id).length;
-    return AppCard(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      child: Row(children: [
-        TeamBadge(t),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(t.name, style: T.title),
-            Text(context.tr('n_players', {'n': n}), style: T.sub),
-          ]),
-        ),
-        TextButton(
-          onPressed: () => _setTeam(side, null),
-          child: Text(context.tr('change')),
-        ),
-      ]),
-    );
-  }
-
-  /// Search, pick or create a team for one side. Any saved team can go on
-  /// either side, except the one already picked for the other side.
-  List<Widget> _teamPicker(String side) {
-    final s = context.watch<AppState>();
-    final search = teamSearch[side]!;
-    final other = _team(side == 'A' ? 'B' : 'A');
-    final q = search.text.trim();
-    final choices = s.teams.where((t) => t.id != other?.id).toList();
-    final matches = q.isEmpty
-        ? <Team>[]
-        : choices.where((t) => t.name.toLowerCase().contains(q.toLowerCase())).toList();
-    final exact = s.teams.any((t) => t.name.toLowerCase() == q.toLowerCase());
-    final recent = List.of(choices)
-      ..sort((a, b) => (s.lastPlayed(b.id) ?? DateTime(2000)).compareTo(s.lastPlayed(a.id) ?? DateTime(2000)));
-    return [
-      TextField(
-        controller: search,
-        textCapitalization: TextCapitalization.words,
-        onChanged: (_) => setState(() {}),
-        decoration: InputDecoration(hintText: context.tr('search_or_create'), prefixIcon: const Icon(Icons.search)),
-      ),
-      const SizedBox(height: 8),
-      if (matches.isNotEmpty || (q.isNotEmpty && !exact))
-        ListGroup(children: [
-          for (final t in matches)
-            ListRow(
-              leading: TeamBadge(t, size: 36),
-              title: t.name,
-              subtitle: [
-                context.tr('n_players', {'n': s.squadOf(t.id).length}),
-                if (s.lastPlayed(t.id) != null)
-                  context.tr('last_played', {'d': DateFormat('d MMM').format(s.lastPlayed(t.id)!)}),
-              ].join(' · '),
-              onTap: () => _setTeam(side, t),
-            ),
-          if (q.isNotEmpty && !exact)
-            ListRow(
-              leading: const IconCircle(Icons.add),
-              title: context.tr('create_team_named', {'name': q}),
-              subtitle: context.tr('add_players_now_or_later'),
-              onTap: () => _createTeam(side, q),
-            ),
-        ]),
-      if (q.isEmpty && recent.isNotEmpty) ...[
-        const SizedBox(height: 4),
-        Text(context.tr('recent_teams'), style: T.sub),
-        const SizedBox(height: 8),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final t in recent.take(8)) AppChip(label: t.name, onTap: () => _setTeam(side, t)),
-        ]),
-      ],
-    ];
-  }
-
   Widget _teams(BuildContext context) {
     return ListView(padding: const EdgeInsets.all(16), children: [
       SectionLabel(context.tr('team_a')),
-      if (teamA != null) _teamCard('A') else ..._teamPicker('A'),
+      TeamPickerField(
+        title: context.tr('team_a'),
+        value: teamA,
+        otherId: teamB?.id,
+        otherLabel: context.tr('team_b'),
+        onChanged: (t) => _setTeam('A', t),
+      ),
       const SizedBox(height: 16),
       SectionLabel(context.tr('team_b')),
-      if (teamB != null) _teamCard('B') else ..._teamPicker('B'),
+      TeamPickerField(
+        title: context.tr('team_b'),
+        value: teamB,
+        otherId: teamA?.id,
+        otherLabel: context.tr('team_a'),
+        onChanged: (t) => _setTeam('B', t),
+      ),
       if (teamA == null || teamB == null) ...[
         const SizedBox(height: 8),
         Text(context.tr('teams_saved_note'), style: T.help),
@@ -438,6 +393,23 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
           teamA == null || teamB == null || (int.tryParse(overs.text) ?? 0) <= 0
               ? null
               : () => setState(() => step = 1)),
+      // Playing XI, captain and keeper are optional: skip straight to the
+      // toss and add players as they come in to bat or bowl.
+      TextButton.icon(
+        icon: const Icon(Icons.fast_forward_outlined, size: 20),
+        onPressed: teamA == null || teamB == null || (int.tryParse(overs.text) ?? 0) <= 0 ? null : _skipPlayers,
+        label: Text(context.tr('skip_players')),
+      ),
+      if (teamA == null || teamB == null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 16),
+          child: Text(context.tr('pick_both_teams'), style: T.help, textAlign: TextAlign.center),
+        )
+      else
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 16),
+          child: Text(context.tr('skip_players_sub'), style: T.help, textAlign: TextAlign.center),
+        ),
     ]);
   }
 

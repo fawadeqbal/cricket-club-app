@@ -114,7 +114,7 @@
       ctx.fillStyle = '#fff';
       var b = fit(ctx, s.b.name, W - 128, 700, 64, SG, 30);
       ctx.fillText(b, 64, 384);
-      var line = when(s.starts_at, opts.tz) + (s.venue ? ' · ' + s.venue : '');
+      var line = (s.no_date ? 'Date to be announced' : when(s.starts_at, opts.tz)) + (s.venue ? ' · ' + s.venue : '');
       bottom(ctx, line, opts.footer);
       return;
     }

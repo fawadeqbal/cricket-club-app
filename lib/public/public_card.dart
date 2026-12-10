@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../scoring/engine.dart';
 import '../stats/stats.dart';
 import '../tournament/bracket.dart';
+import '../tournament/stages.dart';
 
 /// Ready-made data for the public web pages (`/m/<code>` and `/t/<code>`).
 ///
@@ -45,17 +46,7 @@ Map<String, dynamic> buildMatchCard(
 
   // Where the match sits: "Lahore Winter Cup · Group A · T20".
   final fixture = tournament?.fixtures.where((f) => f.id == m.fixtureId).firstOrNull;
-  final stage = fixture == null
-      ? null
-      : switch (fixture.stage) {
-          'group' => 'Group ${fixture.group}',
-          'semi' => 'Semi-final',
-          'final' => 'Final',
-          'quarter' => 'Quarter-final',
-          'r16' => 'Round of 16',
-          'r32' => 'Round of 32',
-          _ => fixture.stage,
-        };
+  final stage = fixture == null || tournament == null ? null : fixtureTitle(tournament, fixture);
   final comp = [
     if (tournament != null) tournament.name else if (m.kind == 'practice') 'Practice match' else 'Friendly',
     ?stage,
@@ -63,8 +54,8 @@ Map<String, dynamic> buildMatchCard(
   ].join(' · ');
 
   Map<String, dynamic> teamJson(String side, Team? t) => {
-        'name': m.team(side),
-        'short': t?.shortName ?? shortNameOf(m.team(side)),
+        'name': m.team(side).isEmpty ? 'TBD' : m.team(side),
+        'short': t?.shortName ?? (m.team(side).isEmpty ? '?' : shortNameOf(m.team(side))),
         'color': _hex(t?.color ?? (side == 'A' ? 0xFF0F5C46 : 0xFF1F5FD1)),
       };
 
@@ -191,6 +182,38 @@ Map<String, dynamic> buildMatchCard(
     if (!i.isComplete) {
       current = i;
       currentSide = side;
+    }
+  }
+
+  // A result typed in after the match: the two totals, no ball by ball.
+  final ms = m.manualScore;
+  if (ms != null && m.innings.isEmpty && ms['winner'] != 'nr') {
+    final first = ms['first'] == 'B' ? 'B' : 'A';
+    for (final (k, side) in [first, first == 'A' ? 'B' : 'A'].indexed) {
+      final p = side == 'A' ? 'a' : 'b';
+      final r = (ms['${p}_runs'] as num?)?.toInt() ?? 0, w = (ms['${p}_wkts'] as num?)?.toInt() ?? 0;
+      final balls = (ms['${p}_balls'] as num?)?.toInt() ?? 0;
+      final bpo = m.ballsPerOver <= 0 ? 6 : m.ballsPerOver;
+      innings.add({
+        'n': k + 1,
+        'side': side,
+        'team': m.team(side),
+        'score': r,
+        'wkts': w,
+        'overs': balls == 0 ? '${m.overs}' : _overs(balls, bpo),
+        'balls': balls,
+        'max_overs': m.overs,
+        'rr': _f2(balls == 0 ? 0 : r * bpo / balls),
+        'complete': true,
+        'all_out': w >= 10,
+        'extras': {'b': 0, 'lb': 0, 'w': 0, 'nb': 0, 'pen': 0, 'total': 0},
+        'batting': const [],
+        'dnb': const [],
+        'fow': const [],
+        'bowling': const [],
+        'partnerships': const [],
+        'manual': true,
+      });
     }
   }
 
@@ -356,7 +379,7 @@ Map<String, dynamic> buildMatchCard(
   // Group position after this match.
   Map<String, dynamic>? standing;
   final st = standingsFrom ?? tournament;
-  if (st != null && fixture != null && fixture.stage == 'group' && m.status == MatchStatus.completed) {
+  if (st != null && fixture != null && isTableMatch(fixture) && m.status == MatchStatus.completed) {
     final rows = standings(st, fixture.group);
     final ourIds = {fixture.teamA, fixture.teamB};
     final idx = rows.indexWhere((r) => ourIds.contains(r.team.id) && r.team.name == m.teamA) >= 0
@@ -367,6 +390,7 @@ Map<String, dynamic> buildMatchCard(
       final nrr = r.tally.nrr;
       standing = {
         'group': fixture.group,
+        'name': tableTitle(st, fixture.group),
         'line': '${r.team.name} ${_ordinal(idx + 1)} · ${r.pts} pts · NRR ${nrr >= 0 ? '+' : '−'}${nrr.abs().toStringAsFixed(3)}',
       };
     }
@@ -388,7 +412,9 @@ Map<String, dynamic> buildMatchCard(
 
   // Team batting now (or first) is listed first, as on the design.
   final leadSide = live?['batting'] as String? ??
-      (m.status == MatchStatus.completed && m.innings.isNotEmpty ? m.battingSide(0) : 'A');
+      (m.status == MatchStatus.completed && m.innings.isNotEmpty
+          ? m.battingSide(0)
+          : (ms != null && ms['first'] == 'B' ? 'B' : 'A'));
   final line = m.status == MatchStatus.completed
       ? result
       : live?['need'] as String? ??
@@ -405,7 +431,17 @@ Map<String, dynamic> buildMatchCard(
     if (tournament != null) 'tournament': {'code': shortCode(tournament.id), 'name': tournament.name, 'public': tournament.isPublic},
     'status': m.status.name,
     'starts_at': m.startsAt.toUtc().toIso8601String(),
+    if (m.details['no_date'] == '1' && m.status == MatchStatus.upcoming) 'no_date': true,
     'venue': m.ground,
+    if (m.isManual) 'manual': true,
+    // Optional set-up shown before the match: reporting time, umpires and
+    // scorer (notes stay in the app).
+    if (m.status == MatchStatus.upcoming && m.details.keys.any((k) => {'report_at', 'umpires', 'scorer'}.contains(k)))
+      'details': {
+        for (final k in ['report_at', 'umpires', 'scorer'])
+          if ((m.details[k] ?? '').isNotEmpty) k: m.details[k],
+      },
+    'free_hit': m.freeHit,
     'format': m.format,
     'overs': m.overs,
     'bpo': m.ballsPerOver,
@@ -434,10 +470,11 @@ Map<String, dynamic> buildMatchCard(
       'comp': comp,
       'stage': ?stage,
       'starts_at': m.startsAt.toUtc().toIso8601String(),
+      if (m.details['no_date'] == '1' && m.status == MatchStatus.upcoming) 'no_date': true,
       'venue': m.ground,
       'lead': leadSide,
-      'a': {'name': m.teamA, 'score': scoreOf('A'), 'overs': oversOf('A')},
-      'b': {'name': m.teamB, 'score': scoreOf('B'), 'overs': oversOf('B')},
+      'a': {'name': m.teamA.isEmpty ? 'TBD' : m.teamA, 'score': scoreOf('A'), 'overs': oversOf('A')},
+      'b': {'name': m.teamB.isEmpty ? 'TBD' : m.teamB, 'score': scoreOf('B'), 'overs': oversOf('B')},
       'line': line,
       'pom': ?pom?['name'],
     },
@@ -462,20 +499,19 @@ Map<String, dynamic> buildTournamentCard(
   final byId = {for (final m in matches) m.id: m};
   String score(int r, int w, int balls) => balls == 0 && r == 0 ? '' : '$r/$w';
   String overs(int balls) => balls == 0 ? '' : _overs(balls, 6);
-  String stageOf(Fixture f) => switch (f.stage) {
-        'group' => 'Group ${f.group}',
-        'semi' => 'Semi-final',
-        'final' => 'Final',
-        'quarter' => 'Quarter-final',
-        'r16' => 'Round of 16',
-        'r32' => 'Round of 32',
-        _ => f.stage,
-      };
+  final linked = {
+    for (final m in matches)
+      if (m.tournamentId == t.id && m.fixtureId != null && m.status != MatchStatus.completed) m.fixtureId!: m
+  };
 
   final fixtures = [
-    for (final f in (List.of(t.fixtures)..sort((a, b) => a.startsAt.compareTo(b.startsAt))))
+    for (final f in (List.of(t.fixtures)
+      ..sort((a, b) {
+        if (a.noDate != b.noDate) return a.noDate ? 1 : -1;
+        return a.startsAt.compareTo(b.startsAt);
+      })))
       () {
-        final m = f.matchId == null ? null : byId[f.matchId];
+        final m = (f.matchId == null ? null : byId[f.matchId]) ?? linked[f.id];
         String result = '';
         if (f.status == 'done') {
           if (m != null && m.result.isNotEmpty) {
@@ -494,7 +530,8 @@ Map<String, dynamic> buildTournamentCard(
         }
         return {
           'id': f.id,
-          'stage': stageOf(f),
+          'stage': fixtureTitle(t, f),
+          if (f.noDate) 'no_date': true,
           'a': f.teamA.isNotEmpty ? t.teamName(f.teamA) : f.srcA.isNotEmpty ? describeSource(t, f.srcA) : 'TBD',
           'b': f.teamB.isNotEmpty ? t.teamName(f.teamB) : f.srcB.isNotEmpty ? describeSource(t, f.srcB) : 'TBD',
           'starts_at': f.startsAt.toUtc().toIso8601String(),
@@ -511,10 +548,11 @@ Map<String, dynamic> buildTournamentCard(
   ];
 
   final tables = [
-    for (final g in t.groups)
-      if (t.fixtures.any((f) => f.stage == 'group' && f.group == g) || t.teams.where((x) => x.group == g).length > 1)
+    for (final g in tableGroups(t))
+      if (t.fixtures.any((f) => isTableMatch(f) && f.group == g) || t.teams.where((x) => x.group == g).length > 1)
         {
           'group': g,
+          'name': tableTitle(t, g),
           'rows': [
             for (final (k, r) in standings(t, g).indexed)
               {
@@ -536,8 +574,7 @@ Map<String, dynamic> buildTournamentCard(
           {'name': playerName(p.playerId), 'team': teamOf(p.playerId), 'value': v(p)}
       ];
 
-  final fin = t.fixtures.where((f) => f.stage == 'final' && f.status == 'done' && f.winner != null).firstOrNull;
-  final champion = fin == null || fin.winner == 'tie' || fin.winner == 'nr' ? null : t.teamName(fin.winner!);
+  final champId = champion(t), runnerId = runnerUp(t);
 
   final awards = <Map<String, dynamic>>[];
   if (t.awardsPublished) {
@@ -561,9 +598,8 @@ Map<String, dynamic> buildTournamentCard(
   }
 
   final played = t.fixtures.where((f) => f.status == 'done').length;
-  final last = t.fixtures.isEmpty
-      ? t.startsOn
-      : t.fixtures.map((f) => f.startsAt).reduce((a, b) => a.isAfter(b) ? a : b);
+  final datedAll = [for (final f in t.fixtures) if (!f.noDate) f.startsAt];
+  final last = datedAll.isEmpty ? t.startsOn : datedAll.reduce((a, b) => a.isAfter(b) ? a : b);
   final dates = '${DateFormat('d MMM').format(t.startsOn)} – ${DateFormat('d MMM yyyy').format(last)}';
 
   return {
@@ -582,7 +618,8 @@ Map<String, dynamic> buildTournamentCard(
     'tables': tables,
     'top_runs': leaders(Board.runs, (p) => p.runs),
     'top_wickets': leaders(Board.wickets, (p) => p.wickets),
-    'champion': ?champion,
+    if (champId != null) 'champion': t.teamName(champId),
+    if (champId != null && runnerId != null) 'runner_up': t.teamName(runnerId),
     if (awards.isNotEmpty) 'awards': awards,
   };
 }

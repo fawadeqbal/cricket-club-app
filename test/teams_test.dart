@@ -4,8 +4,11 @@ import 'package:cricket_club/models/models.dart';
 import 'package:cricket_club/screens/matches/awards_screens.dart';
 import 'package:cricket_club/screens/matches/new_match_screen.dart';
 import 'package:cricket_club/screens/matches/scoring_screen.dart';
+import 'package:cricket_club/screens/more/pro_screen.dart';
 import 'package:cricket_club/screens/players/player_screens.dart';
 import 'package:cricket_club/screens/teams/teams_screens.dart';
+import 'package:cricket_club/screens/tournaments/create_tournament_screen.dart';
+import 'package:cricket_club/screens/tournaments/stages_screen.dart';
 import 'package:cricket_club/screens/tournaments/tournament_screen.dart';
 import 'dart:io';
 
@@ -127,10 +130,16 @@ void main() {
     final before = s.data.matches.length;
     nav(t).push(MaterialPageRoute(builder: (_) => const NewMatchScreen(teamB: 'Eagles Gulberg')));
     await t.pumpAndSettle();
-    // No team is picked for side A by default; pick Lions from the recent teams.
-    expect(find.text('Change'), findsOneWidget);
+    // No team is picked for side A by default: open the picker and pick
+    // Lions (a short list shows every team A to Z; a long one puts recent
+    // teams first).
+    expect(find.text('Tap to pick a team'), findsOneWidget);
+    await tapText(t, 'Tap to pick a team');
+    check(t, 'team picker');
+    expect(find.text('ALL TEAMS (5)'), findsOneWidget);
+    expect(find.text('Search or create a team'), findsOneWidget);
     await tapText(t, 'Lions');
-    expect(find.text('Change'), findsNWidgets(2));
+    expect(find.text('Tap to pick a team'), findsNothing);
     await tapText(t, 'Next: players');
     check(t, 'players step');
     expect(find.textContaining('/11'), findsWidgets);
@@ -183,5 +192,128 @@ void main() {
     await tapText(t, 'Change bowler');
     check(t, 'bowler picker');
     expect(find.text('Search or type a new name'), findsOneWidget);
+  });
+
+  testWidgets('new tournament: tick club teams, add a new one, play in groups and move a team', (t) async {
+    final s = await boot(t);
+    final before = s.data.tournaments.length;
+    nav(t).push(MaterialPageRoute(builder: (_) => const CreateTournamentScreen()));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, 'Winter Cup');
+    await t.pumpAndSettle();
+    expect(find.text('Groups + knockout'), findsNothing, reason: 'groups are a choice on every format');
+    await tapText(t, 'Next: teams');
+    check(t, 'teams step');
+
+    // One sheet: tick teams, type a new name, add them all at once.
+    await tapText(t, 'Pick teams, or add new ones');
+    check(t, 'team picker');
+    expect(find.text('Add teams'), findsWidgets);
+    await tapText(t, 'Lions');
+    await tapText(t, 'Hawks');
+    await tapText(t, 'Tigers');
+    await tapText(t, 'Falcons');
+    await t.enterText(find.byType(TextField).last, 'Model Town Kings');
+    await t.pumpAndSettle();
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pumpAndSettle();
+    check(t, 'new name ticked');
+    expect(find.text('NEW (1)'), findsOneWidget);
+    await tapText(t, 'Add 5 teams');
+    check(t, 'teams added');
+    await t.enterText(find.byType(TextField).first, 'Johar Town\n');
+    await t.pumpAndSettle();
+    expect(find.text('TEAMS (6)'), findsOneWidget);
+
+    // Two groups: each team shows its group, and one moves by hand.
+    await t.tap(find.text('No groups'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('2 groups').last);
+    await t.pumpAndSettle();
+    check(t, 'two groups');
+    expect(find.text('A'), findsNWidgets(3));
+    expect(find.text('B'), findsNWidgets(3));
+    await t.tap(find.text('B').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Group A').last);
+    await t.pumpAndSettle();
+    expect(find.text('A'), findsNWidgets(4));
+    await tapText(t, 'Next: overs and dates');
+    check(t, 'rules step');
+    await tapText(t, 'Create and generate fixtures');
+    check(t, 'created');
+
+    expect(s.data.tournaments.length, before + 1);
+    final tour = s.data.tournaments.firstWhere((x) => x.name == 'Winter Cup');
+    expect(tour.format, 'groups_knockout');
+    expect(tour.groupCount, 2);
+    expect([for (final tm in tour.teams) tm.name], ['Lions', 'Hawks', 'Tigers', 'Falcons', 'Model Town Kings', 'Johar Town']);
+    expect([for (final tm in tour.teams) tm.group], ['A', 'A', 'A', 'B', 'A', 'B']);
+    expect(tour.fixtures.where((f) => f.stage == 'group' && f.group == 'A').length, 6);
+    expect(tour.fixtures.where((f) => f.stage == 'group' && f.group == 'B').length, 1);
+
+    // Tournament teams: several more at once, each into the smaller group.
+    nav(t).push(MaterialPageRoute(builder: (_) => TournamentTeamsScreen(tournamentId: tour.id)));
+    await t.pumpAndSettle();
+    await tapText(t, 'Add teams');
+    check(t, 'tournament teams picker');
+    await t.enterText(find.byType(TextField).last, 'Shadman');
+    await t.pumpAndSettle();
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, 'Gulberg Greens');
+    await t.pumpAndSettle();
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pumpAndSettle();
+    await tapText(t, 'Add 2 teams');
+    check(t, 'tournament teams added');
+    final after = s.tournament(tour.id)!;
+    expect(after.teams.length, 8);
+    expect(after.teams.where((x) => x.group == 'B').length, 4);
+  });
+
+  testWidgets('on the Free plan a league is free; knockouts and groups ask for Pro', (t) async {
+    final s = await boot(t);
+    s.club.trialEndsAt = DateTime.now().subtract(const Duration(days: 1));
+    expect(s.isPro, isFalse);
+    nav(t).push(MaterialPageRoute(builder: (_) => const CreateTournamentScreen()));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, 'Free Cup');
+    await t.pumpAndSettle();
+    expect(find.text('PRO'), findsNWidgets(5), reason: 'every format but the two leagues');
+
+    // A knockout opens Pro and stays on the format step.
+    await tapText(t, 'Single knockout');
+    await tapText(t, 'Next: teams');
+    expect(find.byType(ProScreen), findsOneWidget);
+    nav(t).pop();
+    await t.pumpAndSettle();
+    expect(find.text('Step 1 of 3 · Format'), findsOneWidget);
+
+    // A league goes on; groups on it need Pro too.
+    await tapText(t, 'League');
+    await tapText(t, 'Next: teams');
+    check(t, 'free league teams step');
+    expect(find.text('Free: up to 8 teams'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, 'Lions\nEagles\nFalcons\nTigers\n');
+    await t.pumpAndSettle();
+    await t.tap(find.text('No groups'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('2 groups').last);
+    await t.pumpAndSettle();
+    expect(find.textContaining('come with Pro'), findsOneWidget);
+    await tapText(t, 'Next: overs and dates');
+    expect(find.byType(ProScreen), findsOneWidget);
+    nav(t).pop();
+    await t.pumpAndSettle();
+    await t.tap(find.text('2 groups'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('No groups').last);
+    await t.pumpAndSettle();
+    await tapText(t, 'Next: overs and dates');
+    check(t, 'free league rules step');
+    expect(find.byType(ProScreen), findsNothing);
+    await tapText(t, 'Create and generate fixtures');
+    expect(s.data.tournaments.where((x) => x.name == 'Free Cup').single.format, 'league');
   });
 }

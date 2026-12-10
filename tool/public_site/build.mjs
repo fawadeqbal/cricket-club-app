@@ -242,11 +242,12 @@ function matchTexts(card) {
   if (card.status === 'completed') {
     return {
       title: card.result ? `${card.result} · ${vs}` : vs,
-      description: [score(a), score(b), s.pom ? `Player of the match: ${s.pom}` : ''].filter(Boolean).join(' · ') + ' · Full scorecard and commentary.',
+      description: [score(a), score(b), s.pom ? `Player of the match: ${s.pom}` : ''].filter(Boolean).join(' · ') +
+        (card.manual ? ' · Result entered after the match.' : ' · Full scorecard and commentary.'),
     };
   }
   return {
-    title: `${vs} · ${when(card.starts_at)}`,
+    title: `${vs} · ${card.no_date ? 'Date to be announced' : when(card.starts_at)}`,
     description: `${card.comp}${card.venue ? ' · ' + card.venue : ''}. Follow the live score on this link.`,
   };
 }
@@ -280,7 +281,7 @@ for (const r of rows) {
   } else {
     texts = {
       title: `${card.name} · fixtures, results and table`,
-      description: [`${card.teams_count} teams`, card.format, card.dates, `${card.played} of ${card.total} matches played`, card.champion ? `Champions: ${card.champion}` : ''].filter(Boolean).join(' · '),
+      description: [`${card.teams_count} teams`, card.format, card.dates, `${card.played} of ${card.total} matches played`, card.champion ? `Champions: ${card.champion}` : '', card.runner_up ? `Runners-up: ${card.runner_up}` : ''].filter(Boolean).join(' · '),
     };
     if (canvas) write(join(site, 't', r.code, 'og.png'), png((ctx) => OG.drawTournament(ctx, card)));
   }

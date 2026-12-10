@@ -378,12 +378,13 @@
       return '<section class="hero"><div class="in">' +
         '<div class="between"><span class="comp">' + esc(c.comp) + '</span>' + badgeFor(c) + '</div>' +
         '<div class="vs">' + side(A) + '<span class="mid">vs</span>' + side(B) + '</div>' +
-        '<div class="line">' + esc(when(c.starts_at)) + (c.venue ? ' · ' + esc(c.venue) : '') + '</div>' +
+        '<div class="line">' + esc(c.no_date ? 'Date to be announced' : when(c.starts_at)) + (c.venue ? ' · ' + esc(c.venue) : '') + '</div>' +
         '</div></section>';
     }
     var lead = (c.summary && c.summary.lead) || 'A';
     var other = lead === 'A' ? 'B' : 'A';
     var i1 = inningsOf(c, lead), i2 = inningsOf(c, other);
+    var notBatted = c.status === 'completed' ? 'Did not bat' : 'Yet to bat';
     var upd = c.status === 'live'
       ? '<div class="upd"><span class="dot pulse' + (Date.now() - Date.parse(d.updated_at) > 300000 ? ' stale' : '') + '"></span><span data-ago="' + esc(d.updated_at) + '">Updated ' + esc(ago(d.updated_at)) + '</span></div>'
       : '';
@@ -398,12 +399,12 @@
       return '<section class="hero"><div class="in"><div class="main">' +
         '<div class="row" style="gap:10px;flex-wrap:wrap"><span class="comp">' + esc(comp) + (c.venue ? ' · ' + esc(c.venue) : '') + '</span>' + badgeFor(c) + '</div>' +
         '<div class="big"><span class="team">' + esc(teamName(c, lead)) + '</span>' +
-        (i1 ? '<span class="score num">' + esc(i1.score + '/' + i1.wkts) + '</span><span class="ov">(' + esc(i1.overs) + ' ov)</span>' : '<span class="ov">Yet to bat</span>') +
+        (i1 ? '<span class="score num">' + esc(i1.score + '/' + i1.wkts) + '</span><span class="ov">(' + esc(i1.overs) + ' ov)</span>' : '<span class="ov">' + notBatted + '</span>') +
         '</div>' + ln + (l ? '' : upd) + '</div>' + box + '</div></section>';
     }
     function teamRow(side, inn, cls) {
       return '<div class="between ' + cls + '"><span class="team">' + esc(teamName(c, side)) + '</span>' +
-        (inn ? '<span class="score num">' + esc(inn.score + '/' + inn.wkts) + ' <small>(' + esc(inn.overs) + ')</small></span>' : '<span class="ov">Yet to bat</span>') + '</div>';
+        (inn ? '<span class="score num">' + esc(inn.score + '/' + inn.wkts) + ' <small>(' + esc(inn.overs) + ')</small></span>' : '<span class="ov">' + notBatted + '</span>') + '</div>';
     }
     return '<section class="hero"><div class="in">' +
       '<div class="between"><span class="comp">' + esc(comp) + '</span>' + badgeFor(c) + '</div>' +
@@ -489,8 +490,19 @@
     return Math.max(0, inn.length - 1);
   }
 
+  // A result the club typed in after the match: totals only, no ball by ball.
+  function manualCard(c) {
+    var rows = (c.innings || []).map(function (i) {
+      return '<div class="between"><span class="t">' + esc(i.team) + '</span><span class="num t">' + esc(i.score + '/' + i.wkts) +
+        ' <small class="sub">(' + esc(i.overs) + ' ov)</small></span></div>';
+    }).join('');
+    return '<div class="card stack">' + rows + (c.result ? '<div class="t">' + esc(c.result) + '</div>' : '') +
+      '<div class="sub">The club entered this result after the match, so there is no ball-by-ball scorecard.</div></div>';
+  }
+
   function scorecardTab(c, withSquads) {
     var inns = c.innings || [];
+    if (c.manual) return manualCard(c);
     if (!inns.length) return '<div class="card"><div class="sub">The scorecard starts with the first ball.</div></div>';
     var k = pickInnings(c), i = inns[k], out = '';
     if (inns.length > 1) {
@@ -545,13 +557,46 @@
       '<div style="height:1px;background:var(--line)"></div>' + side('B') + '</div>';
   }
 
+  // "08:30" -> "8:30 AM" (the organiser's own clock time).
+  function clock(hm) {
+    var m = String(hm).match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return String(hm);
+    var h = +m[1];
+    return (h % 12 || 12) + ':' + m[2] + (h < 12 ? ' AM' : ' PM');
+  }
+
+  // Overs, ball and the optional set-up the organiser filled in.
+  function detailsCard(c) {
+    var d = c.details || {}, rows = [];
+    var ov = (c.overs ? c.overs + ' overs' : '') + (c.bpo && c.bpo !== 6 ? ' · ' + c.bpo + ' balls an over' : '');
+    if (ov) rows.push(['Format', ov]);
+    if (c.ball) rows.push(['Ball', c.ball === 'hard' ? 'Hard ball' : c.ball === 'tape' ? 'Tape ball' : c.ball]);
+    if (typeof c.free_hit === 'boolean') rows.push(['Free hit', c.free_hit ? 'After a no-ball' : 'No']);
+    if (d.report_at) rows.push(['Report by', clock(d.report_at)]);
+    if (d.umpires) rows.push(['Umpires', d.umpires]);
+    if (d.scorer) rows.push(['Scorer', d.scorer]);
+    if (!rows.length) return '';
+    return '<div class="card stack" style="gap:8px"><div class="t">Match details</div>' + rows.map(function (r) {
+      return '<div class="between" style="gap:12px"><span class="sub">' + esc(r[0]) + '</span><span class="ink" style="text-align:right">' + esc(r[1]) + '</span></div>';
+    }).join('') + '</div>';
+  }
+
   function upcomingBody(c) {
-    var left = countdown(c.starts_at);
-    var out = '<div class="card stack" style="text-align:center;gap:6px"><div class="label">Starts in</div>' +
-      '<div class="count num" data-countdown="' + esc(c.starts_at) + '">' + esc(left || 'Starting soon') + '</div>' +
-      '<div class="sub">This page turns live when the first ball is scored. No refresh needed.</div></div>';
-    out += '<div class="btns"><button type="button" class="btn secondary" data-act="ics">' + icon('cal') + 'Add to calendar</button>' +
-      (c.venue ? '<a class="btn secondary" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(c.venue) + '">' + icon('pin') + 'Directions</a>' : '') + '</div>';
+    var out;
+    if (c.no_date) {
+      out = '<div class="card stack" style="text-align:center;gap:6px"><div class="label">Date</div>' +
+        '<div class="t">To be announced</div>' +
+        '<div class="sub">The organiser hasn\'t set the date yet. This page updates by itself.</div></div>';
+      if (c.venue) out += '<div class="btns"><a class="btn secondary" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(c.venue) + '">' + icon('pin') + 'Directions</a></div>';
+    } else {
+      var left = countdown(c.starts_at);
+      out = '<div class="card stack" style="text-align:center;gap:6px"><div class="label">Starts in</div>' +
+        '<div class="count num" data-countdown="' + esc(c.starts_at) + '">' + esc(left || 'Starting soon') + '</div>' +
+        '<div class="sub">This page turns live when the first ball is scored. No refresh needed.</div></div>';
+      out += '<div class="btns"><button type="button" class="btn secondary" data-act="ics">' + icon('cal') + 'Add to calendar</button>' +
+        (c.venue ? '<a class="btn secondary" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(c.venue) + '">' + icon('pin') + 'Directions</a>' : '') + '</div>';
+    }
+    out += detailsCard(c);
     if (c.squads) out += squadsCard(c, false);
     if (c.h2h) out += '<div class="card stack" style="gap:6px"><div class="t">Head to head</div><div class="sub">' + esc(c.h2h) + '</div></div>';
     if (c.toss) out += '<div class="card"><div class="sub ink">' + esc(c.toss) + '</div></div>';
@@ -562,6 +607,7 @@
   function summaryTab(c) {
     var out = '';
     if (c.no_result) out += '<div class="card row"><span class="badge void">No result</span><div class="grow sub ink">' + esc(c.result) + '</div></div>';
+    if (c.manual) out += '<div class="card row"><span class="badge grey">Result only</span><div class="grow sub ink">The club entered this result after the match. There is no ball-by-ball scorecard.</div></div>';
     if (c.pom) {
       out += '<div class="card pom row"><div class="ph">' + esc(c.pom.initials || initials(c.pom.name)) + '</div><div class="grow">' +
         '<div class="k">PLAYER OF THE MATCH</div><div class="nm">' + esc(c.pom.name) + '</div><div class="ln">' +
@@ -581,7 +627,7 @@
     if (c.summary_text) out += '<div class="card tight stack" style="gap:6px"><div class="t">Match summary</div><div class="sub ink" style="line-height:20px">' + esc(c.summary_text) + '</div></div>';
     if (c.standing) {
       var t = c.tournament;
-      out += '<div class="card tight row"><div class="grow"><div class="t">Group ' + esc(c.standing.group) + ' after this match</div><div class="sub">' + esc(c.standing.line) + '</div></div>' +
+      out += '<div class="card tight row"><div class="grow"><div class="t">' + esc(c.standing.name || 'Group ' + c.standing.group) + ' after this match</div><div class="sub">' + esc(c.standing.line) + '</div></div>' +
         (t && t.public ? '<a class="chip" href="' + esc(pageUrl('t', t.code)) + '">Table</a>' : '') + '</div>';
     }
     if (!S.wide) {
@@ -622,7 +668,7 @@
     var tabs = c.status === 'live'
       ? [{ id: 'live', label: 'Live' }, { id: 'scorecard', label: 'Scorecard' }]
       : [{ id: 'summary', label: 'Summary' }, { id: 'scorecard', label: S.wide ? 'Scorecard' : 'Scorecard' }];
-    if (c.commentary) tabs.push({ id: 'commentary', label: 'Commentary' });
+    if (c.commentary && !c.manual) tabs.push({ id: 'commentary', label: 'Commentary' });
     if (S.wide && c.squads) tabs.push({ id: 'squads', label: 'Squads' });
     if (S.wide && c.tournament && c.tournament.public) tabs.push({ label: 'Points table', href: pageUrl('t', c.tournament.code) });
     if (!tabs.some(function (t) { return t.id === S.tab; })) S.tab = tabs[0].id;
@@ -647,7 +693,7 @@
     var lead = s.lead === 'B' ? b : a;
     if (c.status === 'live') return (lead.score ? lead.name + ' ' + lead.score + ' (' + lead.overs + ') · ' : '') + 'LIVE · ' + a.name + ' v ' + b.name;
     if (c.status === 'completed') return c.result + ' · ' + a.name + ' v ' + b.name;
-    return a.name + ' v ' + b.name + ' · ' + shortWhen(c.starts_at);
+    return a.name + ' v ' + b.name + ' · ' + (c.no_date ? 'Date to be announced' : shortWhen(c.starts_at));
   }
 
   function shareText() {
@@ -661,7 +707,7 @@
       return a.name + ' v ' + b.name + ' is LIVE. ' + (lead.score ? score(lead) + '. ' : '') + (c.live && c.live.need ? c.live.need + '. ' : '') + 'Follow ball by ball:';
     }
     if (c.status === 'completed') return c.result + '. ' + [score(a), score(b)].filter(Boolean).join(', ') + '. Full scorecard:';
-    return a.name + ' v ' + b.name + ' · ' + shortWhen(c.starts_at) + (c.venue ? ' · ' + c.venue : '') + '. Watch live here:';
+    return a.name + ' v ' + b.name + ' · ' + (c.no_date ? 'Date to be announced' : shortWhen(c.starts_at)) + (c.venue ? ' · ' + c.venue : '') + '. Watch live here:';
   }
   function shareUrl() { return pageUrl(S.r.kind, (S.data && S.data.code) || S.r.code); }
   function waLink() { return 'https://wa.me/?text=' + encodeURIComponent(shareText() + '\n' + shareUrl()); }
@@ -701,7 +747,8 @@
       '<div class="sub" style="color:#C9D6D0">' + esc([c.teams_count + ' teams', c.format, c.dates, 'organised by ' + c.organiser].filter(Boolean).join(' · ')) + '</div>' +
       '<div class="bar" role="progressbar" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100"><span style="width:' + pct + '%"></span></div>' +
       '<div style="font-size:12px;color:#C9D6D0">' + esc(c.played + ' of ' + c.total + ' matches played') + '</div>' +
-      (c.champion ? '<div class="row" style="gap:6px;color:var(--gold);font-weight:700">' + icon('trophy') + 'Champions: ' + esc(c.champion) + '</div>' : '') +
+      (c.champion ? '<div class="row" style="gap:6px;color:var(--gold);font-weight:700">' + icon('trophy') + 'Champions: ' + esc(c.champion) + '</div>' +
+        (c.runner_up ? '<div style="font-size:12px;color:#C9D6D0">Runners-up: ' + esc(c.runner_up) + '</div>' : '') : '') +
       '</div></section>';
 
     function link(f, inner, cls) {
@@ -721,20 +768,20 @@
     if (done.length) {
       matches += '<div class="label">Results</div><div class="list">' + done.map(function (f) {
         return link(f, '<div class="grow"><div class="t">' + esc(f.a) + ' ' + esc(f.a_score) + '</div><div class="t">' + esc(f.b) + ' ' + esc(f.b_score) + '</div>' +
-          '<div class="sub">' + esc([f.result, fmt(f.starts_at, { weekday: 'short', day: 'numeric', month: 'short' })].filter(Boolean).join(' · ')) + '</div></div>' +
+          '<div class="sub">' + esc([f.stage, f.result, f.no_date ? '' : fmt(f.starts_at, { weekday: 'short', day: 'numeric', month: 'short' })].filter(Boolean).join(' · ')) + '</div></div>' +
           '<span class="badge paid">Result</span>', 'li top-al');
       }).join('') + '</div>';
     }
     if (next.length) {
       matches += '<div class="label">Upcoming</div><div class="list">' + next.map(function (f) {
         return link(f, '<div class="grow"><div class="t">' + esc(f.a + ' vs ' + f.b) + '</div><div class="sub">' +
-          esc([f.stage, shortWhen(f.starts_at), f.venue].filter(Boolean).join(' · ')) + '</div></div><span class="badge grey">Upcoming</span>', 'li');
+          esc([f.stage, f.no_date ? 'Date not set' : shortWhen(f.starts_at), f.venue].filter(Boolean).join(' · ')) + '</div></div><span class="badge grey">Upcoming</span>', 'li');
       }).join('') + '</div>';
     }
     if (!fx.length) matches += '<div class="card"><div class="sub">Fixtures will appear here once the organiser adds them.</div></div>';
 
     var table = (c.tables || []).map(function (g) {
-      return '<div><div class="band">Group ' + esc(g.group) + ' table</div><div class="tw" style="border-radius:0 0 10px 10px;border-top:0"><table class="tbl"><thead><tr><th scope="col">Team</th><th>P</th><th>W</th><th>L</th><th>NR</th><th>Pts</th><th>NRR</th></tr></thead><tbody>' +
+      return '<div><div class="band">' + esc(g.name || 'Group ' + g.group) + ' table</div><div class="tw" style="border-radius:0 0 10px 10px;border-top:0"><table class="tbl"><thead><tr><th scope="col">Team</th><th>P</th><th>W</th><th>L</th><th>NR</th><th>Pts</th><th>NRR</th></tr></thead><tbody>' +
         g.rows.map(function (r) {
           return '<tr><td><b>' + esc(r.pos) + '</b> ' + esc(r.team) + '</td><td>' + esc(r.p) + '</td><td>' + esc(r.w) + '</td><td>' + esc(r.l) + '</td><td>' + esc(r.nr) + '</td><td><b>' + esc(r.pts) + '</b></td><td>' + esc(r.nrr) + '</td></tr>';
         }).join('') + '</tbody></table></div></div>';

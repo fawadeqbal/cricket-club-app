@@ -634,6 +634,22 @@ class SupabaseRepository extends Repository {
   Future<void> _pushGoal(FundGoal g) =>
       db.from('fund_goals').upsert({...g.toJson(), 'club_id': clubId});
 
+  /// Columns from the custom tournaments migration (a typed-in result,
+  /// match details, a tournament built as it goes, named rounds, matches
+  /// with no date). A server that doesn't have them yet still gets the
+  /// rest of the row rather than nothing.
+  static const laterColumns = {'manual_score', 'details', 'open', 'round', 'no_date'};
+
+  Future<void> _upsert(String table, Object rows) async {
+    try {
+      await db.from(table).upsert(rows);
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST204') rethrow;
+      Map<String, dynamic> strip(Object? r) => Map<String, dynamic>.from(r as Map)..removeWhere((k, _) => laterColumns.contains(k));
+      await db.from(table).upsert(rows is List ? [for (final r in rows) strip(r)] : strip(rows));
+    }
+  }
+
   @override
   Future<void> saveMatch(MatchRecord m) async {
     await cache.saveMatch(m);
@@ -688,7 +704,7 @@ class SupabaseRepository extends Repository {
           ]);
     if (sent == null) {
       // The server may not have this match yet: the row first, then balls.
-      await db.from('matches').upsert(row);
+      await _upsert('matches', row);
       await Future.wait(trims);
       await Future.wait([
         if (rows.isNotEmpty) db.from('ball_events').upsert(rows),
@@ -696,7 +712,7 @@ class SupabaseRepository extends Repository {
       ]);
     } else {
       await Future.wait([
-        db.from('matches').upsert(row),
+        _upsert('matches', row),
         ...trims,
         ?avail,
       ]);
@@ -722,22 +738,30 @@ class SupabaseRepository extends Repository {
       ..remove('teams')
       ..remove('fixtures')
       ..['club_id'] = clubId;
-    await db.from('tournaments').upsert(row);
-    await Future.wait([
-      if (t.teams.isNotEmpty)
-        db.from('tournament_teams').upsert(
-            [for (final tm in t.teams) {...tm.toJson(), 'tournament_id': t.id}]),
-      if (t.fixtures.isNotEmpty)
-        db.from('fixtures').upsert([
-          for (final f in t.fixtures)
-            {
-              ...f.toJson(),
-              'tournament_id': t.id,
-              'team_a': f.teamA.isEmpty ? null : f.teamA,
-              'team_b': f.teamB.isEmpty ? null : f.teamB,
-            }
-        ]),
-    ]);
+    await _upsert('tournaments', row);
+    // Matches the organiser deleted from the schedule go from the server too.
+    final keep = [for (final f in t.fixtures) f.id];
+    final gone = db.from('fixtures').delete().eq('tournament_id', t.id);
+    await (keep.isEmpty ? gone : gone.not('id', 'in', '(${keep.join(',')})'));
+    // Teams first: fixtures point at them.
+    if (t.teams.isNotEmpty) {
+      await db.from('tournament_teams').upsert([for (final tm in t.teams) {...tm.toJson(), 'tournament_id': t.id}]);
+    }
+    if (t.fixtures.isNotEmpty) {
+      await _upsert('fixtures', [
+        for (final f in t.fixtures)
+          {
+            ...f.toJson(),
+            'tournament_id': t.id,
+            'team_a': f.teamA.isEmpty ? null : f.teamA,
+            'team_b': f.teamB.isEmpty ? null : f.teamB,
+          }
+      ]);
+    }
+    // Teams the organiser took out (only ever ones with no matches).
+    final teamIds = [for (final tm in t.teams) tm.id];
+    final out = db.from('tournament_teams').delete().eq('tournament_id', t.id);
+    await (teamIds.isEmpty ? out : out.not('id', 'in', '(${teamIds.join(',')})'));
   }
 
   @override

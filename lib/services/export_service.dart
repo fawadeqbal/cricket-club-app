@@ -19,6 +19,7 @@ import '../stats/stats.dart';
 import '../stats/tournament_report.dart';
 import '../tournament/bracket.dart';
 import '../widgets/ds.dart';
+import 'fixtures_pdf.dart';
 
 class StatementData {
   final String club;
@@ -528,6 +529,14 @@ class ExportService {
     final image = await boundary.toImage(pixelRatio: 3);
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
     return data!.buffer.asUint8List();
+  }
+
+  /// The tournament's fixtures PDF (see [buildFixturesPdf]), saved and
+  /// ready to share.
+  static Future<File> fixturesPdf(Tournament t, {required String clubName, String lang = 'en'}) async {
+    final bytes = await buildFixturesPdf(t, organiser: t.organiser ? clubName : t.organiserName);
+    final name = t.name.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_');
+    return save(bytes, '${name.isEmpty ? 'tournament' : name}_fixtures.pdf');
   }
 
   static Future<File> save(Uint8List bytes, String filename) async {

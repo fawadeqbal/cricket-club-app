@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cricket_club/data/app_state.dart';
 import 'package:cricket_club/main.dart';
 import 'package:cricket_club/models/models.dart';
+import 'package:cricket_club/public/public_card.dart';
 import 'package:cricket_club/public/share_sheet.dart';
 import 'package:cricket_club/widgets/ds.dart';
 import 'package:flutter/material.dart';
@@ -112,5 +113,15 @@ void main() {
       if (out != null) File('$out/$id.png').writeAsBytesSync(png);
       expect(m.status == MatchStatus.upcoming || m.publicCard!['innings'] is List, isTrue);
     }
+    // A scheduled match with no date or opponent yet still makes a poster.
+    final next = MatchRecord.fromJson(s.data.matches.firstWhere((x) => x.id == 'match_next').toJson())
+      ..teamB = ''
+      ..overs = 12
+      ..ballsPerOver = 8
+      ..details = {'no_date': '1'};
+    final png = await t.runAsync(() => scoreImagePng(buildMatchCard(next, clubName: s.club.name)));
+    expect(png!.sublist(1, 4), 'PNG'.codeUnits);
+    final out = Platform.environment['SCORE_IMAGE_DIR'];
+    if (out != null) File('$out/match_next_undated.png').writeAsBytesSync(png);
   });
 }
