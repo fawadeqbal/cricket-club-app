@@ -8,11 +8,13 @@
 -- the same live for 2 to 3 minutes after it drops, so the relay steps in
 -- within about 20 s, and at once when the app says it is going away.
 --
--- * fb_phone_seen: the app is open and wants the live (every 8 s), with the
---   score after each ball; or the app is going away (p_away). Only apps
---   that say p_away (this version on) hand the live to the relay when they
---   go quiet: an older app says it is sending once a minute, and the relay
---   must not take the live from it.
+-- * fb_phone_seen(p_live, p_away, p_overlay): the app is open and wants the
+--   live (every 8 s), with the score after each ball; or the app is going
+--   away (p_away). Only apps that say p_away (this version on) hand the live
+--   to the relay when they go quiet. Older apps call fb_phone_seen(p_live)
+--   from 20261229000000_lives_kept.sql once a minute: it stays as it was
+--   (it only notes the time), and the relay never takes their live. p_away
+--   has no default so the two never match the same call.
 -- * fb_phone_mode: the scorer's choice, auto (the phone's camera) or score
 --   (camera off: the score screen only). A live can start with the camera off.
 -- * studio_stand_ins / studio_stand_in_report: what the relay sends now.
@@ -46,13 +48,11 @@ as $$
 $$;
 
 -- The app is open and wants this live: every 8 s, and with the score after
--- each ball. [p_away]: the app is going to the background, so the relay
--- steps in now rather than after 20 s; an app that sends it (true or false)
--- hands the live to the relay whenever it goes quiet. Says what the relay
--- is doing: {stand_in: sending | starting | null, mode}.
-drop function if exists public.fb_phone_seen(text);
-drop function if exists public.fb_phone_seen(text, jsonb);
-create or replace function public.fb_phone_seen(p_live text, p_overlay jsonb default null, p_away boolean default null)
+-- each ball. [p_away]: true when the app is going to the background, so the
+-- relay steps in now rather than after 20 s; an app that sends it (true or
+-- false) hands the live to the relay whenever it goes quiet. Says what the
+-- relay is doing: {stand_in: sending | starting | null, mode}.
+create or replace function public.fb_phone_seen(p_live text, p_away boolean, p_overlay jsonb default null)
 returns jsonb
 language plpgsql security definer
 set search_path = public
@@ -274,12 +274,12 @@ $$;
 
 revoke all on function fb_private.stand_in_of(fb_private.phone_lives) from public;
 revoke all on function fb_private.sweep_lives() from public;
-revoke all on function public.fb_phone_seen(text, jsonb, boolean) from public, anon;
+revoke all on function public.fb_phone_seen(text, boolean, jsonb) from public, anon;
 revoke all on function public.fb_phone_mode(text, text, jsonb) from public, anon;
 revoke all on function public.fb_phone_live(uuid, uuid, text, text) from public, anon;
 revoke all on function public.studio_stand_ins(text) from public;
 revoke all on function public.studio_stand_in_report(text, text, text, text) from public;
-grant execute on function public.fb_phone_seen(text, jsonb, boolean) to authenticated;
+grant execute on function public.fb_phone_seen(text, boolean, jsonb) to authenticated;
 grant execute on function public.fb_phone_mode(text, text, jsonb) to authenticated;
 grant execute on function public.fb_phone_live(uuid, uuid, text, text) to authenticated;
 grant execute on function public.studio_stand_ins(text) to anon, authenticated;
