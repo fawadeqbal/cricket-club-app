@@ -26,6 +26,18 @@ When the club's studio is sending the match, the Live tab shows the picture from
 - Chrome, Edge, Firefox, Android and iPad use the browser's full screen for the whole player; Android phones also turn to landscape. iPhone Safari can only put a video full screen, so it opens Safari's own full-screen player; the score strip is drawn into the picture, so it stays. Anywhere full screen isn't allowed, the player fills the window instead.
 - In full screen the buttons sit along the top (the score strip is at the bottom) and fade after 3 seconds. The page under the player is not redrawn while full screen is open, because that would close it; it catches up on exit.
 - A phone held sideways without full screen gets a player that fits the screen height.
+- When the picture isn't moving there is always a button over it, in the page and in full screen:
+  - paused by the browser or phone (autoplay refused, Low Power Mode, back from picture in picture): a play button;
+  - connection lost, or the picture froze for about 9 seconds: **Reload video**, while it also tries again by itself after 3 s, then longer, up to 15 s (at once when the phone comes back online);
+  - still connecting after 10 seconds: **Try again**;
+  - the club stopped the video while the match goes on: a slim bar with **Check again** where the picture was. It also checks every 15 s and the picture comes back by itself.
+
+## Camera page
+
+The page a phone films from (`/cam/#<token>`) has the same full screen: the button, a double tap on the picture, or F. On iPhone, where the page only fills the window, the Back gesture closes it. Also:
+
+- **Try now** while it is reconnecting, in the side panel and in full screen, instead of waiting for the countdown.
+- **Camera stopped** over the picture when the camera goes away (a call or another app takes it, or the phone locks), with **Restart camera**. It also restarts the camera by itself when the page comes back to the front. Viewers see a still picture meanwhile, and the side panel says so.
 
 ## Local preview
 
