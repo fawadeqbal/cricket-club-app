@@ -108,8 +108,12 @@ class _TournamentScreenState extends State<TournamentScreen> {
     );
     if (ok != true || !mounted) return;
     final gs = grounds.text.split('\n').map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
-    if (t.format == 'double_knockout' && !doubleKnockoutFits(t.teams.length)) {
-      toast(context, context.tr('t_double_ko_sizes', {'n': t.teams.length}));
+    if (t.format == 'double_knockout' && !doubleKnockoutFits(doubleKnockoutEntrants(t))) {
+      toast(
+          context,
+          t.groups.length > 1 && t.qualify > 0
+              ? context.tr('t_double_ko_groups', {'n': doubleKnockoutEntrants(t)})
+              : context.tr('t_double_ko_sizes', {'n': t.teams.length}));
       return;
     }
     generateFixtures(t, DateTime(start.year, start.month, start.day), gs, newId: newId);
@@ -522,7 +526,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
           child: Text(
               t.open || t.format == 'custom' || t.qualify <= 0
                   ? context.tr('table_note_updates')
-                  : context.tr(groups.length > 1 ? 'table_note_top_group' : 'table_note_top', {'n': t.qualify}),
+                  : context.tr(t.groups.length > 1 ? 'table_note_top_group' : 'table_note_top', {'n': t.qualify}),
               style: T.sub),
         ),
       if (hasKo)

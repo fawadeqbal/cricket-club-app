@@ -129,8 +129,9 @@ void main() {
         await push(t, const CreateTournamentScreen());
         await t.enterText(find.byType(TextField).first, 'Friday Night Bash');
         await tapText(t, 'IPL style');
-        await tapText(t, 'Start now');
         await t.drag(find.byType(ListView).first, const Offset(0, -900));
+        await t.pumpAndSettle();
+        await tapText(t, 'Start now');
       }));
   testWidgets('t_create_teams', (t) => shot(t, 't_create_teams', then: (t, s) async {
         await push(t, const CreateTournamentScreen());
@@ -139,6 +140,73 @@ void main() {
         await t.enterText(find.byType(TextField).first, 'Lions\nEagles\nFalcons\nTigers\nHawks\nSharks\nKings\nStars\n');
         await t.pumpAndSettle();
         await t.drag(find.byType(ListView).first, const Offset(0, -500));
+      }));
+  // Every format can be played in groups: a double knockout for the top
+  // two of two groups, each team showing its group.
+  testWidgets('t_create_groups', (t) => shot(t, 't_create_groups', then: (t, s) async {
+        await push(t, const CreateTournamentScreen());
+        await t.enterText(find.byType(TextField).first, 'Lahore Winter Cup');
+        await tapText(t, 'Double knockout');
+        await tapText(t, 'Next: teams');
+        await t.enterText(find.byType(TextField).first, 'Lions\nEagles\nFalcons\nTigers\nHawks\nSharks\nKings\nStars\n');
+        await t.pumpAndSettle();
+        await t.tap(find.text('No groups'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('2 groups').last);
+        await t.pumpAndSettle();
+        await t.drag(find.byType(ListView).first, const Offset(0, -330));
+      }));
+  testWidgets('t_create_groups_top', (t) => shot(t, 't_create_groups_top', then: (t, s) async {
+        await push(t, const CreateTournamentScreen());
+        await t.enterText(find.byType(TextField).first, 'Lahore Winter Cup');
+        await tapText(t, 'Single knockout');
+        await tapText(t, 'Next: teams');
+        await t.enterText(find.byType(TextField).first, 'Lions\nEagles\nFalcons\nTigers\nHawks\nSharks\nKings\nStars\nRiders\nKnights\nRangers\nWarriors\n');
+        await t.pumpAndSettle();
+        await t.tap(find.text('No groups'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('4 groups').last);
+        await t.pumpAndSettle();
+      }));
+  testWidgets('t_create_groups_menu', (t) => shot(t, 't_create_groups_menu', then: (t, s) async {
+        await push(t, const CreateTournamentScreen());
+        await t.enterText(find.byType(TextField).first, 'Lahore Winter Cup');
+        await tapText(t, 'IPL style');
+        await tapText(t, 'Next: teams');
+        await t.enterText(find.byType(TextField).first, 'Lions\nEagles\nFalcons\nTigers\nHawks\nSharks\n');
+        await t.pumpAndSettle();
+        await t.tap(find.text('No groups'));
+        await t.pumpAndSettle();
+      }));
+  testWidgets('t_create_groups_urdu', (t) => shot(t, 't_create_groups_urdu', lang: 'ur', then: (t, s) async {
+        await push(t, const CreateTournamentScreen());
+        await t.enterText(find.byType(TextField).first, 'لاہور ونٹر کپ');
+        await tapText(t, 'آگے: ٹیمیں');
+        await t.enterText(find.byType(TextField).first, 'Lions\nEagles\nFalcons\nTigers\nHawks\nSharks\n');
+        await t.pumpAndSettle();
+        await t.tap(find.text('کوئی گروپ نہیں'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('2 گروپس').last);
+        await t.pumpAndSettle();
+      }));
+  // Tick club teams and type new ones in one sheet, then add them all.
+  testWidgets('t_team_picker_multi', (t) => shot(t, 't_team_picker_multi', then: (t, s) async {
+        await push(t, const CreateTournamentScreen());
+        await t.enterText(find.byType(TextField).first, 'Lahore Winter Cup');
+        await tapText(t, 'Next: teams');
+        await tapText(t, 'Pick teams, or add new ones');
+        await tapText(t, 'Lions');
+        await tapText(t, 'Hawks');
+        await t.enterText(find.byType(TextField).last, 'Model Town Kings');
+        await t.pumpAndSettle();
+        await t.testTextInput.receiveAction(TextInputAction.done);
+        await t.pumpAndSettle();
+      }));
+  testWidgets('t_tournament_teams_add', (t) => shot(t, 't_tournament_teams_add', then: (t, s) async {
+        await push(t, const TournamentTeamsScreen(tournamentId: 'tour1'));
+        await tapText(t, 'Add teams');
+        await t.enterText(find.byType(TextField).last, 'Shad');
+        await t.pumpAndSettle();
       }));
   testWidgets('t_create_rules', (t) => shot(t, 't_create_rules', then: (t, s) async {
         await push(t, const CreateTournamentScreen());

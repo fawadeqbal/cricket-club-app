@@ -11,6 +11,7 @@ import '../../tournament/stages.dart';
 import '../../widgets/ds.dart';
 import '../matches/schedule_match_screen.dart';
 import 'fixture_sheets.dart';
+import 'team_picker.dart';
 
 /// Every stage of a tournament as cards, in order: the league or groups,
 /// Super leagues and each knockout round, with who plays whom. Stages can
@@ -438,7 +439,7 @@ class _AddStageSheetState extends State<AddStageSheet> {
           const SizedBox(height: 14),
           SectionLabel(context.tr('your_own')),
           const SizedBox(height: 8),
-          chips([if (!_hasLeague && formatHasTable(t.format)) 'league', 'match']),
+          chips([if (!_hasLeague && (hasTables(t) || t.format == 'custom')) 'league', 'match']),
           const SizedBox(height: 16),
           TextField(
             controller: name,
@@ -543,7 +544,7 @@ class TournamentTeamsScreen extends StatelessWidget {
     if (t == null) {
       return Scaffold(appBar: AppBar(), body: EmptyState(icon: Icons.emoji_events_outlined, title: context.tr('t_not_found'), subtitle: ''));
     }
-    final grouped = t.groups.length > 1 || t.format == 'groups_knockout' || t.format == 'super';
+    final grouped = _grouped(t);
     final teams = [...t.teams];
     if (grouped) {
       teams.sort((a, b) {
@@ -558,9 +559,9 @@ class TournamentTeamsScreen extends StatelessWidget {
               heroTag: null,
               backgroundColor: C.g700,
               foregroundColor: Colors.white,
-              onPressed: () => _edit(context, s, t, null),
+              onPressed: () => _add(context, s, t),
               icon: const Icon(Icons.add),
-              label: Text(context.tr('add_team')),
+              label: Text(context.tr('add_teams')),
             )
           : null,
       body: t.teams.isEmpty
@@ -587,15 +588,36 @@ class TournamentTeamsScreen extends StatelessWidget {
     );
   }
 
+  /// True when the tournament plays in groups.
+  static bool _grouped(Tournament t) => t.groups.length > 1 || t.groupCount > 1;
+
+  /// Its groups: the ones teams are in, and the ones it was made with.
+  static List<String> _groupNames(Tournament t) => {
+        ...t.groups,
+        if (t.groups.isEmpty) 'A',
+        if (_grouped(t))
+          for (var i = 0; i < t.groupCount.clamp(1, 8); i++) String.fromCharCode(65 + i),
+      }.toList()
+        ..sort();
+
+  /// Club teams or new names, several at once. With groups, each joins the
+  /// group with the fewest teams.
+  Future<void> _add(BuildContext context, AppState s, Tournament t) async {
+    final names = await pickTeamNames(context, t.teams.map((x) => x.name));
+    if (names == null || names.isEmpty || !context.mounted) return;
+    final groups = _groupNames(t);
+    for (final n in names) {
+      int size(String g) => t.teams.where((x) => x.group == g).length;
+      final g = _grouped(t) ? groups.reduce((a, b) => size(b) < size(a) ? b : a) : groups.first;
+      t.teams.add(TournamentTeam(id: newId(), name: n, group: g));
+    }
+    await s.saveTournament(t);
+  }
+
   Future<void> _edit(BuildContext context, AppState s, Tournament t, TournamentTeam? tm) async {
     final c = TextEditingController(text: tm?.name ?? '');
-    final groups = {...t.groups, if (t.groups.isEmpty) 'A'}.toList()..sort();
-    final canGroup = t.format == 'groups_knockout' || t.format == 'super' || t.groups.length > 1;
-    if (canGroup && t.groupCount > groups.length) {
-      for (var i = groups.length; i < t.groupCount && i < 8; i++) {
-        groups.add(String.fromCharCode(65 + i));
-      }
-    }
+    final groups = _groupNames(t);
+    final canGroup = _grouped(t);
     var group = tm?.group ?? (groups.isEmpty ? 'A' : groups.first);
     final used = tm != null &&
         t.fixtures.any((f) => f.teamA == tm.id || f.teamB == tm.id || f.srcA == 'T:${tm.id}' || f.srcB == 'T:${tm.id}');

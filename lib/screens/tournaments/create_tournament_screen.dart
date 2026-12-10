@@ -12,12 +12,13 @@ import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
 import '../../widgets/search_picker.dart';
 import '../../widgets/tap_guard.dart';
-import '../teams/teams_screens.dart';
 import 'overs_picker.dart';
+import 'team_picker.dart';
 import 'tournament_screen.dart';
 
-/// A new tournament in three steps: format and how to run it, the teams,
-/// then rules and dates.
+/// A new tournament in three steps: format and how to run it, the teams
+/// and their groups, then rules and dates. Every format can be played in
+/// groups or without them.
 ///
 /// "Plan everything" makes every match now, and all of it can still be
 /// changed. "Start now" makes no matches: the organiser adds each one as it
@@ -33,7 +34,6 @@ const _formatIcons = {
   'double_knockout': Icons.alt_route,
   'league': Icons.format_list_numbered,
   'double_league': Icons.repeat,
-  'groups_knockout': Icons.grid_view_outlined,
   'ipl': Icons.emoji_events_outlined,
   'super': Icons.stars_outlined,
   'custom': Icons.dashboard_customize_outlined,
@@ -46,12 +46,18 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
   final grounds = TextEditingController();
   final fee = TextEditingController(text: '0');
   final teams = <String>[];
-  String format = 'groups_knockout';
+
+  /// Teams moved to another group by hand: name (lower case) to group.
+  final moved = <String, String>{};
+  String format = 'league';
   bool plan = true;
   int overs = 20;
-  int groupCount = 2;
+
+  /// The groups asked for; 1 is no groups. [_groups] is what the teams allow.
+  int groupCount = 1;
   int perGroup = 2;
   int leagueTop = 4;
+  int superSize = 4;
   String ball = 'tape';
   DateTime start = DateTime.now().add(const Duration(days: 7));
   String? err;
@@ -61,15 +67,81 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
 
   bool get _custom => format == 'custom';
   bool get _planning => plan && !_custom;
-  bool get _hasGroups => format == 'groups_knockout' || format == 'super';
-  bool get _isLeague => format == 'league' || format == 'double_league';
+
+  /// Most groups the teams allow: two teams or more in each once every
+  /// match is planned (up to 8), and up to 4 while teams can still join.
+  /// IPL style has at most two.
+  int get _maxGroups {
+    final n = teams.length;
+    final byTeams = (n ~/ 2).clamp(1, 8);
+    final most = n == 0 || !_planning ? (byTeams < 4 ? 4 : byTeams) : byTeams;
+    return format == 'ipl' ? most.clamp(1, 2) : most;
+  }
+
+  /// No groups, or 2 up to [_maxGroups]. A double knockout takes 2, 4 or 8
+  /// groups, so 4, 8 or 16 teams can go through.
+  List<int> get _groupOptions => [
+        1,
+        for (var g = 2; g <= _maxGroups; g++)
+          if (format != 'double_knockout' || g == 2 || g == 4 || g == 8) g,
+      ];
+
+  int get _groups => _groupOptions.lastWhere((g) => g <= groupCount, orElse: () => 1);
+  bool get _split => _groups > 1;
+  List<String> get _letters => [for (var i = 0; i < _groups; i++) String.fromCharCode(65 + i)];
+
+  /// The group of the team at [i]: A, B, A, B down the list, unless moved.
+  String _groupOf(int i) {
+    final l = _letters;
+    final m = moved[teams[i].toLowerCase()];
+    return m != null && l.contains(m) ? m : l[i % l.length];
+  }
+
+  /// Teams in each group, in group order.
+  List<int> get _groupSizes {
+    final l = _letters;
+    final out = List.filled(l.length, 0);
+    for (var i = 0; i < teams.length; i++) {
+      out[l.indexOf(_groupOf(i))]++;
+    }
+    return out;
+  }
+
+  /// How many of each group go through: no more than the smallest group
+  /// has, and for a double knockout only counts that make 4, 8 or 16.
+  List<int> get _perOptions {
+    final sizes = _groupSizes;
+    final small = teams.isEmpty ? 4 : sizes.reduce((a, b) => a < b ? a : b);
+    final all = [for (final q in const [1, 2, 3, 4]) if (q <= small || small == 0) q];
+    if (format != 'double_knockout') return all;
+    final fit = [for (final q in all) if (doubleKnockoutFits(_groups * q)) q];
+    return fit.isEmpty ? all : fit;
+  }
+
+  int get _per => _closest(_perOptions, perGroup);
+
+  /// Super league sizes, smaller than the number of teams.
+  List<int> get _superOptions {
+    final n = teams.length;
+    final o = [for (final q in const [3, 4, 6, 8]) if (n == 0 || !_planning || q < n) q];
+    return o.isEmpty ? const [3] : o;
+  }
+
+  int get _superSize => _closest(_superOptions, superSize);
+
+  static int _closest(List<int> options, int v) =>
+      options.contains(v) ? v : options.lastWhere((o) => o <= v, orElse: () => options.first);
+
   int get _qualify => switch (format) {
-        'league' || 'double_league' => leagueTop,
-        'groups_knockout' || 'super' => perGroup,
-        'ipl' => 4,
+        'league' || 'double_league' => _split ? _per : leagueTop,
+        'knockout' || 'double_knockout' => _split ? _per : 0,
+        'super' => _split ? _per : _superSize,
+        'ipl' => _split ? 2 : 4,
         _ => 0,
       };
-  int get _maxGroups => (teams.length ~/ 2).clamp(2, 8);
+
+  /// A league or a knockout in groups is the groups + knockout format.
+  String get _savedFormat => _split && (format == 'league' || format == 'knockout') ? 'groups_knockout' : format;
 
   @override
   void dispose() {
@@ -82,45 +154,38 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
 
   // ------------------------------------------------------------------ teams
 
-  /// Adds one or more names (a pasted list works: one per line or comma).
-  void _addTeams(String raw) {
+  /// Adds team names, skipping any already in.
+  void _addNames(Iterable<String> names) {
     var dup = 0;
-    for (final n in raw.split(RegExp(r'[\n,]')).map((x) => x.trim()).where((x) => x.isNotEmpty)) {
+    for (final n in names) {
       final cut = n.length > 40 ? n.substring(0, 40).trim() : n;
+      if (cut.isEmpty) continue;
       if (teams.any((x) => x.toLowerCase() == cut.toLowerCase())) {
         dup++;
       } else {
         teams.add(cut);
       }
     }
-    teamInput.clear();
     setState(() => err = dup > 0 ? context.tr('t_dup_teams', {'n': dup}) : null);
   }
 
-  Future<void> _fromClub() async {
-    final s = context.read<AppState>();
-    final have = {for (final n in teams) n.toLowerCase()};
-    final choice = await showSearchPicker(
-      context,
-      title: context.tr('add_team'),
-      items: [
-        for (final t in s.teams)
-          PickerItem(t.id, t.name,
-              leading: TeamBadge(t, size: 36),
-              tag: t.isOwn ? context.trr('your_club') : null,
-              disabledReason: have.contains(t.name.toLowerCase()) ? context.trr('t_already_in') : null),
-      ],
-      createKey: 'picker_add_team',
-      createSub: context.trr('t_adds_name_only'),
-      searchHint: context.trr('search_or_create'),
-      emptyTitle: context.trr('no_teams_yet'),
-      emptySub: context.trr('no_teams_yet_sub'),
-      allLabel: context.trr('all_teams'),
-    );
-    if (choice == null || !mounted) return;
-    final n = choice.newName ?? s.team(choice.id)?.name;
-    if (n != null) _addTeams(n);
+  /// Adds one or more names (a pasted list works: one per line or comma).
+  void _addTeams(String raw) {
+    teamInput.clear();
+    _addNames(raw.split(RegExp(r'[\n,]')).map((x) => x.trim()).where((x) => x.isNotEmpty));
   }
+
+  /// Club teams ticked from the list, and new names, all at once.
+  Future<void> _pickTeams() async {
+    final names = await pickTeamNames(context, teams);
+    if (names == null || names.isEmpty || !mounted) return;
+    _addNames(names);
+  }
+
+  void _remove(int i) => setState(() {
+        moved.remove(teams[i].toLowerCase());
+        teams.removeAt(i);
+      });
 
   // -------------------------------------------------------------- checking
 
@@ -131,8 +196,17 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
       final n = teams.length;
       if (n < 2) return context.tr('t_need_2_teams');
       if (format == 'ipl' && n < 4) return context.tr('t_ipl_needs_4');
-      if (format == 'double_knockout' && !doubleKnockoutFits(n)) return context.tr('t_double_ko_sizes', {'n': n});
       if (format == 'super' && n < 4) return context.tr('t_super_needs_4');
+      if (_split) {
+        final sizes = _groupSizes;
+        final empty = sizes.indexOf(0);
+        if (empty >= 0) return context.tr('t_group_empty', {'g': _letters[empty]});
+        if (format == 'double_knockout' && !doubleKnockoutFits(_groups * _per)) {
+          return context.tr('t_double_ko_groups', {'n': _groups * _per});
+        }
+      } else if (format == 'double_knockout' && !doubleKnockoutFits(n)) {
+        return context.tr('t_double_ko_sizes', {'n': n});
+      }
     }
     if (at >= 2 && (overs < 1 || overs > 50)) return context.tr('overs_range');
     return null;
@@ -163,29 +237,24 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
     }
     if (!s.isPro && teams.length > 8 && !await requirePro(context)) return;
     if (!mounted) return;
-    final groups = _hasGroups ? groupCount.clamp(1, _maxGroups) : 1;
     final t = Tournament(
       id: _id,
       name: name.text.trim(),
-      format: format,
+      format: _savedFormat,
       overs: overs,
       ballType: ball,
       startsOn: start,
       organiser: true,
       organiserName: s.club.name,
       entryFee: int.tryParse(fee.text.trim()) ?? 0,
-      groupCount: groups,
+      groupCount: _groups,
       qualify: _qualify,
-      teams: [for (final n in teams) TournamentTeam(id: newId(), name: n)],
+      // Teams go into their groups now, as shown; the plan keeps them.
+      teams: [for (var i = 0; i < teams.length; i++) TournamentTeam(id: newId(), name: teams[i], group: _groupOf(i))],
       open: !_planning,
     );
     final gs = grounds.text.split('\n').map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
-    if (_planning) {
-      generateFixtures(t, DateTime(start.year, start.month, start.day), gs, newId: newId);
-    } else {
-      // Teams go into their groups now; matches come one at a time.
-      assignGroups(t, formatHasGroups(format) ? groups : 1);
-    }
+    if (_planning) generateFixtures(t, DateTime(start.year, start.month, start.day), gs, newId: newId);
     await s.saveTournament(t);
     if (!mounted) return;
     Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => TournamentScreen(tournamentId: t.id)));
@@ -310,7 +379,12 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
           }
           return Column(children: rows);
         }),
-        const SizedBox(height: 8),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.grid_view_outlined, size: 18, color: C.g700),
+          const SizedBox(width: 8),
+          Expanded(child: Text(context.tr('t_groups_next'), style: T.inter(13, 500, C.ink))),
+        ]),
+        const SizedBox(height: 18),
         SectionLabel(context.tr('t_how_run')),
         const SizedBox(height: 8),
         if (_custom)
@@ -407,12 +481,16 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
   List<Widget> _teamsStep(BuildContext context) {
     final s = context.watch<AppState>();
     final n = teams.length;
-    if (groupCount > _maxGroups) groupCount = _maxGroups;
-    final smallest = n == 0 ? 0 : n ~/ (groupCount < 1 ? 1 : groupCount);
     return [
       Text(fmtName(context, format), style: T.h2),
       Text(context.tr(_planning ? 't_plan_all' : (_custom ? 'fmt_custom' : 't_start_now')), style: T.sub),
       const SizedBox(height: 14),
+      ..._groupFields(context),
+      const SizedBox(height: 18),
+      SectionLabel(context.tr('add_teams')),
+      const SizedBox(height: 8),
+      PickerField(hint: context.tr('pick_or_add_teams'), onTap: _pickTeams),
+      const SizedBox(height: 10),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(
           child: TextField(
@@ -448,15 +526,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
           ),
         ),
       ]),
-      Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: TextButton.icon(
-          onPressed: _fromClub,
-          icon: const Icon(Icons.groups_outlined, size: 20),
-          label: Text(context.tr('t_pick_club_teams')),
-        ),
-      ),
-      const SizedBox(height: 4),
+      const SizedBox(height: 16),
       Row(children: [
         Expanded(child: SectionLabel('${context.tr('teams')} ($n)')),
         if (!s.isPro) Text(context.tr('free_8_teams'), style: T.help),
@@ -512,6 +582,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
                 ),
                 title: Text(teams[i], style: T.body, overflow: TextOverflow.ellipsis),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (_split) _groupChip(i),
                   ReorderableDragStartListener(
                     index: i,
                     child: const Padding(
@@ -522,41 +593,51 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
                   IconButton(
                     tooltip: context.tr('remove'),
                     icon: const Icon(Icons.close, size: 20),
-                    onPressed: () => setState(() => teams.removeAt(i)),
+                    onPressed: () => _remove(i),
                   ),
                 ]),
               ),
             ),
           ),
         ),
-      if (n > 1 && (format == 'knockout' || format == 'double_knockout'))
+      if (n > 1 && _split)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(context.tr('t_groups_tap'), style: T.help),
+        )
+      else if (n > 1 && (format == 'knockout' || format == 'double_knockout'))
         Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Text(context.tr('t_seed_order'), style: T.help),
         ),
-      if (!_custom && _hasGroups) ...[
-        const SizedBox(height: 16),
-        Row(children: [
-          Expanded(
-            child: _drop<int>(context.tr('groups_n'), groupCount, [for (var g = 2; g <= _maxGroups; g++) (g, '$g')],
-                (v) => groupCount = v),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _drop<int>(
-                context.tr('through_per_group'),
-                perGroup,
-                [
-                  for (final q in const [1, 2, 3, 4])
-                    if (q == 1 || smallest == 0 || q <= smallest)
-                      (q, q == 1 ? context.tr('top_1') : context.tr('top_n', {'n': q}))
-                ],
-                (v) => perGroup = v),
-          ),
-        ]),
-      ],
-      if (!_custom && _isLeague) ...[
-        const SizedBox(height: 16),
+      const SizedBox(height: 14),
+      _summary(context),
+    ];
+  }
+
+  /// Groups or none, and what follows them: how many of each group go
+  /// through, how many play on after a league, or the Super league size.
+  List<Widget> _groupFields(BuildContext context) {
+    final groups = _drop<int>(
+        context.tr('groups_n'),
+        _groups,
+        [for (final g in _groupOptions) (g, g == 1 ? context.tr('no_groups') : context.tr('n_groups', {'n': g}))],
+        (v) => groupCount = v);
+    final Widget? next = _split && !_custom && format != 'ipl'
+        ? _drop<int>(context.tr('through_per_group'), _per,
+            [for (final q in _perOptions) (q, q == 1 ? context.tr('top_1') : context.tr('top_n', {'n': q}))], (v) => perGroup = v)
+        : !_split && format == 'super'
+            ? _drop<int>(context.tr('super_size'), _superSize,
+                [for (final q in _superOptions) (q, context.tr('super_n', {'n': q}))], (v) => superSize = v)
+            : null;
+    return [
+      // Fields line up even when one label takes two lines.
+      Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Expanded(child: groups),
+        if (next != null) ...[const SizedBox(width: 12), Expanded(child: next)],
+      ]),
+      if (!_split && (format == 'league' || format == 'double_league')) ...[
+        const SizedBox(height: 12),
         _drop<int>(
             context.tr('after_league'),
             leagueTop,
@@ -568,9 +649,29 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
             ],
             (v) => leagueTop = v),
       ],
-      const SizedBox(height: 14),
-      _summary(context),
     ];
+  }
+
+  /// The group letter of a team; tap to move it to another group.
+  Widget _groupChip(int i) {
+    final g = _groupOf(i);
+    return PopupMenuButton<String>(
+      tooltip: context.tr('t_move_group'),
+      initialValue: g,
+      onSelected: (v) => setState(() {
+        moved[teams[i].toLowerCase()] = v;
+        err = null;
+      }),
+      itemBuilder: (_) => [for (final x in _letters) PopupMenuItem(value: x, child: Text('${context.tr('group')} $x'))],
+      child: Container(
+        width: 34,
+        height: 30,
+        margin: const EdgeInsetsDirectional.only(end: 2),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: C.g100, borderRadius: BorderRadius.circular(8)),
+        child: Text(g, style: T.inter(14, 800, C.g700)),
+      ),
+    );
   }
 
   Widget _summary(BuildContext context) {
@@ -582,7 +683,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
             ? context.tr('t_start_now_note')
             : n < 2
                 ? ''
-                : formatSummary(format: format, teams: n, groups: groupCount, qualify: _qualify);
+                : formatSummary(format: _savedFormat, teams: n, groups: _groups, qualify: _qualify);
     if (text.isEmpty && warn == null) return const SizedBox();
     final bad = warn != null && n >= 2;
     return Container(
@@ -599,6 +700,9 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
   Widget _drop<V>(String label, V value, List<(V, String)> options, ValueChanged<V> onChanged) => FieldBlock(
         label: label,
         child: DropdownButtonFormField<V>(
+          // A new field whenever the choices or the value change (more
+          // teams, another format), so it never holds a value not listed.
+          key: ValueKey('$label|${options.map((o) => o.$1).join(',')}|$value'),
           initialValue: options.any((o) => o.$1 == value) ? value : options.first.$1,
           isExpanded: true,
           items: [for (final o in options) DropdownMenuItem(value: o.$1, child: Text(o.$2))],
@@ -670,9 +774,6 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
     ];
   }
 }
-
-/// True when the format splits teams into groups.
-bool formatHasGroups(String format) => format == 'groups_knockout' || format == 'super';
 
 /// The name of a tournament format, for cards and lists.
 String fmtName(BuildContext context, String format) => context.tr('fmt_$format');

@@ -31,13 +31,14 @@ bool isKnockout(Fixture f) => f.stage != 'group' && f.stage != 'super';
 /// True for a match that counts in a points table.
 bool isTableMatch(Fixture f) => !isKnockout(f);
 
-/// Every format a tournament can have, in the order the create screen shows.
+/// The formats the create screen offers, in its order. Each can be played
+/// in groups or not; a league or a knockout in groups is saved as
+/// 'groups_knockout', which tournaments made before keep too.
 const tournamentFormats = [
   'knockout',
   'double_knockout',
   'league',
   'double_league',
-  'groups_knockout',
   'ipl',
   'super',
   'custom',
@@ -245,54 +246,83 @@ void assignGroups(Tournament t, int count) {
 /// - groups_knockout: [Tournament.groupCount] groups; the top
 ///   [Tournament.qualify] of each go into the knockouts.
 /// - knockout: every team in a bracket, seeded in the order listed.
+/// - double league, double knockout and IPL style play in groups when the
+///   teams are already split into groups (the create screen does that):
+///   home and away in each group, then knockouts for the top
+///   [Tournament.qualify] of each; groups, then a double knockout for the
+///   top [Tournament.qualify] of each; two groups, then Qualifier 1 (the
+///   group winners), the Eliminator (the runners-up), Qualifier 2 and the
+///   final.
+///
+/// Teams already split into as many groups as the format needs (on the
+/// create screen, or moved by hand) keep their groups.
 void generateFixtures(Tournament t, DateTime start, List<String> grounds, {required String Function() newId}) {
   t.fixtures = [];
   if (t.format == 'custom') return;
-  if (t.format == 'double_knockout') {
+  final n = t.teams.length;
+  if (n < 2) return;
+  void split(int count) {
+    final c = count.clamp(1, n < 4 ? 1 : n ~/ 2).toInt();
+    if (t.groups.length != c) assignGroups(t, c);
+  }
+
+  void allInOne() {
     for (final tm in t.teams) {
       tm.group = 'A';
     }
-    t.fixtures = buildDoubleKnockout([for (final tm in t.teams) 'T:${tm.id}'],
-        from: start, grounds: grounds, newId: newId);
-    return;
   }
-  if (t.format == 'ipl' || t.format == 'super') {
-    final groupCount = t.format == 'ipl' ? 1 : t.groupCount.clamp(1, t.teams.length ~/ 2).toInt();
-    assignGroups(t, groupCount < 1 ? 1 : groupCount);
-    t.fixtures = roundRobin(t, start, grounds, newId: newId);
-    final next = _dayAfter(t.fixtures, start, 2);
-    if (t.format == 'ipl') {
-      if (t.teams.length >= 4) t.fixtures.addAll(iplPlayoffs(t.groups.first, from: next, grounds: grounds, newId: newId));
-    } else {
-      final smallest = t.groups.map((g) => t.teams.where((x) => x.group == g).length).reduce((a, b) => a < b ? a : b);
-      final per = t.qualify.clamp(1, smallest).toInt();
-      final seeds = [for (var p = 1; p <= per; p++) for (final g in t.groups) 'G:$g:$p'];
-      t.fixtures.addAll(superLeague(seeds, from: next, grounds: grounds, newId: newId));
-    }
-    return;
-  }
+
   if (t.format == 'knockout') {
-    for (final tm in t.teams) {
-      tm.group = 'A';
-    }
-    t.fixtures = buildBracket([for (final tm in t.teams) 'T:${tm.id}'],
-        from: start, grounds: grounds, newId: newId);
+    allInOne();
+    t.fixtures = buildBracket([for (final tm in t.teams) 'T:${tm.id}'], from: start, grounds: grounds, newId: newId);
     return;
   }
-  final isLeague = t.format == 'league' || t.format == 'double_league';
-  final groupCount = isLeague ? 1 : t.groupCount.clamp(1, t.teams.length ~/ 2).toInt();
-  assignGroups(t, groupCount < 1 ? 1 : groupCount);
+  if (t.format == 'double_knockout') {
+    if (t.groups.length > 1 && t.qualify > 0) {
+      // Groups, then the top of each in a double knockout (none when the
+      // count going through is not 4, 8 or 16).
+      t.fixtures = roundRobin(t, start, grounds, newId: newId);
+      final seeds = groupSeeds(t.groups, t.qualify.clamp(1, smallestGroup(t)).toInt());
+      t.fixtures.addAll(buildDoubleKnockout(seeds, from: _dayAfter(t.fixtures, start, 2), grounds: grounds, newId: newId));
+      return;
+    }
+    allInOne();
+    t.fixtures = buildDoubleKnockout([for (final tm in t.teams) 'T:${tm.id}'], from: start, grounds: grounds, newId: newId);
+    return;
+  }
+  split(switch (t.format) {
+    'league' => 1,
+    'ipl' => t.groups.length > 1 ? 2 : 1,
+    'double_league' => t.groups.length,
+    _ => t.groupCount,
+  });
   t.fixtures = roundRobin(t, start, grounds, newId: newId);
   if (t.format == 'double_league') t.fixtures.addAll(secondLeg(t.fixtures, grounds: grounds, newId: newId));
-  final smallest = t.groups.map((g) => t.teams.where((x) => x.group == g).length).reduce((a, b) => a < b ? a : b);
-  final per = t.qualify.clamp(0, smallest).toInt();
+  final next = _dayAfter(t.fixtures, start, 2);
+  if (t.format == 'ipl') {
+    if (n >= 4) t.fixtures.addAll(iplPlayoffs(t.groups.first, seeds: iplSeeds(t.groups), from: next, grounds: grounds, newId: newId));
+    return;
+  }
+  if (t.format == 'super') {
+    final per = t.qualify.clamp(1, smallestGroup(t)).toInt();
+    final seeds = [for (var p = 1; p <= per; p++) for (final g in t.groups) 'G:$g:$p'];
+    t.fixtures.addAll(superLeague(seeds, from: next, grounds: grounds, newId: newId));
+    return;
+  }
+  final per = t.qualify.clamp(0, smallestGroup(t)).toInt();
   if (per == 0 || t.groups.length * per < 2) return;
-  final last = t.fixtures.isEmpty
-      ? start
-      : t.fixtures.map((f) => f.startsAt).reduce((a, b) => a.isAfter(b) ? a : b);
-  t.fixtures.addAll(buildBracket(groupSeeds(t.groups, per),
-      from: DateTime(last.year, last.month, last.day + 2), grounds: grounds, newId: newId));
+  t.fixtures.addAll(buildBracket(groupSeeds(t.groups, per), from: next, grounds: grounds, newId: newId));
 }
+
+/// Teams in the smallest group of [t] (all of them with no groups).
+int smallestGroup(Tournament t) => t.groups.isEmpty
+    ? t.teams.length
+    : t.groups.map((g) => t.teams.where((x) => x.group == g).length).reduce((a, b) => a < b ? a : b);
+
+/// How many teams play the double knockout of [t]: all of them, or the top
+/// [Tournament.qualify] of each group when it starts with groups.
+int doubleKnockoutEntrants(Tournament t) =>
+    t.groups.length > 1 && t.qualify > 0 ? t.groups.length * t.qualify.clamp(1, smallestGroup(t)).toInt() : t.teams.length;
 
 /// True when every group match in [group] has a result.
 bool groupFinished(Tournament t, String group) {
@@ -575,19 +605,27 @@ List<Fixture> secondLeg(List<Fixture> first, {List<String> grounds = const [], r
   ];
 }
 
-/// IPL playoffs from a league table [group]: Qualifier 1 (1st v 2nd) and
+/// The four places that play the IPL playoffs, best first: the top four of
+/// one table, or with two groups the winners, then the runners-up.
+List<String> iplSeeds(List<String> groups) => groups.length == 2
+    ? ['G:${groups[0]}:1', 'G:${groups[1]}:1', 'G:${groups[0]}:2', 'G:${groups[1]}:2']
+    : [for (var p = 1; p <= 4; p++) 'G:${groups.isEmpty ? 'A' : groups.first}:$p'];
+
+/// IPL playoffs from a league table [group] (or the four [seeds] places,
+/// best first): Qualifier 1 (1st v 2nd) and
 /// the Eliminator (3rd v 4th), then Qualifier 2 (loser of Q1 v winner of the
 /// Eliminator), then the final (winner of Q1 v winner of Q2).
 List<Fixture> iplPlayoffs(String group,
-    {required DateTime from, List<String> grounds = const [], required String Function() newId}) {
+    {List<String>? seeds, required DateTime from, List<String> grounds = const [], required String Function() newId}) {
   final g = grounds.isEmpty ? '' : grounds.first;
+  final s = seeds ?? [for (var p = 1; p <= 4; p++) 'G:$group:$p'];
   DateTime at(int day, int hour) => DateTime(from.year, from.month, from.day + day, hour);
   final q1 = Fixture(
       id: newId(), teamA: '', teamB: '', startsAt: at(0, 14), ground: g, stage: 'ko', group: '',
-      round: 'Qualifier 1', srcA: 'G:$group:1', srcB: 'G:$group:2');
+      round: 'Qualifier 1', srcA: s[0], srcB: s[1]);
   final el = Fixture(
       id: newId(), teamA: '', teamB: '', startsAt: at(1, 14), ground: g, stage: 'ko', group: '',
-      round: 'Eliminator', srcA: 'G:$group:3', srcB: 'G:$group:4');
+      round: 'Eliminator', srcA: s[2], srcB: s[3]);
   final q2 = Fixture(
       id: newId(), teamA: '', teamB: '', startsAt: at(2, 14), ground: g, stage: 'ko', group: '',
       round: 'Qualifier 2', srcA: 'L:${q1.id}', srcB: 'W:${el.id}');
@@ -713,14 +751,31 @@ List<Fixture> buildDoubleKnockout(List<String> seeds,
 /// One line on how a format runs, for formats [planSummary] doesn't cover.
 String formatSummary({required String format, required int teams, required int groups, required int qualify}) {
   int rr(int n) => n * (n - 1) ~/ 2;
+  final g = teams < 4 ? 1 : groups.clamp(1, teams ~/ 2).toInt();
+  var gm = 0, smallest = teams;
+  for (var i = 0; i < g; i++) {
+    final k = teams ~/ g + (i < teams % g ? 1 : 0);
+    gm += rr(k);
+    if (k < smallest) smallest = k;
+  }
   switch (format) {
     case 'custom':
-      return 'No matches yet. Add stages and matches yourself, before or during the tournament.';
+      return '${g > 1 ? '$g groups. ' : ''}No matches yet. Add stages and matches yourself, before or during the tournament.';
     case 'double_knockout':
+      if (g > 1) {
+        final through = g * qualify.clamp(1, smallest).toInt();
+        if (!doubleKnockoutFits(through)) return 'Double knockout needs 4, 8 or 16 teams going through. With these groups $through go through.';
+        return '$g groups ($gm matches), then the top ${qualify.clamp(1, smallest)} of each play a double knockout. ${gm + 2 * through - 2} matches in all.';
+      }
       if (!doubleKnockoutFits(teams)) return 'Double knockout needs 4, 8 or 16 teams. You have $teams.';
       return 'Winners and losers brackets, then a grand final. ${2 * teams - 2} matches in all.';
     case 'double_league':
       if (teams < 2) return '';
+      if (g > 1) {
+        final per = qualify.clamp(1, smallest).toInt();
+        final through = g * per;
+        return '$g groups, home and away (${2 * gm} matches), then knockouts for the top $per of each. ${2 * gm + through - 1} matches in all.';
+      }
       final l = 2 * rr(teams);
       final per = qualify.clamp(0, teams).toInt();
       return per < 2
@@ -728,17 +783,15 @@ String formatSummary({required String format, required int teams, required int g
           : '$l league matches, home and away, then knockouts for the top $per. ${l + per - 1} matches in all.';
     case 'ipl':
       if (teams < 4) return 'League + playoffs needs at least 4 teams.';
+      if (g > 1) {
+        final m = rr(teams ~/ 2) + rr(teams - teams ~/ 2);
+        return '2 groups ($m matches), then Qualifier 1 (the group winners), the Eliminator (the runners-up), Qualifier 2 and the Final. ${m + 4} matches in all.';
+      }
       return '${rr(teams)} league matches, then Qualifier 1, Eliminator, Qualifier 2 and the Final. ${rr(teams) + 4} matches in all.';
     case 'super':
-      final g = groups.clamp(1, teams ~/ 2).toInt();
-      var gm = 0, smallest = teams;
-      for (var i = 0; i < g; i++) {
-        final k = teams ~/ g + (i < teams % g ? 1 : 0);
-        gm += rr(k);
-        if (k < smallest) smallest = k;
-      }
       final through = g * qualify.clamp(1, smallest).toInt();
-      return '$g groups ($gm matches), then a Super $through league (${rr(through)} matches) and the final. ${gm + rr(through) + (through > 2 ? 1 : 0)} matches in all.';
+      final first = g > 1 ? '$g groups ($gm matches)' : 'A league ($gm matches)';
+      return '$first, then a Super $through league (${rr(through)} matches) and the final. ${gm + rr(through) + (through > 2 ? 1 : 0)} matches in all.';
     default:
       return planSummary(format: format, teams: teams, groups: groups, qualify: qualify);
   }

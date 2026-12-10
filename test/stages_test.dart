@@ -253,4 +253,44 @@ void main() {
     expect(back.open, isTrue);
     expect(Tournament.fromJson(make('league', 4).toJson()).open, isFalse);
   });
+
+  test('any format in groups lists its group tables, and a new match starts in a group', () {
+    for (final f in ['double_knockout', 'custom', 'knockout']) {
+      final t = Tournament(
+        id: newId(),
+        name: 'Cup',
+        format: f,
+        startsOn: DateTime(2026, 12, 10),
+        open: true,
+        teams: [for (var i = 0; i < 6; i++) TournamentTeam(id: 'T$i', name: 'Team $i', group: i.isEven ? 'A' : 'B')],
+      );
+      expect(hasTables(t), isTrue, reason: f);
+      expect([for (final s in stagesOf(t)) s.name], ['Group A', 'Group B'], reason: f);
+      expect(newFixture(t, at: DateTime(2026, 12, 11), newId: newId).group, 'A', reason: f);
+    }
+    final plain = make('double_knockout', 4, plan: false);
+    expect(hasTables(plain), isFalse);
+    expect(stagesOf(plain), isEmpty);
+  });
+
+  test('a custom tournament in groups: the League stage plays in each group', () {
+    final t = make('custom', 8, plan: false);
+    assignGroups(t, 2);
+    final league = addStage(t, preset: preset('league'), name: 'League', matches: 0, from: DateTime(2026, 12, 10), newId: newId);
+    expect(league.length, 12);
+    expect(league.where((f) => f.group == 'A').length, 6);
+    final semi = addStage(t, preset: preset('semi'), name: 'Semi final', matches: 2, from: DateTime(2026, 12, 20), newId: newId);
+    expect(semi.every((f) => f.srcA.startsWith('G:') && f.srcB.startsWith('G:')), isTrue);
+    addStage(t, preset: preset('final'), name: 'Final', matches: 1, from: DateTime(2026, 12, 22), newId: newId);
+    playAll(t);
+    expect(champion(t), 'T0');
+  });
+
+  test('IPL playoffs added after two groups take the winners and the runners-up', () {
+    final t = make('custom', 8, plan: false);
+    assignGroups(t, 2);
+    addStage(t, preset: preset('league'), name: 'League', matches: 0, from: DateTime(2026, 12, 10), newId: newId);
+    final po = addStage(t, preset: preset('ipl'), name: 'IPL playoffs', matches: 4, from: DateTime(2026, 12, 20), newId: newId);
+    expect([po[0].srcA, po[0].srcB, po[1].srcA, po[1].srcB], ['G:A:1', 'G:B:1', 'G:A:2', 'G:B:2']);
+  });
 }

@@ -73,6 +73,10 @@ String fixtureTitle(Tournament t, Fixture f) {
 /// Formats whose teams play in a points table first.
 bool formatHasTable(String format) => !{'knockout', 'double_knockout', 'custom'}.contains(format);
 
+/// True when [t] starts with points tables: a table format, or any format
+/// played in groups (a double knockout or a custom tournament in groups).
+bool hasTables(Tournament t) => formatHasTable(t.format) || t.groups.length > 1;
+
 /// Every stage in order: by the date of its first match, tables first on
 /// a tie. Groups with no matches yet still show for table formats, so a
 /// tournament started without a plan lists its league.
@@ -82,7 +86,7 @@ List<StageInfo> stagesOf(Tournament t) {
     final k = stageKey(f);
     by.putIfAbsent(k, () => StageInfo(k, stageTitle(t, f), isTableMatch(f), [])).fixtures.add(f);
   }
-  if (formatHasTable(t.format)) {
+  if (hasTables(t)) {
     for (final g in t.groups.isEmpty ? const ['A'] : t.groups) {
       by.putIfAbsent('group:$g', () => StageInfo('group:$g', t.groups.length > 1 ? 'Group $g' : 'League', true, []));
     }
@@ -254,8 +258,8 @@ List<Fixture> addStage(
   }
 
   if (preset.id == 'ipl') {
-    final g = prev != null && prev.table ? _feedGroups(t, prev).first : (t.groups.isEmpty ? 'A' : t.groups.first);
-    out.addAll(iplPlayoffs(g, from: from, grounds: grounds, newId: newId));
+    final gs = prev != null && prev.table ? _feedGroups(t, prev) : (t.groups.isEmpty ? const ['A'] : t.groups);
+    out.addAll(iplPlayoffs(gs.first, seeds: iplSeeds(gs), from: from, grounds: grounds, newId: newId));
     t.fixtures.addAll(out);
     return out;
   }
@@ -390,7 +394,7 @@ Fixture replayOf(Fixture f, {required String Function() newId}) => f.copy()
 /// a table, otherwise in the latest knockout stage before the final (or
 /// "Match" when there is none yet).
 Fixture newFixture(Tournament t, {required DateTime at, required String Function() newId}) {
-  if (formatHasTable(t.format)) {
+  if (hasTables(t)) {
     return Fixture(id: newId(), teamA: '', teamB: '', startsAt: at, group: t.groups.isEmpty ? 'A' : t.groups.first);
   }
   final ko = stagesOf(t).where((s) => !s.table && s.fixtures.isNotEmpty && s.fixtures.first.stage != 'final').toList();

@@ -80,6 +80,45 @@ Future<PickerChoice?> showSearchPicker(
       ),
     );
 
+/// The same sheet for picking several at once, such as the teams of a
+/// tournament: tap to tick, type a new name and add it, then one button
+/// takes them all. Returns the ticked items in the order they were ticked,
+/// then the new names, or null when the sheet is closed.
+Future<List<PickerChoice>?> showMultiPicker(
+  BuildContext context, {
+  required String title,
+  required List<PickerItem> items,
+  required String Function(int n) doneLabel,
+  List<String> recentIds = const [],
+  bool allowCreate = true,
+  String createKey = 'picker_add_named',
+  String? createSub,
+  String? searchHint,
+  String? emptyTitle,
+  String? emptySub,
+  String? allLabel,
+  int maxNameLength = 40,
+}) =>
+    showModalBottomSheet<List<PickerChoice>>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _PickerSheet(
+        title: title,
+        items: items,
+        recentIds: recentIds,
+        allowCreate: allowCreate,
+        createKey: createKey,
+        createSub: createSub,
+        searchHint: searchHint,
+        emptyTitle: emptyTitle,
+        emptySub: emptySub,
+        allLabel: allLabel,
+        maxNameLength: maxNameLength,
+        doneLabel: doneLabel,
+      ),
+    );
+
 class _PickerSheet extends StatefulWidget {
   final String title;
   final List<PickerItem> items;
@@ -88,6 +127,10 @@ class _PickerSheet extends StatefulWidget {
   final bool allowCreate;
   final String createKey;
   final int maxNameLength;
+
+  /// Set for picking several at once: the label of the button that takes
+  /// them, for how many are ticked.
+  final String Function(int n)? doneLabel;
   const _PickerSheet({
     required this.title,
     required this.items,
@@ -103,6 +146,7 @@ class _PickerSheet extends StatefulWidget {
     this.emptySub,
     this.allLabel,
     required this.maxNameLength,
+    this.doneLabel,
   });
   @override
   State<_PickerSheet> createState() => _PickerSheetState();
@@ -110,6 +154,11 @@ class _PickerSheet extends StatefulWidget {
 
 class _PickerSheetState extends State<_PickerSheet> {
   final q = TextEditingController();
+
+  /// Picking several: ticked ids in the order ticked, and new names.
+  final picked = <String>[];
+  final added = <String>[];
+  bool get multi => widget.doneLabel != null;
 
   @override
   void dispose() {
@@ -119,11 +168,43 @@ class _PickerSheetState extends State<_PickerSheet> {
 
   void _pick(PickerChoice c) => Navigator.pop(context, c);
 
+  void _toggle(String id) => setState(() => picked.contains(id) ? picked.remove(id) : picked.add(id));
+
+  /// Picking several: a new name joins the list and the search clears for
+  /// the next one.
+  void _addNew(String name) => setState(() {
+        if (!added.any((x) => x.toLowerCase() == name.toLowerCase())) added.add(name);
+        q.clear();
+      });
+
+  void _done() => Navigator.pop(context, <PickerChoice>[
+        for (final id in picked) PickerChoice.item(id),
+        for (final n in added) PickerChoice.create(n),
+      ]);
+
+  Widget _tick(bool on) => Icon(on ? Icons.check_box : Icons.check_box_outline_blank, color: on ? C.g600 : C.muted, size: 24);
+
+  Widget _newRow(String n) => InkWell(
+        onTap: () => setState(() => added.remove(n)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(children: [
+              const IconCircle(Icons.add, bg: C.g100, fg: C.g700),
+              const SizedBox(width: 12),
+              Expanded(child: Text(n, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(15, 600, C.ink))),
+              _tick(true),
+            ]),
+          ),
+        ),
+      );
+
   Widget _row(PickerItem it) {
     final off = it.disabledReason != null;
-    final sel = it.id == widget.selectedId;
+    final sel = multi ? picked.contains(it.id) : it.id == widget.selectedId;
     return InkWell(
-      onTap: off ? null : () => _pick(PickerChoice.item(it.id)),
+      onTap: off ? null : () => multi ? _toggle(it.id) : _pick(PickerChoice.item(it.id)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 56),
         child: Padding(
@@ -154,7 +235,10 @@ class _PickerSheetState extends State<_PickerSheet> {
                   Text(it.subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.sub),
               ]),
             ),
-            if (sel) const Icon(Icons.check_circle, color: C.g600, size: 22),
+            if (multi && !off)
+              _tick(sel)
+            else if (sel)
+              const Icon(Icons.check_circle, color: C.g600, size: 22),
           ]),
         ),
       ),
@@ -183,11 +267,16 @@ class _PickerSheetState extends State<_PickerSheet> {
     final contains = byName.where((i) => !i.name.toLowerCase().startsWith(lower) && i.name.toLowerCase().contains(lower)).toList();
     final found = [...starts, ...contains];
     final exact = items.where((i) => i.name.trim().toLowerCase() == lower).firstOrNull;
+    final exactNew = added.any((x) => x.toLowerCase() == lower);
     final similar = text.isEmpty || exact != null ? null : items.where((i) => namesLookSame(i.name, text)).firstOrNull;
     final tooLong = text.length > widget.maxNameLength;
 
     final rows = <Widget>[];
     if (text.isEmpty) {
+      if (added.isNotEmpty) {
+        rows.add(_label(context.tr('picker_new', {'n': added.length})));
+        rows.addAll(added.map(_newRow));
+      }
       if (widget.noneLabel != null) {
         rows.add(ListRow(
           onTap: () => _pick(const PickerChoice.none()),
@@ -197,13 +286,13 @@ class _PickerSheetState extends State<_PickerSheet> {
           trailing: widget.selectedId == null ? const Icon(Icons.check_circle, color: C.g600, size: 22) : null,
         ));
       }
-      if (items.isEmpty) {
+      if (items.isEmpty && added.isEmpty) {
         rows.add(EmptyState(
           icon: Icons.search,
           title: widget.emptyTitle ?? context.tr('picker_empty'),
           subtitle: widget.emptySub ?? context.tr(widget.allowCreate ? 'picker_empty_sub' : 'picker_empty_sub_no_add'),
         ));
-      } else {
+      } else if (items.isNotEmpty) {
         if (recent.isNotEmpty && items.length > 5) {
           rows.add(_label(context.tr('recent')));
           rows.addAll(recent.map(_row));
@@ -212,9 +301,9 @@ class _PickerSheetState extends State<_PickerSheet> {
         rows.addAll(byName.map(_row));
       }
     } else {
-      if (widget.allowCreate && exact == null) {
+      if (widget.allowCreate && exact == null && !exactNew) {
         rows.add(ListRow(
-          onTap: tooLong ? null : () => _pick(PickerChoice.create(text)),
+          onTap: tooLong ? null : () => multi ? _addNew(text) : _pick(PickerChoice.create(text)),
           leading: IconCircle(Icons.add, bg: tooLong ? C.segBg : C.g100, fg: tooLong ? C.disabledFg : C.g700),
           title: context.tr(widget.createKey, {'name': text}),
           titleStyle: T.inter(15, 600, tooLong ? C.disabledFg : C.g700),
@@ -260,7 +349,19 @@ class _PickerSheetState extends State<_PickerSheet> {
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.done,
               onChanged: (_) => setState(() {}),
+              // Picking several: Enter keeps the keyboard up for the next name.
+              onEditingComplete: multi ? () {} : null,
               onSubmitted: (_) {
+                if (multi) {
+                  final one = exact ?? (found.length == 1 ? found.first : null);
+                  if (one != null && one.disabledReason == null) {
+                    if (!picked.contains(one.id)) _toggle(one.id);
+                    setState(q.clear);
+                  } else if (one == null && widget.allowCreate && text.isNotEmpty && !tooLong && !exactNew) {
+                    _addNew(text);
+                  }
+                  return;
+                }
                 if (exact != null && exact.disabledReason == null) {
                   _pick(PickerChoice.item(exact.id));
                 } else if (found.length == 1 && found.first.disabledReason == null) {
@@ -289,6 +390,18 @@ class _PickerSheetState extends State<_PickerSheet> {
               children: rows,
             ),
           ),
+          if (multi)
+            Container(
+              decoration: const BoxDecoration(border: Border(top: BorderSide(color: C.line))),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: picked.isEmpty && added.isEmpty ? null : _done,
+                  child: Text(widget.doneLabel!(picked.length + added.length)),
+                ),
+              ),
+            ),
         ]),
       ),
     );
