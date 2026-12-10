@@ -455,11 +455,20 @@ class Player {
   String name;
   final String? memberId;
   final bool sub;
-  Player(this.id, this.name, {this.memberId, this.sub = false});
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'name': name, 'member_id': memberId, if (sub) 'sub': true};
+
+  /// Bats left-handed: shot directions are named for a left-hander (the
+  /// field is the mirror image). Null when the scorer never said.
+  bool? leftHanded;
+  Player(this.id, this.name, {this.memberId, this.sub = false, this.leftHanded});
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'member_id': memberId,
+        if (sub) 'sub': true,
+        if (leftHanded != null) 'lh': leftHanded,
+      };
   factory Player.fromJson(Map<String, dynamic> j) => Player(_s(j['id']), _s(j['name']),
-      memberId: j['member_id'] as String?, sub: j['sub'] as bool? ?? false);
+      memberId: j['member_id'] as String?, sub: j['sub'] as bool? ?? false, leftHanded: j['lh'] as bool?);
 }
 
 /// A side the club plays as or against. Opponent teams can exist with no players.
@@ -817,6 +826,31 @@ class MatchRecord {
       if (p.id == id) return p.name;
     }
     return id;
+  }
+
+  Player? playerById(String id) {
+    for (final p in [...squadA, ...squadB]) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  /// Whether [id] bats left-handed: what the scorer said in this match,
+  /// else in the latest of [others] where they said, else right-handed.
+  bool leftHanded(String id, [Iterable<MatchRecord> others = const []]) {
+    final here = playerById(id)?.leftHanded;
+    if (here != null) return here;
+    MatchRecord? best;
+    bool? hand;
+    for (final o in others) {
+      if (o.id == this.id) continue;
+      final h = o.playerById(id)?.leftHanded;
+      if (h != null && (best == null || o.startsAt.isAfter(best.startsAt))) {
+        best = o;
+        hand = h;
+      }
+    }
+    return hand ?? false;
   }
 
   InningsRules rulesFor(int n) {

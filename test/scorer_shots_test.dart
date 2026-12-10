@@ -93,7 +93,7 @@ void main() {
         builder: (c) => Scaffold(
               body: Center(
                 child: FilledButton(
-                  onPressed: () => pickShotDirection(c, 4, earlier: const [(30, 1), (250, 4), (300, 6), (95, 2)]),
+                  onPressed: () => pickShotDirection(c, 4, earlier: const [(30, 1, 35), (250, 4, null), (300, 6, null), (95, 2, 70)], batter: 'Imran'),
                   child: const Text('go'),
                 ),
               ),

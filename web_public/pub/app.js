@@ -434,6 +434,21 @@
       }).join('') + '</tbody></table></div>';
   }
 
+  // A small field with one shot: degrees clockwise from straight, runs off
+  // the bat, and how far it went (percent of the way to the rope).
+  function miniWheel(shot) {
+    var deg = +shot[0] || 0, runs = +shot[1] || 0, dist = shot.length > 2 ? +shot[2] : null;
+    var reach = runs >= 4 ? 0.97 : dist != null ? Math.max(0.08, Math.min(0.97, 0.97 * dist / 100)) : 0.3 + 0.12 * runs;
+    var a = (deg - 90) * Math.PI / 180, x = 22 + Math.cos(a) * 21 * reach, y = 22 + Math.sin(a) * 21 * reach;
+    var col = runs >= 6 ? '#F29A4A' : runs >= 4 ? '#7FB0FF' : '#FFFFFFD9';
+    return '<svg class="mini" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">' +
+      '<circle cx="22" cy="22" r="22" fill="#3E8E4A"/><circle cx="22" cy="22" r="21" fill="#4C9B57"/>' +
+      '<circle cx="22" cy="22" r="10.5" fill="none" stroke="#FFFFFF80" stroke-dasharray="1.5 2"/>' +
+      '<rect x="20.9" y="17.6" width="2.2" height="5.3" rx="1" fill="#D9C58F"/>' +
+      '<line x1="22" y1="22" x2="' + x.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="' + col + '" stroke-width="' + (runs >= 4 ? 1.8 : 1.2) + '" stroke-linecap="round"/>' +
+      '<circle cx="22" cy="22" r="2" fill="#fff"/></svg>';
+  }
+
   function commentaryRows(list, limit) {
     var c = card(), out = '', lastInn = null;
     var items = limit ? list.slice(0, limit) : list;
@@ -443,10 +458,20 @@
         out += '<div class="li inn">' + esc(inn ? innName(inn) + ' · ' + inn.score + '/' + inn.wkts + ' (' + inn.overs + ')' : 'Innings ' + e.inn) + '</div>';
         lastInn = e.inn;
       }
-      if (e.end_over && !limit) out += '<div class="li band">' + esc(e.end_over) + '</div>';
-      var text = esc(e.text).replace(/\b(FOUR|SIX|OUT!?)(?=\W|$)/g, '<b>$1</b>');
-      out += '<div class="li top-al"><span class="ov num">' + esc(e.over) + '</span>' + ballChip(e) +
-        '<div class="grow sub ink">' + text + (e.free_hit ? ' <span class="badge paid">Free hit</span>' : '') + '</div></div>';
+      if (e.end_over && !limit) {
+        out += '<div class="li band"><div><b>' + esc(e.end_over) + '</b>' +
+          (e.over_detail ? '<div class="sub">' + esc(e.over_detail) + '</div>' : '') + '</div></div>';
+      }
+      if (e.ms && !limit) e.ms.forEach(function (t) { out += '<div class="li mile">★ ' + esc(t) + '</div>'; });
+      var text = esc(e.text).replace(/\b(FOUR!?|SIX!?|OUT!?)(?=\W|$)/g, function (w) {
+        var k = w.indexOf('FOUR') === 0 ? 'c4' : w.indexOf('SIX') === 0 ? 'c6' : 'cw';
+        return '<b class="' + k + '">' + w + '</b>';
+      });
+      out += '<div class="li top-al comm' + (e.kind === 'wicket' ? ' wkt' : '') + '"><span class="ov num">' + esc(e.over) + '</span>' + ballChip(e) +
+        '<div class="grow"><div class="ink head">' + text + (e.free_hit ? ' <span class="badge paid">Free hit</span>' : '') + '</div>' +
+        (e.body ? '<div class="sub ink body">' + esc(e.body) + '</div>' : '') +
+        (e.dis ? '<div class="dis">' + esc(e.dis) + '</div>' : '') + '</div>' +
+        (e.shot ? miniWheel(e.shot) : '') + '</div>';
     });
     return out || '<div class="li"><span class="sub">No balls yet.</span></div>';
   }

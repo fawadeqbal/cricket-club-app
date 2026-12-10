@@ -1,6 +1,7 @@
 import 'package:intl/intl.dart';
 
 import '../models/models.dart';
+import '../scoring/commentary.dart';
 import '../scoring/engine.dart';
 import '../stats/stats.dart';
 import '../tournament/bracket.dart';
@@ -149,34 +150,33 @@ Map<String, dynamic> buildMatchCard(
       ],
     });
 
-    // Commentary, newest first across innings.
-    var overRuns = 0;
+    // Commentary, newest first across innings: the same broadcast-style
+    // lines as the app's Commentary tab (in English).
     final lines = <Map<String, dynamic>>[];
-    for (final l in i.log) {
-      overRuns += l.ball.total;
-      final over = l.legalBallsBefore ~/ bpo;
-      final ballNo = l.legalBallsBefore % bpo + (l.ball.legal ? 1 : 0);
-      final b = l.ball;
-      String text;
-      if (b.wicket != null && b.wicket!.countsAsWicket) {
-        final outId = b.outPlayer ?? l.striker;
-        final c = i.batters[outId];
-        text = c == null
-            ? 'OUT ${name(outId)}'
-            : 'OUT ${name(outId)} ${dismissalText(c, name)} ${c.runs} (${c.balls})';
-      } else {
-        text = '${_first(name(l.bowler))} to ${_first(name(l.striker))}, ${describeBall(b)}';
-      }
+    final built = CommentaryBuilder(
+      matchId: m.id,
+      lang: 'en',
+      name: name,
+      leftHanded: (id) => m.leftHanded(id),
+      teamName: m.team(side),
+    ).build(i, n);
+    for (final c in built) {
+      final b = c.ball;
+      final offBat = b.extra == Extra.none || (b.extra == Extra.noBall && b.nbRunsAs == Extra.none) ? b.runs : 0;
       lines.add({
         'inn': n + 1,
-        'over': '$over.$ballNo',
+        'over': c.over,
         'label': b.label,
         'kind': _kind(b),
-        'text': text,
-        if (l.freeHit) 'free_hit': true,
-        if (l.endOfOver) 'end_over': 'End of over ${over + 1}: $overRuns run${overRuns == 1 ? '' : 's'} · ${m.team(side)} ${l.score}/${l.wickets}',
+        'text': c.head,
+        'body': c.body,
+        if (c.dismissal != null) 'dis': c.dismissal,
+        if (c.milestones.isNotEmpty) 'ms': c.milestones,
+        if (b.dir != null && offBat > 0) 'shot': [b.dir, offBat, if (!b.boundary && b.dist != null) b.dist],
+        if (c.log.freeHit) 'free_hit': true,
+        if (c.endOfOver != null) 'end_over': c.endOfOver,
+        if (c.overDetail != null) 'over_detail': c.overDetail,
       });
-      if (l.endOfOver) overRuns = 0;
     }
     commentary.insertAll(0, lines.reversed);
     if (!i.isComplete) {

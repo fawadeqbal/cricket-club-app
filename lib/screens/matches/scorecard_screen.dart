@@ -6,11 +6,11 @@ import '../../public/share_sheet.dart';
 import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
-import '../../scoring/engine.dart';
 import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
+import 'commentary_view.dart';
 import 'innings_summary.dart';
 import 'scoring_screen.dart';
 
@@ -70,7 +70,11 @@ class ScorecardScreen extends StatelessWidget {
           _InningsView(match: m, n: 0),
           _InningsView(match: m, n: 1),
           if (m.superOvers > 0) _SuperOverView(match: m),
-          _Commentary(match: m),
+          CommentaryView(
+            match: m,
+            inningsLabel: (c, n) =>
+                MatchRecord.isSuperOver(n) ? superOverLabel(c, n) : c.tr('innings_n', {'n': n + 1}),
+          ),
         ]),
       ),
     );
@@ -166,47 +170,3 @@ class _SuperOverView extends StatelessWidget {
   }
 }
 
-class _Commentary extends StatelessWidget {
-  final MatchRecord match;
-  const _Commentary({required this.match});
-
-  @override
-  Widget build(BuildContext context) {
-    final m = match;
-    final rows = <Widget>[];
-    for (var n = m.innings.length - 1; n >= 0; n--) {
-      final i = m.inningsAt(n);
-      final bpo = i.rules.ballsPerOver;
-      rows.add(SectionBand('${m.team(m.battingSide(n))} · '
-          '${MatchRecord.isSuperOver(n) ? superOverLabel(context, n) : context.tr('innings_n', {'n': n + 1})}'));
-      var overRuns = 0;
-      final lines = <Widget>[];
-      for (final l in i.log) {
-        overRuns += l.ball.total;
-        final over = l.legalBallsBefore ~/ bpo;
-        final ball = l.legalBallsBefore % bpo + (l.ball.legal ? 1 : 0);
-        lines.add(ListRow(
-          leading: SizedBox(width: 40, child: Text('$over.$ball', style: T.grotesk(14, 600, C.muted))),
-          title: '${m.playerName(l.bowler)} to ${m.playerName(l.striker)}',
-          subtitle: describeBall(l.ball),
-          trailing: BallChip(l.ball.label),
-        ));
-        if (l.endOfOver) {
-          lines.add(Container(
-            color: C.g50,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Text(
-                context.tr('over_summary', {'n': over + 1, 'r': overRuns, 'score': '${l.score}/${l.wickets}'}),
-                style: T.inter(13, 600, C.g700)),
-          ));
-          overRuns = 0;
-        }
-      }
-      rows.add(Container(color: Colors.white, child: Column(children: lines.reversed.toList())));
-    }
-    if (rows.isEmpty) {
-      return EmptyState(icon: Icons.chat_bubble_outline, title: context.tr('yet_to_start'), subtitle: '');
-    }
-    return ListView(children: rows);
-  }
-}

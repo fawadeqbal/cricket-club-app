@@ -193,7 +193,11 @@ Snapshot demoSnapshot() {
       inn.add(const Ball(extra: Extra.wide));
     } else {
       final r = pattern[k % pattern.length];
-      inn.add(Ball(runs: r, boundary: r == 4 || r == 6, dir: r == 0 ? null : (k * 67 + 200) % 360));
+      inn.add(Ball(
+          runs: r,
+          boundary: r == 4 || r == 6,
+          dir: r == 0 ? null : (k * 67 + 200) % 360,
+          dist: r == 0 || r >= 4 ? null : (r == 1 ? 20 + k * 13 % 30 : 55 + k * 11 % 40)));
     }
     k++;
   }
@@ -390,9 +394,13 @@ void simulateMatch(MatchRecord m, int seed) {
       } else if (x < 0.43) {
         ball = const Ball();
       } else if (x < 0.75) {
-        ball = Ball(runs: 1, dir: dir());
+        // How far it went comes from the direction, so the random draws
+        // (and every demo score) stay as they were.
+        final d = dir();
+        ball = Ball(runs: 1, dir: d, dist: 18 + d * 7 % 34);
       } else if (x < 0.84) {
-        ball = Ball(runs: 2, dir: dir());
+        final d = dir();
+        ball = Ball(runs: 2, dir: d, dist: 52 + d * 5 % 44);
       } else if (x < 0.95) {
         ball = Ball(runs: 4, boundary: true, dir: dir());
       } else {

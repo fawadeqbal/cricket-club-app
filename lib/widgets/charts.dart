@@ -724,62 +724,165 @@ class LegendDot extends StatelessWidget {
       ]);
 }
 
+/// One scoring shot on a wagon wheel: degrees clockwise from straight past
+/// the bowler (as seen on the picture), runs off the bat, and how far it
+/// went in percent of the way to the rope (null when only the direction
+/// was recorded).
+typedef Shot = (int, int, int?);
+
 /// A wagon wheel: the field seen from behind the batter, a line for each
-/// scoring shot (degrees clockwise from straight past the bowler, runs).
-/// Singles to threes are short white lines, fours blue, sixes orange.
+/// scoring shot. Singles to threes are white and stop where they were
+/// fielded, fours are blue and sixes orange, both to the rope.
 class WagonWheel extends StatelessWidget {
-  final List<(int, int)> shots;
+  final List<Shot> shots;
   final double size;
-  const WagonWheel({super.key, required this.shots, this.size = 220});
+  final Shot? highlight;
+  const WagonWheel({super.key, required this.shots, this.size = 220, this.highlight});
 
   @override
-  Widget build(BuildContext context) =>
-      SizedBox(width: size, height: size, child: CustomPaint(painter: WagonPainter(shots)));
+  Widget build(BuildContext context) => SizedBox(
+      width: size, height: size, child: CustomPaint(painter: WagonPainter(shots, highlight: highlight)));
 }
 
 class WagonPainter extends CustomPainter {
-  final List<(int, int)> shots;
-  final int? highlight; // degrees of a shot being picked, drawn on top
-  const WagonPainter(this.shots, {this.highlight});
+  final List<Shot> shots;
+
+  /// The shot being picked or shown, in white on top with a dot where it
+  /// stopped.
+  final Shot? highlight;
+
+  /// Fielding positions written on the field, in this language (the shot
+  /// picker). Null for none.
+  final String? labels;
+  final bool leftHanded; // labels for a left-hander: the mirror image
+  final bool faint; // the other shots drawn faintly, behind [highlight]
+  const WagonPainter(this.shots, {this.highlight, this.labels, this.leftHanded = false, this.faint = false});
 
   static const grass = Color(0xFF4C9B57), edge = Color(0xFF3E8E4A);
   static const pitch = Color(0xFFD9C58F);
   static const four = Color(0xFF7FB0FF), six = Color(0xFFF29A4A);
 
+  /// Where a shot ends, as a fraction of the radius.
+  static double reach(int runs, int? dist) {
+    if (runs >= 4) return .97;
+    if (dist != null) return (.97 * dist / 100).clamp(.08, .97);
+    return .3 + .12 * runs;
+  }
+
   @override
   void paint(Canvas c, Size s) {
     final r = math.min(s.width, s.height) / 2, o = Offset(s.width / 2, s.height / 2);
+    final small = r < 40;
     c.drawCircle(o, r, Paint()..color = edge);
     c.drawCircle(o, r * .97, Paint()..color = grass);
+    if (labels != null) {
+      // Lines between the fielding positions.
+      final zone = Paint()
+        ..color = const Color(0x30FFFFFF)
+        ..strokeWidth = 1;
+      for (final d in const [10, 35, 70, 105, 135, 165, 195, 225, 255, 290, 325, 350]) {
+        final a = ((leftHanded ? 360 - d : d) - 90) * math.pi / 180;
+        c.drawLine(o, o + Offset(math.cos(a), math.sin(a)) * r * .97, zone);
+      }
+    }
+    // The 30-yard circle.
     final ring = Paint()
       ..color = const Color(0x80FFFFFF)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
+      ..strokeWidth = small ? .8 : 1.2;
     for (var a = 0.0; a < 2 * math.pi; a += math.pi / 20) {
       c.drawArc(Rect.fromCircle(center: o, radius: r * .5), a, math.pi / 40, false, ring);
     }
     c.drawRRect(
         RRect.fromRectAndRadius(Rect.fromLTWH(o.dx - r * .05, o.dy - r * .2, r * .1, r * .24), const Radius.circular(2)),
         Paint()..color = pitch);
-    for (final (d, runs) in shots) {
-      _shot(c, o, r, d, runs, 1);
+    if (labels != null) _labels(c, o, r);
+    for (final (d, runs, dist) in shots) {
+      final end = _shot(c, o, r, d, runs, dist, small ? 1.3 : 1, alpha: faint ? .55 : 1);
+      // On a small field a short single is easy to miss: mark where it stopped.
+      if (small && runs < 4) c.drawCircle(end, 2, Paint()..color = Colors.white);
     }
-    if (highlight != null) _shot(c, o, r, highlight!, 4, 2.2, color: Colors.white);
-    c.drawCircle(o, 4, Paint()..color = Colors.white);
+    final h = highlight;
+    if (h != null) {
+      final (d, runs, dist) = h;
+      final end = _shot(c, o, r, d, runs, dist, small ? 1.3 : 2.2, color: Colors.white);
+      if (runs < 4) {
+        c.drawCircle(end, small ? 2.4 : 6, Paint()..color = Colors.white);
+        c.drawCircle(
+            end,
+            small ? 2.4 : 6,
+            Paint()
+              ..color = const Color(0xFF0F5C46)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = small ? 1 : 2.4);
+      }
+    }
+    c.drawCircle(o, small ? 2 : 4, Paint()..color = Colors.white);
   }
 
-  void _shot(Canvas c, Offset o, double r, int deg, int runs, double scale, {Color? color}) {
+  Offset _shot(Canvas c, Offset o, double r, int deg, int runs, int? dist, double scale,
+      {Color? color, double alpha = 1}) {
     final a = (deg - 90) * math.pi / 180;
-    final len = runs >= 6 ? r : runs >= 4 ? r * .94 : r * (.3 + .12 * runs);
+    final end = o + Offset(math.cos(a), math.sin(a)) * r * reach(runs, dist);
+    final base = color ?? (runs >= 6 ? six : runs >= 4 ? four : const Color(0xD9FFFFFF));
     c.drawLine(
         o,
-        o + Offset(math.cos(a), math.sin(a)) * len,
+        end,
         Paint()
-          ..color = color ?? (runs >= 6 ? six : runs >= 4 ? four : const Color(0xD9FFFFFF))
+          ..color = base.withValues(alpha: base.a * alpha)
           ..strokeWidth = (runs >= 4 ? 2.2 : 1.4) * scale
           ..strokeCap = StrokeCap.round);
+    return end;
+  }
+
+  void _labels(Canvas c, Offset o, double r) {
+    final lang = labels!;
+    // Right-handed degrees and how far out, mirrored for a left-hander.
+    const deep = [(22, 'long-off'), (55, 'deep cover'), (90, 'deep point'), (150, 'third man'),
+      (208, 'fine leg'), (268, 'deep square leg'), (303, 'deep midwicket'), (338, 'long-on')];
+    const inner = [(52, 'cover'), (92, 'point'), (265, 'square leg'), (305, 'midwicket')];
+    final names = <String, String>{
+      if (lang == 'ur') ...{
+        'long-off': 'لانگ آف', 'deep cover': 'ڈیپ کور', 'deep point': 'ڈیپ\nپوائنٹ', 'third man': 'تھرڈ مین',
+        'fine leg': 'فائن لیگ', 'deep square leg': 'ڈیپ\nاسکوائر لیگ', 'deep midwicket': 'ڈیپ\nمڈ وکٹ',
+        'long-on': 'لانگ آن', 'cover': 'کور', 'point': 'پوائنٹ', 'square leg': 'اسکوائر لیگ', 'midwicket': 'مڈ وکٹ',
+      },
+    };
+    void put(int deg, String key, double k) {
+      final d = leftHanded ? 360 - deg : deg;
+      final a = (d - 90) * math.pi / 180;
+      final at = o + Offset(math.cos(a), math.sin(a)) * r * k;
+      // Long names go on two lines so they stay inside the rope.
+      const en = {'deep square leg': 'deep\nsquare leg', 'deep midwicket': 'deep\nmidwicket', 'deep point': 'deep\npoint'};
+      final tp = TextPainter(
+        text: TextSpan(
+            text: names[key] ?? en[key] ?? key,
+            style: TextStyle(
+                fontFamily: 'Inter',
+                fontFamilyFallback: const ['NotoNastaliqUrdu'],
+                fontSize: math.max(8, r / 15),
+                height: 1,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xB3FFFFFF))),
+        textDirection: TextDirection.ltr,
+        textAlign: TextAlign.center,
+      )..layout(maxWidth: r * .6);
+      tp.paint(c, at - Offset(tp.width / 2, tp.height / 2));
+    }
+
+    for (final (d, n) in deep) {
+      put(d, n, .76);
+    }
+    for (final (d, n) in inner) {
+      put(d, n, .35);
+    }
   }
 
   @override
-  bool shouldRepaint(WagonPainter old) => old.shots != shots || old.highlight != highlight;
+  bool shouldRepaint(WagonPainter old) =>
+      old.shots != shots ||
+      old.highlight != highlight ||
+      old.labels != labels ||
+      old.leftHanded != leftHanded ||
+      old.faint != faint;
 }

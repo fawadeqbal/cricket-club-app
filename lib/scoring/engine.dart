@@ -111,6 +111,10 @@ class Ball extends ScoreEvent {
   /// square on the right of the picture). Null when not recorded.
   final int? dir;
 
+  /// How far the shot went, in percent of the way from the batter to the
+  /// rope (where it was fielded). Null when only the direction is known.
+  final int? dist;
+
   const Ball({
     this.runs = 0,
     this.extra = Extra.none,
@@ -121,6 +125,7 @@ class Ball extends ScoreEvent {
     this.fielder,
     this.crossed = false,
     this.dir,
+    this.dist,
   });
 
   @override
@@ -135,6 +140,7 @@ class Ball extends ScoreEvent {
         if (fielder != null) 'f': fielder,
         if (crossed) 'c': true,
         if (dir != null) 'd': dir,
+        if (dist != null) 'dd': dist,
       };
 
   factory Ball.fromJson(Map<String, dynamic> j) => Ball(
@@ -147,6 +153,7 @@ class Ball extends ScoreEvent {
         fielder: j['f'] as String?,
         crossed: j['c'] as bool? ?? false,
         dir: (j['d'] as num?)?.toInt(),
+        dist: (j['dd'] as num?)?.toInt(),
       );
 
   bool get legal => extra != Extra.wide && extra != Extra.noBall;
