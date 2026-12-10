@@ -16,6 +16,9 @@ class FakeServer {
 
   /// A database that doesn't have the member_fees migration yet.
   bool oldSchema = false;
+
+  /// A database that doesn't have the custom tournaments migration yet.
+  bool noTournamentColumns = false;
   int requests = 0;
   final tables = <String, Map<String, Map<String, dynamic>>>{
     'clubs': {
@@ -43,7 +46,11 @@ class FakeServer {
         case 'PATCH':
           final body = jsonDecode(req.body);
           const newColumns = {...Member.feeColumns, 'admission_fee_pkr', 'weekly_fee_pkr'};
-          if (oldSchema && (body is List ? body : [body]).any((r) => (r as Map).keys.any(newColumns.contains))) {
+          final missing = {
+            if (oldSchema) ...newColumns,
+            if (noTournamentColumns) ...SupabaseRepository.laterColumns,
+          };
+          if ((body is List ? body : [body]).any((r) => (r as Map).keys.any(missing.contains))) {
             return http.Response(
                 jsonEncode({'code': 'PGRST204', 'message': "Could not find the 'fee_plans' column", 'details': null, 'hint': null}),
                 400,
@@ -230,6 +237,38 @@ void main() {
     // Read back from the server, the member has the same timeline.
     final back = Member.fromJson(Map<String, dynamic>.from(row));
     expect(back.plans.map((p) => p.period), [FeePeriod.weekly, FeePeriod.monthly]);
+    repo.close();
+  });
+
+  test('a server without the custom tournament columns still gets matches, tournaments and fixtures', () async {
+    final server = FakeServer()..noTournamentColumns = true;
+    final repo = SupabaseRepository('c1', client: server.client);
+    await repo.load();
+    final m = MatchRecord(
+      id: 'mx1',
+      teamA: 'Lions',
+      teamB: 'Hawks',
+      overs: 10,
+      ground: 'Model Town ground',
+      startsAt: DateTime(2026, 12, 12, 14),
+      status: MatchStatus.completed,
+      manualScore: const {'a_runs': 96, 'a_wkts': 5, 'a_balls': 60, 'b_runs': 81, 'b_wkts': 9, 'b_balls': 60, 'first': 'A', 'winner': 'A'},
+    );
+    await repo.saveMatch(m);
+    final t = Tournament(id: 'tx1', name: 'Friday Night Bash', format: 'league', startsOn: DateTime(2026, 12, 12))
+      ..open = true
+      ..fixtures.add(Fixture(id: 'fx1', teamA: '', teamB: '', startsAt: DateTime(2026, 12, 12), group: 'A', round: '', noDate: true));
+    await repo.saveTournament(t);
+    expect(await repo.sync(), isTrue);
+    expect(server.table('matches')['mx1']!['team_a'], 'Lions');
+    expect(server.table('matches')['mx1']!.containsKey('manual_score'), isFalse);
+    expect(server.table('tournaments')['tx1']!['name'], 'Friday Night Bash');
+    expect(server.table('fixtures')['fx1']!.containsKey('no_date'), isFalse);
+    // Once the server has the columns, everything goes.
+    server.noTournamentColumns = false;
+    await repo.saveMatch(m);
+    expect(await repo.sync(), isTrue);
+    expect(server.table('matches')['mx1']!['manual_score']['a_runs'], 96);
     repo.close();
   });
 
