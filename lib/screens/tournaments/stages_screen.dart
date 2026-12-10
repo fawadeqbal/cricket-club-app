@@ -186,14 +186,18 @@ class _StageCard extends StatelessWidget {
                   child: InkWell(
                     borderRadius: BorderRadius.circular(8),
                     onTap: () => openFixture(context, t, f),
-                    child: Row(children: [
-                      Expanded(child: _slot(context, t, f, 'A')),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Text(context.tr('vs'), style: T.inter(12, 600, C.muted)),
-                      ),
-                      Expanded(child: _slot(context, t, f, 'B')),
-                    ]),
+                    // Both sides as tall as the longer name ("Winner of
+                    // Semi-final 1" can take two lines).
+                    child: IntrinsicHeight(
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Expanded(child: _slot(context, t, f, 'A')),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Center(child: Text(context.tr('vs'), style: T.inter(12, 600, C.muted))),
+                        ),
+                        Expanded(child: _slot(context, t, f, 'B')),
+                      ]),
+                    ),
                   ),
                 ),
               if (st.fixtures.length > 8)
@@ -209,6 +213,7 @@ class _StageCard extends StatelessWidget {
     final id = side == 'A' ? f.teamA : f.teamB;
     final won = f.status == 'done' && id.isNotEmpty && f.winner == id;
     return Container(
+      alignment: AlignmentDirectional.centerStart,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: id.isEmpty ? C.g50 : (won ? C.g100 : Colors.white),
@@ -216,7 +221,7 @@ class _StageCard extends StatelessWidget {
         border: Border.all(color: id.isEmpty ? C.inputBorder : C.line),
       ),
       child: Text(sideName(context, t, f, side),
-          style: T.inter(13, won ? 700 : 500, id.isEmpty ? C.muted : C.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
+          style: T.inter(13, won ? 700 : 500, id.isEmpty ? C.muted : C.ink), maxLines: 2, overflow: TextOverflow.ellipsis),
     );
   }
 
@@ -318,7 +323,7 @@ class AddStageSheet extends StatefulWidget {
 
 class _AddStageSheetState extends State<AddStageSheet> {
   StagePreset preset = stagePresets.firstWhere((p) => p.id == 'semi');
-  final name = TextEditingController(text: 'Semi final');
+  final name = TextEditingController(text: 'Semi-final');
   int matches = 2;
   String? after;
   late DateTime from;

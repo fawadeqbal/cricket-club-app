@@ -32,12 +32,34 @@ MatchRecord? fixtureMatch(AppState s, Tournament t, Fixture f) {
 }
 
 /// One side of a fixture as people read it: the team, where it comes from
-/// ("Winner SF 1", "2nd Group A"), or "TBD".
+/// ("Group A winner", "Winner of Semi-final 1"), or "TBD".
 String sideName(BuildContext context, Tournament t, Fixture f, String side) {
   final id = side == 'A' ? f.teamA : f.teamB;
   final src = side == 'A' ? f.srcA : f.srcB;
   if (id.isNotEmpty) return t.teamName(id);
-  if (src.isNotEmpty) return describeSource(t, src);
+  if (src.isNotEmpty) return sourceLabel(context, t, src);
+  return context.trr('tbd');
+}
+
+/// Where a team comes from, in cricket words and the app's language: a
+/// team, "Group A winner", "Group B runner-up", "3rd in League",
+/// "1st in Super 4", "Winner of Semi-final 1", "Loser of Qualifier 1".
+String sourceLabel(BuildContext context, Tournament t, String src) {
+  if (src.startsWith('T:')) return t.teamName(src.substring(2));
+  if (src.startsWith('G:')) {
+    final p = src.split(':');
+    if (p.length != 3) return context.trr('tbd');
+    final g = p[1], n = int.tryParse(p[2]) ?? 1;
+    final args = <String, Object>{'g': g, 'n': n, 'p': ordinal(n), 'table': superName(t, g)};
+    if (!t.groups.contains(g)) return context.trr('src_table_place', args);
+    if (t.groups.length < 2) return context.trr('src_league_place', args);
+    return context.trr(switch (n) { 1 => 'src_group_winner', 2 => 'src_group_runner_up', _ => 'src_group_place' }, args);
+  }
+  if (src.startsWith('W:') || src.startsWith('L:')) {
+    final f = t.fixtures.where((x) => x.id == src.substring(2)).firstOrNull;
+    if (f == null) return context.trr('tbd');
+    return context.trr(src.startsWith('W:') ? 'src_winner_of' : 'src_loser_of', {'m': fixtureTitle(t, f)});
+  }
   return context.trr('tbd');
 }
 
@@ -335,26 +357,10 @@ class _FixtureEditSheetState extends State<FixtureEditSheet> {
   late final Fixture d = widget.f.copy();
   late final ground = TextEditingController(text: widget.f.ground);
   late String stage = stageKey(widget.f);
-  final mode = <String, String>{};
   String? err;
 
   Tournament get t => widget.t;
   bool get played => widget.f.status != 'scheduled' || fixtureMatch(context.read<AppState>(), t, widget.f)?.status == MatchStatus.live;
-
-  @override
-  void initState() {
-    super.initState();
-    for (final side in ['A', 'B']) {
-      final src = side == 'A' ? d.srcA : d.srcB;
-      mode[side] = src.startsWith('G:')
-          ? 'table'
-          : src.startsWith('W:')
-              ? 'winner'
-              : src.startsWith('L:')
-                  ? 'loser'
-                  : 'team';
-    }
-  }
 
   @override
   void dispose() {
@@ -386,43 +392,130 @@ class _FixtureEditSheetState extends State<FixtureEditSheet> {
     }
   }
 
-  Future<void> _pickTeam(String side) async {
+  /// One list for a side: the teams, and in a knockout match the places
+  /// still to be decided, in cricket words: "Group A winner", "3rd in League",
+  /// "Winner of Semi-final 1", "Loser of Qualifier 1".
+  Future<void> _pickSide(String side) async {
     final s = context.read<AppState>();
-    final other = _team(side == 'A' ? 'B' : 'A');
+    final other = side == 'A' ? 'B' : 'A';
+    final otherTeam = _team(other), otherSrc = _src(other);
+    final taken = context.trr('picker_other_side', {'side': context.trr(other == 'A' ? 'team_a' : 'team_b')});
+    final ko = isKnockout(d);
+    final teamsLabel = ko ? context.trr('teams') : null;
+    final teams = [...t.teams]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    // Only matches played before this one, or not dated yet, can send a
+    // team into it. The current pick always stays in the list.
+    final src = _src(side), team = _team(side);
+    bool before(Fixture o) =>
+        d.noDate || o.noDate || o.startsAt.isBefore(d.startsAt) || src == 'W:${o.id}' || src == 'L:${o.id}';
+    final matches = [...t.fixtures.where((x) => x.id != d.id && isKnockout(x) && before(x))]..sort((a, b) {
+        if (a.noDate != b.noDate) return a.noDate ? 1 : -1;
+        return a.startsAt.compareTo(b.startsAt);
+      });
+    String matchSub(Fixture o) => [
+          '${sideName(context, t, o, 'A')} ${context.trr('vs')} ${sideName(context, t, o, 'B')}',
+          if (!o.noDate) DateFormat('d MMM', s.lang).format(o.startsAt),
+        ].join(' · ');
+    final items = <PickerItem>[
+      for (final tm in teams)
+        PickerItem('T:${tm.id}', tm.name,
+            section: teamsLabel,
+            leading: _initial(tm.name),
+            subtitle: t.groups.length > 1 ? '${context.trr('group')} ${tm.group}' : null,
+            disabledReason: tm.id == otherTeam ? taken : null),
+      if (ko)
+        for (final g in tableGroups(t))
+          for (var n = 1; n <= _tableSize(g); n++)
+            PickerItem('G:$g:$n', sourceLabel(context, t, 'G:$g:$n'),
+                section: context.trr('fx_sec_table'),
+                leading: const IconCircle(Icons.format_list_numbered),
+                subtitle: _placeNow(g, n),
+                disabledReason: 'G:$g:$n' == otherSrc ? taken : null),
+      if (ko)
+        for (final o in matches)
+          PickerItem('W:${o.id}', sourceLabel(context, t, 'W:${o.id}'),
+              section: context.trr('fx_sec_winners'),
+              leading: const IconCircle(Icons.emoji_events_outlined),
+              subtitle: matchSub(o),
+              disabledReason: 'W:${o.id}' == otherSrc ? taken : null),
+      if (ko)
+        for (final o in matches)
+          PickerItem('L:${o.id}', sourceLabel(context, t, 'L:${o.id}'),
+              section: context.trr('fx_sec_losers'),
+              leading: const IconCircle(Icons.replay, bg: C.segBg, fg: C.muted),
+              subtitle: matchSub(o),
+              disabledReason: 'L:${o.id}' == otherSrc ? taken : null),
+    ];
     final choice = await showSearchPicker(
       context,
-      title: context.tr(side == 'A' ? 'team_a' : 'team_b'),
-      items: [
-        for (final tm in t.teams)
-          PickerItem(tm.id, tm.name,
-              subtitle: t.groups.length > 1 ? '${context.trr('group')} ${tm.group}' : null,
-              disabledReason: tm.id == other ? context.trr('picker_other_side', {'side': context.trr(side == 'A' ? 'team_b' : 'team_a')}) : null),
-      ],
-      selectedId: _team(side).isEmpty ? null : _team(side),
+      title: context.trr(side == 'A' ? 'team_a' : 'team_b'),
+      items: items,
+      selectedId: src.isNotEmpty ? src : (team.isEmpty ? null : 'T:$team'),
       noneLabel: context.trr('not_decided'),
       noneSub: context.trr('not_decided_sub'),
       createKey: 'picker_add_team',
       createSub: context.trr('adds_to_tournament'),
+      searchHint: context.trr(ko ? 'fx_search_side' : 'search_or_create'),
       emptyTitle: context.trr('no_teams_yet'),
       allLabel: context.trr('all_teams'),
     );
     if (choice == null || !mounted) return;
+    if (choice.none) {
+      setState(() => _set(side, team: '', src: ''));
+      return;
+    }
     var id = choice.id ?? '';
     if (choice.newName != null) {
       final n = choice.newName!.trim();
       final same = t.teams.where((x) => x.name.toLowerCase() == n.toLowerCase()).firstOrNull;
       if (same != null) {
-        id = same.id;
+        id = 'T:${same.id}';
       } else {
         final g = d.stage == 'group' ? d.group : (t.groups.isEmpty ? 'A' : t.groups.first);
         final tm = TournamentTeam(id: newId(), name: n, group: g);
         t.teams.add(tm);
         await s.saveTournament(t);
-        id = tm.id;
+        id = 'T:${tm.id}';
       }
     }
-    setState(() => _set(side, team: choice.none ? '' : id, src: choice.none || id.isEmpty || !isKnockout(d) ? '' : 'T:$id'));
+    if (!mounted || id.isEmpty) return;
+    setState(() {
+      err = null;
+      if (id.startsWith('T:')) {
+        final tid = id.substring(2);
+        _set(side, team: tid, src: ko ? id : '');
+      } else {
+        _set(side, team: '', src: id);
+      }
+    });
   }
+
+  /// Places in table [g]: its teams, or the places a Super league takes in.
+  int _tableSize(String g) {
+    if (t.groups.contains(g)) return t.teams.where((x) => x.group == g).length.clamp(2, 16).toInt();
+    final ins = {
+      for (final f in t.fixtures.where((f) => f.stage == 'super' && f.group == g)) ...[
+        f.srcA.isNotEmpty ? f.srcA : f.teamA,
+        f.srcB.isNotEmpty ? f.srcB : f.teamB,
+      ]
+    }..remove('');
+    return ins.length.clamp(2, 16).toInt();
+  }
+
+  /// Who holds place [n] of table [g]: the team once the table is done,
+  /// "Now: Lions" while it is being played, nothing before it starts.
+  String? _placeNow(String g, int n) {
+    final rows = standings(t, g);
+    if (n > rows.length || rows.every((r) => r.p == 0)) return null;
+    final name = rows[n - 1].team.name;
+    return groupFinished(t, g) ? name : context.trr('fx_place_now', {'team': name});
+  }
+
+  static Widget _initial(String name) => CircleAvatar(
+        radius: 18,
+        backgroundColor: C.g100,
+        child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase(), style: T.inter(14, 700, C.g700)),
+      );
 
   void _moveStage(String key) {
     final st = stagesOf(t).where((x) => x.key == key).firstOrNull;
@@ -452,7 +545,6 @@ class _FixtureEditSheetState extends State<FixtureEditSheet> {
     // Table matches take teams as they are; knockout slots keep sources.
     if (isTableMatch(d)) {
       for (final side in ['A', 'B']) {
-        if (mode[side] != 'team') mode[side] = 'team';
         _set(side, team: _team(side), src: '');
       }
     }
@@ -521,32 +613,11 @@ class _FixtureEditSheetState extends State<FixtureEditSheet> {
       for (final side in ['A', 'B']) ...[
         SectionLabel(context.tr(side == 'A' ? 'team_a' : 'team_b')),
         const SizedBox(height: 6),
-        if (isKnockout(d))
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final (k, label) in [
-              ('team', context.tr('fx_mode_team')),
-              ('table', context.tr('fx_mode_table')),
-              ('winner', context.tr('fx_mode_winner')),
-              ('loser', context.tr('fx_mode_loser')),
-            ])
-              if (k != 'table' || tableGroups(t).isNotEmpty)
-                ChoiceChip(
-                  label: Text(label),
-                  selected: mode[side] == k,
-                  selectedColor: C.g100,
-                  onSelected: lock
-                      ? null
-                      : (_) => setState(() {
-                            mode[side] = k;
-                            err = null;
-                          }),
-                ),
-          ]),
-        const SizedBox(height: 8),
-        _sourceField(side, lock),
-        const SizedBox(height: 14),
+        _sideField(side, lock),
+        const SizedBox(height: 12),
       ],
-      if (lock) Text(context.tr('fx_played_keeps_teams'), style: T.help),
+      Text(context.tr(lock ? 'fx_played_keeps_teams' : (isKnockout(d) ? 'fx_side_help' : 'fx_side_help_table')), style: T.help),
+      const SizedBox(height: 4),
     ]);
     final whenCard = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
@@ -626,7 +697,7 @@ class _FixtureEditSheetState extends State<FixtureEditSheet> {
                 ),
                 const SizedBox(height: 14),
               ],
-              if (widget.teamsFirst) ...[teamsCard, whenCard] else ...[whenCard, const SizedBox(height: 14), teamsCard],
+              if (widget.teamsFirst) ...[teamsCard, const SizedBox(height: 14), whenCard] else ...[whenCard, const SizedBox(height: 14), teamsCard],
               for (final i in issues) ...[
                 const SizedBox(height: 8),
                 _warn(context, i),
@@ -675,74 +746,29 @@ class _FixtureEditSheetState extends State<FixtureEditSheet> {
         ),
       );
 
-  Widget _sourceField(String side, bool lock) {
-    final src = _src(side);
-    switch (mode[side]) {
-      case 'table':
-        final groups = tableGroups(t);
-        final p = src.startsWith('G:') ? src.split(':') : <String>[];
-        final g = p.length == 3 && groups.contains(p[1]) ? p[1] : (groups.isEmpty ? null : groups.first);
-        final pos = p.length == 3 ? int.tryParse(p[2]) ?? 1 : 1;
-        final size = g == null ? 2 : standings(t, g).length.clamp(2, 32);
-        String gName(String x) => t.groups.contains(x) ? (t.groups.length > 1 ? 'Group $x' : 'League') : superName(t, x);
-        return Row(children: [
-          Expanded(
-            flex: 3,
-            child: DropdownButtonFormField<String>(
-              initialValue: g,
-              isExpanded: true,
-              decoration: InputDecoration(labelText: context.tr('fx_from_table')),
-              items: [for (final x in groups) DropdownMenuItem(value: x, child: Text(gName(x)))],
-              onChanged: lock ? null : (v) => setState(() => _set(side, team: '', src: 'G:$v:$pos')),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            flex: 2,
-            child: DropdownButtonFormField<int>(
-              initialValue: pos <= size ? pos : 1,
-              isExpanded: true,
-              decoration: InputDecoration(labelText: context.tr('fx_place')),
-              items: [for (var i = 1; i <= size; i++) DropdownMenuItem(value: i, child: Text(_ordinal(i)))],
-              onChanged: lock || g == null ? null : (v) => setState(() => _set(side, team: '', src: 'G:$g:$v')),
-            ),
-          ),
-        ]);
-      case 'winner' || 'loser':
-        final w = mode[side] == 'winner';
-        final others = [...t.fixtures.where((x) => x.id != d.id)]..sort((a, b) {
-            if (a.noDate != b.noDate) return a.noDate ? 1 : -1;
-            return a.startsAt.compareTo(b.startsAt);
-          });
-        final cur = src.length > 2 && (src.startsWith('W:') || src.startsWith('L:')) ? src.substring(2) : null;
-        return DropdownButtonFormField<String>(
-          initialValue: others.any((x) => x.id == cur) ? cur : null,
-          isExpanded: true,
-          decoration: InputDecoration(labelText: context.tr(w ? 'fx_mode_winner' : 'fx_mode_loser')),
-          items: [
-            for (final o in others)
-              DropdownMenuItem(
-                value: o.id,
-                child: Text(
-                    '${isKnockout(o) ? shortStage(t, o) : fixtureTitle(t, o)} · ${o.noDate ? context.tr('not_set') : DateFormat('d MMM').format(o.startsAt)}',
-                    overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          onChanged: lock ? null : (v) => setState(() => _set(side, team: '', src: '${w ? 'W' : 'L'}:$v')),
-        );
-      default:
-        final id = _team(side);
-        return PickerField(
-          value: id.isEmpty ? null : t.teamName(id),
-          hint: context.tr('not_decided_tap'),
-          dashed: id.isEmpty,
-          onClear: id.isEmpty || lock ? null : () => setState(() => _set(side, team: '', src: '')),
-          onTap: lock ? null : () => _pickTeam(side),
-        );
-    }
+  /// One side: the team, or where it comes from ("Group A winner",
+  /// "Winner of Semi-final 1") with the team once it is known.
+  Widget _sideField(String side, bool lock) {
+    final src = _src(side), team = _team(side);
+    final fromSource = src.isNotEmpty && !src.startsWith('T:');
+    final empty = team.isEmpty && !fromSource;
+    final icon = !fromSource
+        ? Icons.shield_outlined
+        : src.startsWith('G:')
+            ? Icons.format_list_numbered
+            : src.startsWith('W:')
+                ? Icons.emoji_events_outlined
+                : Icons.replay;
+    return PickerField(
+      value: empty ? null : (fromSource ? sourceLabel(context, t, src) : t.teamName(team)),
+      sub: fromSource && team.isNotEmpty ? t.teamName(team) : null,
+      leading: Icon(icon, color: C.g700),
+      hint: context.tr('not_decided_tap'),
+      dashed: empty,
+      onClear: empty || lock ? null : () => setState(() => _set(side, team: '', src: '')),
+      onTap: lock ? null : () => _pickSide(side),
+    );
   }
-
-  static String _ordinal(int n) => switch (n) { 1 => '1st', 2 => '2nd', 3 => '3rd', _ => '${n}th' };
 }
 
 // ------------------------------------------------------------ result sheet

@@ -1,4 +1,5 @@
 import '../models/models.dart';
+import 'stages.dart' show fixtureTitle;
 
 /// Fixture planning for tournaments: the group or league stage, then a
 /// knockout bracket that runs all the way to the final.
@@ -351,21 +352,29 @@ String resolveSource(Tournament t, String src) {
   return '';
 }
 
-/// What a source means, for fixtures whose teams are not known yet:
-/// "Winner Group A", "2nd Group B", "Winner SF 1".
+/// "1st", "2nd", "3rd", "11th", "22nd".
+String ordinal(int n) {
+  if (n % 100 >= 11 && n % 100 <= 13) return '${n}th';
+  return switch (n % 10) { 1 => '${n}st', 2 => '${n}nd', 3 => '${n}rd', _ => '${n}th' };
+}
+
+/// What a source means, in the words cricket uses, for matches whose teams
+/// are not known yet: "Group A winner", "Group B runner-up", "3rd in League",
+/// "1st in Super 4", "Winner of Semi-final 1", "Loser of Qualifier 1".
 String describeSource(Tournament t, String src) {
   if (src.startsWith('T:')) return t.teamName(src.substring(2));
   if (src.startsWith('G:')) {
     final p = src.split(':');
-    final pos = int.tryParse(p.last) ?? 0;
-    final place = switch (pos) { 1 => 'Winner', 2 => '2nd', 3 => '3rd', _ => '${pos}th' };
-    if (!t.groups.contains(p[1])) return '${pos == 1 ? '1st' : place} ${superName(t, p[1])}';
-    return t.groups.length > 1 ? '$place Group ${p[1]}' : (pos == 1 ? 'League 1st' : 'League $place');
+    if (p.length != 3) return 'TBD';
+    final g = p[1], pos = int.tryParse(p[2]) ?? 1;
+    if (!t.groups.contains(g)) return '${ordinal(pos)} in ${superName(t, g)}';
+    if (t.groups.length < 2) return '${ordinal(pos)} in League';
+    return switch (pos) { 1 => 'Group $g winner', 2 => 'Group $g runner-up', _ => 'Group $g ${ordinal(pos)}' };
   }
   if (src.startsWith('W:') || src.startsWith('L:')) {
     final f = t.fixtures.where((x) => x.id == src.substring(2)).firstOrNull;
     if (f == null) return 'TBD';
-    return '${src.startsWith('W:') ? 'Winner' : 'Loser'} ${shortStage(t, f)}';
+    return '${src.startsWith('W:') ? 'Winner' : 'Loser'} of ${fixtureTitle(t, f)}';
   }
   return 'TBD';
 }
@@ -377,11 +386,13 @@ String shortStage(Tournament t, Fixture f) {
     final same = t.fixtures.where((x) => x.round == f.round && x.stage == f.stage).toList()
       ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
     if (same.length < 2) return f.round;
-    // "Pre semi 2", but "Round 1 · 2" when the name ends in a number.
+    // "Semi-final 2", but "Round 1, match 2" when the name ends in a number.
     final n = same.indexOf(f) + 1;
-    return RegExp(r'\d$').hasMatch(f.round) ? '${f.round} · $n' : '${f.round} $n';
+    // A no-break space keeps "match 2" on one line.
+    return RegExp(r'\d$').hasMatch(f.round) ? '${f.round}, match\u00A0$n' : '${f.round} $n';
   }
   if (f.stage == 'final') return 'Final';
+  if (f.stage == 'super') return superName(t, f.group);
   final same = t.fixtures.where((x) => x.stage == f.stage).toList()
     ..sort((a, b) {
       final c = a.startsAt.compareTo(b.startsAt);
