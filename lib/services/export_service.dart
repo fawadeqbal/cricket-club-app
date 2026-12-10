@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data/app_state.dart';
 import '../models/models.dart';
 import '../scoring/engine.dart';
+import '../scoring/innings_facts.dart';
 import '../stats/stats.dart';
 import '../stats/tournament_report.dart';
 import '../tournament/bracket.dart';
@@ -229,95 +230,178 @@ class ExportService {
     return Uint8List.fromList(book.encode()!);
   }
 
+  /// The full scorecard as a PDF, each innings laid out like the app's
+  /// innings summary: a green hero with the score and the target or result,
+  /// four highlights, then batting, bowling, fall of wickets and
+  /// partnerships. Built on the phone, so it works offline.
   static Future<Uint8List> scorecardPdf(MatchRecord m) async {
     final doc = pw.Document(title: '${m.teamA} v ${m.teamB}');
+    final soft = PdfColor.fromInt(0xFFCFE7DC);
+    final gold = PdfColor.fromInt(0xFFF6C453);
+    final ink = PdfColor.fromInt(0xFF13201B);
+    final muted = PdfColor.fromInt(0xFF53625C);
     final widgets = <pw.Widget>[
-      pw.Text('${m.teamA} v ${m.teamB}',
-          style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold, color: _dark)),
-      pw.Text('${m.format} · ${m.ground} · ${DateFormat.yMMMd().format(m.startsAt)}'),
+      pw.Text('${m.teamA} v ${m.teamB}', style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold, color: _dark)),
+      pw.Text('${m.format} · ${m.ground} · ${DateFormat.yMMMd().format(m.startsAt)}',
+          style: pw.TextStyle(color: muted)),
+      if (m.tossWinner != null)
+        pw.Text('${m.team(m.tossWinner!)} won the toss and chose to ${m.tossDecision ?? 'bat'}',
+            style: pw.TextStyle(color: muted)),
       if (m.result.isNotEmpty)
         pw.Padding(
             padding: const pw.EdgeInsets.only(top: 4),
-            child: pw.Text(m.result, style: pw.TextStyle(fontWeight: pw.FontWeight.bold))),
+            child: pw.Text(m.result, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: _green))),
     ];
+    pw.Widget tile(String k, String v) => pw.Expanded(
+          child: pw.Container(
+            margin: const pw.EdgeInsets.symmetric(horizontal: 3),
+            padding: const pw.EdgeInsets.fromLTRB(8, 6, 8, 6),
+            decoration: pw.BoxDecoration(color: _shade, borderRadius: pw.BorderRadius.circular(6)),
+            child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+              pw.Text(k, style: pw.TextStyle(fontSize: 8, color: muted)),
+              pw.SizedBox(height: 2),
+              pw.Text(v, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: ink), maxLines: 2),
+            ]),
+          ),
+        );
     for (var n = 0; n < m.innings.length; n++) {
       final i = m.inningsAt(n);
       final side = m.battingSide(n);
+      final bpo = i.rules.ballsPerOver;
+      final so = MatchRecord.isSuperOver(n);
+      final k = MatchRecord.superOverOf(n);
+      final badge = so ? (k <= 1 ? 'SUPER OVER' : 'SUPER OVER $k') : 'INNINGS ${n + 1}';
+      final line = InningsLine.of(m, n)?.english;
+      final f = InningsFacts.of(m, n);
+      String ov(int balls) => '${balls ~/ bpo}${balls % bpo == 0 ? '' : '.${balls % bpo}'}';
+
+      // Hero.
       widgets.add(pw.Container(
-        width: double.infinity,
-        color: _dark,
-        margin: const pw.EdgeInsets.only(top: 16, bottom: 4),
-        padding: const pw.EdgeInsets.all(6),
-        child: pw.Text(
-            '${MatchRecord.isSuperOver(n) ? '${MatchRecord.superOverOf(n) == 1 ? 'Super Over' : 'Super Over ${MatchRecord.superOverOf(n)}'} · ' : ''}'
-            '${m.team(side)} ${i.score}/${i.wickets} (${i.oversText} ov)',
-            style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold)),
+        margin: const pw.EdgeInsets.only(top: 18),
+        padding: const pw.EdgeInsets.fromLTRB(16, 12, 16, 14),
+        decoration: pw.BoxDecoration(
+          gradient: pw.LinearGradient(colors: [PdfColor.fromInt(0xFF0F5C46), _dark]),
+          borderRadius: pw.BorderRadius.circular(8),
+        ),
+        child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+          pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: pw.BoxDecoration(color: gold, borderRadius: pw.BorderRadius.circular(4)),
+            child: pw.Text(badge, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: ink, letterSpacing: .8)),
+          ),
+          pw.SizedBox(height: 8),
+          pw.Text(m.team(side), style: pw.TextStyle(fontSize: 12, color: soft, fontWeight: pw.FontWeight.bold)),
+          pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+            pw.Text('${i.score}/${i.wickets}',
+                style: pw.TextStyle(fontSize: 30, fontWeight: pw.FontWeight.bold, color: PdfColors.white)),
+            pw.SizedBox(width: 8),
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(bottom: 5),
+              child: pw.Text('(${i.oversText} ov) · RR ${i.runRate.toStringAsFixed(2)}',
+                  style: pw.TextStyle(fontSize: 11, color: soft)),
+            ),
+          ]),
+          if (line != null)
+            pw.Container(
+              width: double.infinity,
+              margin: const pw.EdgeInsets.only(top: 8),
+              padding: const pw.EdgeInsets.fromLTRB(10, 6, 10, 6),
+              decoration: pw.BoxDecoration(color: PdfColor.fromInt(0xFF2E6E5B), borderRadius: pw.BorderRadius.circular(6)),
+              child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                pw.Text(line.$1, style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: PdfColors.white)),
+                if (line.$2 != null) pw.Text(line.$2!, style: pw.TextStyle(fontSize: 9, color: soft)),
+              ]),
+            ),
+        ]),
       ));
-      widgets.add(pw.TableHelper.fromTextArray(
-        headers: ['Batsman', '', 'R', 'B', '4s', '6s', 'SR'],
-        data: [
+      // Highlights.
+      if (i.events.isNotEmpty) {
+        widgets.add(pw.Padding(
+          padding: const pw.EdgeInsets.fromLTRB(0, 8, 0, 6),
+          child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            tile('Top score', f.topScore ?? '-'),
+            tile('Best bowling', f.bestBowling ?? '-'),
+            tile('Boundaries', '${f.fours} fours · ${f.sixes} sixes'),
+            tile('Extras', '${f.extras}'),
+          ]),
+        ));
+      }
+      widgets.add(_table(
+        ['Batsman', '', 'R', 'B', '4s', '6s', 'SR'],
+        [
           for (final id in i.battingOrder)
             () {
               final c = i.batters[id]!;
               return [
-                m.playerName(id),
+                '${m.playerName(id)}${id == i.striker && !i.isComplete ? ' *' : ''}',
                 dismissalText(c, m.playerName),
                 '${c.runs}',
                 '${c.balls}',
                 '${c.fours}',
                 '${c.sixes}',
-                c.strikeRate.toStringAsFixed(2)
+                c.strikeRate.toStringAsFixed(2),
               ];
             }()
         ],
-        headerStyle: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold),
-        headerDecoration: pw.BoxDecoration(color: _green),
-        oddRowDecoration: pw.BoxDecoration(color: _shade),
-        cellStyle: const pw.TextStyle(fontSize: 9),
-        border: null,
+        firstLeft: 2,
       ));
+      final dnb = so
+          ? const <String>[]
+          : m.squad(side).where((p) => !i.batters.containsKey(p.id)).map((p) => p.name).toList();
       widgets.add(pw.Padding(
         padding: const pw.EdgeInsets.symmetric(vertical: 4),
-        child: pw.Text('Extras ${i.extras.total} (${i.extras}) · '
-            'Total ${i.score}/${i.wickets} (${i.oversText} ov, RR ${i.runRate.toStringAsFixed(2)})'),
+        child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+          pw.Text('Extras ${i.extras.total} (${i.extras})', style: const pw.TextStyle(fontSize: 9)),
+          pw.Text('Total ${i.score}/${i.wickets} (${i.oversText} ov, RR ${i.runRate.toStringAsFixed(2)})',
+              style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+          if (dnb.isNotEmpty)
+            pw.Text('${i.isComplete ? 'Did not bat' : 'Yet to bat'}: ${dnb.join(', ')}',
+                style: pw.TextStyle(fontSize: 9, color: muted)),
+        ]),
       ));
-      widgets.add(pw.TableHelper.fromTextArray(
-        headers: ['Bowler', 'O', 'M', 'R', 'W', 'NB', 'WD', 'Econ'],
-        data: [
+      widgets.add(_table(
+        ['Bowler', 'O', 'M', 'R', 'W', 'NB', 'WD', 'Econ'],
+        [
           for (final id in i.bowlingOrder)
             () {
               final b = i.bowlers[id]!;
               return [
                 m.playerName(id),
-                b.overs(i.rules.ballsPerOver),
+                b.overs(bpo),
                 '${b.maidens}',
                 '${b.runs}',
                 '${b.wickets}',
                 '${b.noBalls}',
                 '${b.wides}',
-                b.economy(i.rules.ballsPerOver).toStringAsFixed(2)
+                b.economy(bpo).toStringAsFixed(2),
               ];
             }()
         ],
-        headerStyle: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold),
-        headerDecoration: pw.BoxDecoration(color: _green),
-        oddRowDecoration: pw.BoxDecoration(color: _shade),
-        cellStyle: const pw.TextStyle(fontSize: 9),
-        border: null,
       ));
       if (i.fow.isNotEmpty) {
-        widgets.add(pw.Padding(
-          padding: const pw.EdgeInsets.only(top: 4),
-          child: pw.Text('Fall of wickets: ${i.fow.map((f) {
-            final bpo = i.rules.ballsPerOver;
-            return '${f.wicket}-${f.score} (${m.playerName(f.player)}, ${f.legalBalls ~/ bpo}.${f.legalBalls % bpo} ov)';
-          }).join(', ')}'),
+        widgets.add(_band('Fall of wickets'));
+        widgets.add(pw.Text(
+            i.fow.map((f) => '${f.wicket}-${f.score} (${m.playerName(f.player)}, ${ov(f.legalBalls)} ov)').join(',  '),
+            style: const pw.TextStyle(fontSize: 9)));
+      }
+      if (i.partnerships.isNotEmpty) {
+        widgets.add(_band('Partnerships'));
+        widgets.add(_table(
+          ['Partnership', 'Runs', 'Balls'],
+          [
+            for (final p in i.partnerships)
+              ['${m.playerName(p.a)}${p.b.isEmpty ? '' : ' & ${m.playerName(p.b)}'}', '${p.runs}', '${p.balls}']
+          ],
         ));
       }
     }
     doc.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
       margin: const pw.EdgeInsets.all(28),
+      footer: (c) => pw.Align(
+        alignment: pw.Alignment.centerRight,
+        child: pw.Text('Page ${c.pageNumber} of ${c.pagesCount}', style: pw.TextStyle(fontSize: 8, color: muted)),
+      ),
       build: (_) => widgets,
     ));
     return doc.save();
@@ -338,7 +422,12 @@ class ExportService {
         headerStyle: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9),
         headerDecoration: pw.BoxDecoration(color: _green),
         oddRowDecoration: pw.BoxDecoration(color: _shade),
-        cellAlignments: {for (var i = firstLeft; i < head.length; i++) i: pw.Alignment.centerRight},
+        cellAlignments: {
+          for (var i = 0; i < head.length; i++) i: i < firstLeft ? pw.Alignment.centerLeft : pw.Alignment.centerRight
+        },
+        headerAlignments: {
+          for (var i = 0; i < head.length; i++) i: i < firstLeft ? pw.Alignment.centerLeft : pw.Alignment.centerRight
+        },
         cellStyle: const pw.TextStyle(fontSize: 9),
         border: null,
       );
