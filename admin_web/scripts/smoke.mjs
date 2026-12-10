@@ -1,5 +1,5 @@
 // Clicks through the panel's actions on a sample-data build and checks each one
-// lands: add, edit and delete across the menu, the club actions, payments,
+// lands: add, edit and delete across the menu, device sign-outs, the club actions, payments,
 // prices, settings and admins. Serve the build first:
 //   npm run build && python3 -m http.server 3001 -d out
 // Usage: ADMIN_URL=http://localhost:3001 node scripts/smoke.mjs
@@ -64,6 +64,14 @@ await step("members: remove", async () => {
   await sheet().getByRole("button", { name: "Remove" }).click();
   await confirmWith("Remove");
   await toast("Member removed");
+});
+await step("members: sign a device out", async () => {
+  await go("/members/");
+  await openRow(); // the first member owns a club and signed up in the app
+  await sheet().getByRole("region", { name: "Devices" }).getByRole("button", { name: "Sign out", exact: true }).first().click();
+  await confirmWith("Sign out");
+  await toast("Signed out of 1 device");
+  await sheet().getByText("Signed out by an admin").first().waitFor();
 });
 
 await step("club: give Pro", async () => {

@@ -19,6 +19,7 @@ import type {
   Team,
   Tournament,
   Transaction,
+  UserDevices,
 } from "./types";
 
 export type MemberInput = Pick<Member, "clubId" | "name" | "phone" | "role" | "status" | "monthlyFee"> & { id?: string };
@@ -54,6 +55,10 @@ export interface Backend {
   members(): Promise<Member[]>;
   saveMember(m: MemberInput): Promise<void>;
   deleteMember(id: string): Promise<void>;
+  /** The devices a person is signed in on and their sign-in history; null while the database doesn't have them yet. */
+  userDevices(userId: string): Promise<UserDevices | null>;
+  /** Signs a person out of one device, or of every device without `sessionId`. Returns how many. */
+  signOutDevices(userId: string, name: string, sessionId?: string): Promise<number>;
   players(): Promise<Player[]>;
   savePlayer(p: PlayerInput): Promise<void>;
   deletePlayer(id: string): Promise<void>;

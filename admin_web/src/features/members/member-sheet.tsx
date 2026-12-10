@@ -14,6 +14,8 @@ import type { MemberInput } from "@/lib/data/backend";
 import { backend, keys } from "@/lib/data/api";
 import type { Member } from "@/lib/data/types";
 
+import { DevicesCard } from "./devices-card";
+
 export const ROLES = ["owner", "admin", "treasurer", "scorer", "member", "supporter"] as const;
 export const roleLabel = (r: string) => r[0].toUpperCase() + r.slice(1);
 
@@ -57,6 +59,7 @@ function MemberForm({ member, onClose, clubId }: Omit<Props, "member"> & { membe
       pending={save.isPending}
       readOnly={!can("clubs")}
       onSubmit={() => save.mutateAsync(v)}
+      after={existing?.userId && can("clubs") && <DevicesCard userId={existing.userId} name={existing.name} />}
       danger={
         existing && (
           <Button

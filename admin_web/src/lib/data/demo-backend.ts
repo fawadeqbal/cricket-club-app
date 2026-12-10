@@ -2,7 +2,7 @@ import { format } from "@/lib/format";
 
 import type { Backend } from "./backend";
 import * as D from "./demo";
-import type { AdminAction } from "./types";
+import type { AdminAction, UserDevices } from "./types";
 
 /** A little latency so loading states are real in the demo. */
 const later = <T>(v: T, ms = 180) => new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), ms));
@@ -23,6 +23,9 @@ function upsert<T extends { id: string }>(list: T[], row: T) {
   if (i >= 0) list[i] = { ...list[i], ...row };
   else list.unshift(row);
 }
+
+/** Sign-in devices opened so far, so a sign-out sticks until the page reloads. */
+const devices: Record<string, UserDevices> = {};
 
 /** Sample data in memory: every action works until the page is reloaded. */
 export const demoBackend: Backend = {
@@ -98,6 +101,7 @@ export const demoBackend: Backend = {
     upsert(D.demoMembers, {
       joinedOn: now().slice(0, 10),
       hasAccount: false,
+      userId: null,
       email: "",
       ...existing,
       ...m,
@@ -113,6 +117,19 @@ export const demoBackend: Backend = {
     D.demoMembers.splice(i, 1);
     return done();
   },
+  userDevices: (userId) => {
+    devices[userId] ??= D.demoUserDevices(userId);
+    return later(devices[userId]);
+  },
+  signOutDevices: async (userId, name, sessionId) => {
+    const d = (devices[userId] ??= D.demoUserDevices(userId));
+    const gone = d.sessions.filter((x) => !sessionId || x.id === sessionId);
+    d.sessions = d.sessions.filter((x) => !gone.includes(x));
+    for (const x of gone) d.history.unshift({ ...x, kind: "signed_out_remote", at: now(), times: 1, byDevice: "admin" });
+    log("user.sign_out", "user", userId, name, sessionId ? "Signed out of one device" : `Signed out of every device (${gone.length})`);
+    return later(gone.length, 250);
+  },
+
   players: () => later(D.demoPlayers),
   savePlayer: async (p) => {
     const existing = D.demoPlayers.find((x) => x.id === p.id);

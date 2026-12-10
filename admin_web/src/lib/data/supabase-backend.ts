@@ -18,8 +18,10 @@ import type {
   Player,
   Stream,
   Team,
+  SignInEvent,
   Tournament,
   Transaction,
+  UserSession,
 } from "./types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- rows from PostgREST are mapped right here */
@@ -78,7 +80,36 @@ const toMember = (r: Row): Member => ({
   monthlyFee: n(r.monthly_fee),
   joinedOn: s(r.joined_on),
   hasAccount: !!r.profile_id,
+  userId: r.profile_id ?? null,
   email: "",
+});
+
+const place = (r: Row) => [r.city, r.country].filter(Boolean).join(", ");
+const toSession = (r: Row): UserSession => ({
+  id: s(r.session_id),
+  deviceName: s(r.device_name),
+  platform: s(r.platform),
+  os: s(r.os),
+  appVersion: s(r.app_version),
+  method: s(r.method),
+  ip: s(r.ip),
+  place: place(r),
+  createdAt: r.created_at,
+  lastSeenAt: r.last_seen_at ?? null,
+  isNewDevice: !!r.is_new_device,
+  reviewed: !!r.reviewed,
+});
+const toSignIn = (r: Row): SignInEvent => ({
+  kind: s(r.kind),
+  at: r.at,
+  deviceName: s(r.device_name),
+  platform: s(r.platform),
+  method: s(r.method),
+  ip: s(r.ip),
+  place: place(r),
+  isNewDevice: !!r.is_new_device,
+  times: n(r.times) || 1,
+  byDevice: s(r.by_device),
 });
 
 const MATCH_COLS =
@@ -270,6 +301,18 @@ export function supabaseBackend(db: SupabaseClient): Backend {
       const r = await q<Row | null>(db.from("club_members").select("name, clubs(name)").eq("id", id).maybeSingle());
       await del("club_members", id);
       await log("member.delete", { type: "member", id, name: s(r?.name) }, s(r?.clubs?.name));
+    },
+    userDevices: async (userId) => {
+      const { data, error } = await db.rpc("admin_user_sessions", { p_user: userId });
+      // PGRST202: the sign-in security update isn't on this database yet.
+      if (error?.code === "PGRST202") return null;
+      if (error) throw Object.assign(new Error(error.message), { code: error.code });
+      return { sessions: ((data as Row)?.sessions ?? []).map(toSession), history: ((data as Row)?.history ?? []).map(toSignIn) };
+    },
+    signOutDevices: async (userId, name, sessionId) => {
+      const ended = n(await rpc("admin_end_user_sessions", { p_user: userId, p_session: sessionId ?? null }));
+      await log("user.sign_out", { type: "user", id: userId, name }, sessionId ? "Signed out of one device" : `Signed out of every device (${ended})`);
+      return ended;
     },
     players: async () =>
       (await q(db.from("players").select("*, clubs(name), teams(name)").neq("status", "merged").order("created_at", { ascending: false }).limit(LIMIT))).map(

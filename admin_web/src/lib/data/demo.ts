@@ -13,11 +13,14 @@ import type {
   PayInfo,
   Plan,
   Player,
+  SignInEvent,
   SiteSettings,
   Stream,
   Team,
   Tournament,
   Transaction,
+  UserDevices,
+  UserSession,
 } from "./types";
 
 /**
@@ -232,21 +235,77 @@ export const demoMatches: Match[] = Array.from({ length: 42 }, (_, i) => {
   };
 });
 
-export const demoMembers: Member[] = demoClubs.flatMap((c, ci) =>
-  Array.from({ length: Math.min(c.members, 30) }, (_, i) => ({
-    id: id(`mem${ci}`, i),
-    clubId: c.id,
-    clubName: c.name,
-    name: i === 0 ? c.ownerName : PEOPLE[(ci * 3 + i) % PEOPLE.length],
-    phone: `03${int(0, 4)}${int(1, 9)} ${int(1000000, 9999999)}`,
-    role: i === 0 ? "owner" : i === 1 ? "treasurer" : i === 2 ? "scorer" : rnd() < 0.15 ? "supporter" : "member",
-    status: rnd() < 0.9 ? "active" : "inactive",
-    monthlyFee: pick([500, 1000, 1500, 2000] as const),
-    joinedOn: ago(int(1, 300)).slice(0, 10),
-    hasAccount: i < 3 || rnd() < 0.55,
-    email: "",
-  })),
-);
+export const demoMembers: Member[] = demoClubs
+  .flatMap<Member>((c, ci) =>
+    Array.from({ length: Math.min(c.members, 30) }, (_, i) => ({
+      id: id(`mem${ci}`, i),
+      clubId: c.id,
+      clubName: c.name,
+      name: i === 0 ? c.ownerName : PEOPLE[(ci * 3 + i) % PEOPLE.length],
+      phone: `03${int(0, 4)}${int(1, 9)} ${int(1000000, 9999999)}`,
+      role: i === 0 ? "owner" : i === 1 ? "treasurer" : i === 2 ? "scorer" : rnd() < 0.15 ? "supporter" : "member",
+      status: rnd() < 0.9 ? "active" : "inactive",
+      monthlyFee: pick([500, 1000, 1500, 2000] as const),
+      joinedOn: ago(int(1, 300)).slice(0, 10),
+      hasAccount: i < 3 || rnd() < 0.55,
+      userId: null,
+      email: "",
+    })),
+  )
+  .map((m) => ({ ...m, userId: m.hasAccount ? `user_${m.id}` : null }));
+
+const DEVICES = [
+  { deviceName: "Galaxy A54", platform: "android", os: "Android 14", appVersion: "1.4.0" },
+  { deviceName: "Chrome on Windows", platform: "web", os: "Windows 11", appVersion: "" },
+  { deviceName: "Redmi Note 12", platform: "android", os: "Android 13", appVersion: "1.3.2" },
+];
+const PLACES = ["Lahore, PK", "Karachi, PK", "Islamabad, PK", "Faisalabad, PK"];
+
+/** Sample sign-in devices and history for one person (the same every time for the same person). */
+export function demoUserDevices(userId: string): UserDevices {
+  const seed = [...userId].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  const count = 1 + (seed % 3);
+  const at = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  const sessions: UserSession[] = Array.from({ length: count }, (_, i) => ({
+    id: `${userId}_s${i}`,
+    ...DEVICES[(seed + i) % DEVICES.length],
+    method: i === 1 ? "google" : "email",
+    ip: `39.${(seed >> 3) % 255}.${(seed >> 5) % 255}.${10 + i}`,
+    place: PLACES[(seed + i) % PLACES.length],
+    createdAt: at(60 * 24 * (20 - i * 6)),
+    lastSeenAt: at([7, 190, 60 * 26][i]),
+    isNewDevice: i === count - 1 && count > 1,
+    reviewed: !(i === count - 1 && count > 1 && seed % 2),
+  }));
+  const history: SignInEvent[] = [
+    ...sessions.map((x) => ({
+      kind: "signed_in",
+      at: x.createdAt,
+      deviceName: x.deviceName,
+      platform: x.platform,
+      method: x.method,
+      ip: x.ip,
+      place: x.place,
+      isNewDevice: x.isNewDevice,
+      times: 1,
+      byDevice: "",
+    })),
+    { kind: "code_sent", at: at(60 * 24 * 21), deviceName: "", platform: "", method: "email", ip: "", place: "", isNewDevice: false, times: 1, byDevice: "" },
+    {
+      kind: "signed_out",
+      at: at(60 * 24 * 30),
+      deviceName: "Galaxy A12",
+      platform: "android",
+      method: "email",
+      ip: "",
+      place: "Lahore, PK",
+      isNewDevice: false,
+      times: 1,
+      byDevice: "",
+    },
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  return { sessions, history };
+}
 
 export const demoPlans: Plan[] = [
   {

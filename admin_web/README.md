@@ -9,7 +9,7 @@ The back office for Cricket Club Manager, built on the same design system as the
 | Menu | Screens |
 |---|---|
 | Overview | Dashboard (active clubs, matches, new clubs, paying clubs, revenue, charts, what needs someone), Live now |
-| Clubs | Clubs (search, filters, CSV, bulk trial), a page per club (owner, plan, members, matches, tournaments, teams, payments, billing, notes; Give Pro, trial, record a payment, edit, suspend, delete), Members, Players, Teams |
+| Clubs | Clubs (search, filters, CSV, bulk trial), a page per club (owner, plan, members, matches, tournaments, teams, payments, billing, notes; Give Pro, trial, record a payment, edit, suspend, delete), Members (with their signed-in devices: sign out one or all, recent sign-ins), Players, Teams |
 | Cricket | Matches, Tournaments, Streams and cameras (Facebook viewers, stop a stream) |
 | Money | Payments to check (receipt, approve, reject), Billing history, Plans and prices, Payment accounts, Club fees and funds (void an entry) |
 | Operations | Announcements, Website and download link, Settings |

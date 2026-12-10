@@ -13,7 +13,8 @@ import { useClubOptions } from "@/lib/data/api";
  * Cancel / Save in the footer. `onSubmit` runs the write; the sheet closes
  * when it resolves and stays open (button stops spinning) when it throws
  * or returns false. With `readOnly` (a role that can look but not change)
- * the fields are disabled and the footer only offers Close.
+ * the fields are disabled and the footer only offers Close. `after` goes
+ * below the form, outside it (a section with its own buttons).
  */
 export function FormSheet({
   open,
@@ -27,6 +28,7 @@ export function FormSheet({
   children,
   danger,
   readOnly,
+  after,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -39,6 +41,7 @@ export function FormSheet({
   dialog?: boolean;
   danger?: React.ReactNode;
   readOnly?: boolean;
+  after?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const id = React.useId();
@@ -64,11 +67,14 @@ export function FormSheet({
     </>
   );
   const body = (
-    <form id={id} onSubmit={submit}>
-      <fieldset disabled={readOnly} className="min-w-0 space-y-4">
-        {children}
-      </fieldset>
-    </form>
+    <>
+      <form id={id} onSubmit={submit}>
+        <fieldset disabled={readOnly} className="min-w-0 space-y-4">
+          {children}
+        </fieldset>
+      </form>
+      {after && <div className="mt-6">{after}</div>}
+    </>
   );
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

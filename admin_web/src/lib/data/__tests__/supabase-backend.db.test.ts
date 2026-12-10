@@ -121,6 +121,24 @@ describe.skipIf(!PGRST)("Supabase backend on a local copy of the database", () =
     expect((await support.members()).some((x) => x.id === m.id)).toBe(false);
   });
 
+  it("devices: a member's sign-ins, signed out one by one or all at once", async () => {
+    // The club owner made the club in the app, so their member row has a sign-in.
+    const member = (await support.members()).find((x) => x.userId === PEOPLE.club);
+    expect(member).toMatchObject({ hasAccount: true, role: "owner" });
+    const d = await support.userDevices(PEOPLE.club);
+    if (process.env.DB_TEST_DEVICES) expect(d).not.toBeNull();
+    if (d === null) return; // the sign-in security functions aren't in this database's migrations (yet)
+    expect(d.sessions).toHaveLength(2);
+    await expect(billing.userDevices(PEOPLE.club)).rejects.toThrow(/not allowed/i);
+    expect(await support.signOutDevices(PEOPLE.club, "Club Person", d.sessions[0].id)).toBe(1);
+    expect((await support.userDevices(PEOPLE.club))!.sessions.map((x) => x.id)).toEqual([d.sessions[1].id]);
+    expect(await support.signOutDevices(PEOPLE.club, "Club Person")).toBe(1);
+    const after = (await support.userDevices(PEOPLE.club))!;
+    expect(after.sessions).toEqual([]);
+    expect(after.history.filter((e) => e.kind === "signed_out_remote")).toHaveLength(2);
+    expect((await owner.auditLog()).filter((a) => a.action === "user.sign_out")).toHaveLength(2);
+  });
+
   it("teams and players: colours round-trip, players move teams", async () => {
     await support.saveTeam({ clubId: lions, name: "Lions B", shortName: "LIB", color: "#c0392b", isOwn: true });
     const t = (await support.teams()).find((x) => x.name === "Lions B")!;

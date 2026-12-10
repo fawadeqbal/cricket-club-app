@@ -41,7 +41,47 @@ export interface Member {
   monthlyFee: number;
   joinedOn: string;
   hasAccount: boolean;
+  /** Their sign-in (auth user id) when they joined the app. */
+  userId: string | null;
   email: string;
+}
+
+/** A device someone is signed in on, from the app's sign-in security. */
+export interface UserSession {
+  id: string;
+  deviceName: string;
+  platform: string;
+  os: string;
+  appVersion: string;
+  /** How they signed in: email code, Google, … */
+  method: string;
+  ip: string;
+  /** "Lahore, PK" when the address could be placed. */
+  place: string;
+  createdAt: string;
+  lastSeenAt: string | null;
+  isNewDevice: boolean;
+  /** They confirmed a new device was theirs. */
+  reviewed: boolean;
+}
+
+export interface SignInEvent {
+  kind: "signed_in" | "signed_out" | "signed_out_remote" | "not_me" | "code_sent" | "wrong_code" | (string & {});
+  at: string;
+  deviceName: string;
+  platform: string;
+  method: string;
+  ip: string;
+  place: string;
+  isNewDevice: boolean;
+  times: number;
+  /** Who ended it, for a sign-out from elsewhere ("admin" when it was the panel). */
+  byDevice: string;
+}
+
+export interface UserDevices {
+  sessions: UserSession[];
+  history: SignInEvent[];
 }
 
 export interface Match {

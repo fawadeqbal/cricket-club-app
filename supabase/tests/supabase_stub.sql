@@ -27,6 +27,21 @@ create table auth.users (
 );
 grant select on auth.users to service_role;
 
+-- Like Supabase's: one row per sign-in (the JWT's session_id).
+create table auth.sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users on delete cascade,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now(),
+  factor_id uuid,
+  aal text,
+  not_after timestamptz,
+  refreshed_at timestamp,
+  user_agent text,
+  ip inet,
+  tag text
+);
+
 -- Like Supabase: PostgREST puts the JWT claims in request.jwt.claims.
 create function auth.uid() returns uuid language sql stable as $$
   select nullif(coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''),

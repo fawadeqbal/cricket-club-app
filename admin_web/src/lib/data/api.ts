@@ -44,6 +44,7 @@ export const keys = {
   site: ["site"] as const,
   team: ["team"] as const,
   audit: ["audit"] as const,
+  devices: ["devices"] as const,
 };
 
 /** Everything a club change can show up in. */

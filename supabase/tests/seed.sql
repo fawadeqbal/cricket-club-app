@@ -63,6 +63,10 @@ select id, name || '@test.local', case name when 'club' then '+923001234567' end
 from t.ids;
 insert into platform_admins (user_id, role) values
   (t.id('owner'), 'owner'), (t.id('billing'), 'billing'), (t.id('support'), 'support');
+-- the club user is signed in on two devices
+insert into auth.sessions (user_id, user_agent, ip, created_at, updated_at) values
+  (t.id('club'), 'Dart/3.10 (dart:io)', '39.32.10.4', now() - interval '20 days', now() - interval '5 minutes'),
+  (t.id('club'), 'Mozilla/5.0 Chrome/140', '39.32.10.9', now() - interval '2 days', now() - interval '3 hours');
 
 -- --------------------------------------------- a club, made in the app
 set role authenticated;

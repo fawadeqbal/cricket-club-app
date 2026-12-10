@@ -85,4 +85,19 @@ describe("sample data backend", () => {
     expect(demoMembers).toHaveLength(before);
     expect(demoAudit.slice(0, 3).map((a) => a.action)).toEqual(["member.delete", "member.update", "member.add"]);
   });
+
+  it("lists a member's devices and signs them out", async () => {
+    const m = demoMembers.find((x) => x.userId)!;
+    const d = (await demoBackend.userDevices(m.userId!))!;
+    expect(d.sessions.length).toBeGreaterThan(0);
+    expect(await demoBackend.userDevices(m.userId!)).toEqual(d); // the same devices every time
+    expect(await demoBackend.signOutDevices(m.userId!, m.name, d.sessions[0].id)).toBe(1);
+    expect((await demoBackend.userDevices(m.userId!))!.sessions).toHaveLength(d.sessions.length - 1);
+    await demoBackend.signOutDevices(m.userId!, m.name);
+    const after = (await demoBackend.userDevices(m.userId!))!;
+    expect(after.sessions).toEqual([]);
+    expect(after.history[0]).toMatchObject({ kind: "signed_out_remote", byDevice: "admin" });
+    expect(demoAudit[0]).toMatchObject({ action: "user.sign_out", targetName: m.name });
+    expect(demoMembers.filter((x) => !x.hasAccount).every((x) => x.userId === null)).toBe(true);
+  });
 });
