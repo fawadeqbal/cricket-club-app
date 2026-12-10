@@ -52,16 +52,77 @@ void main() {
     await tapText(t, 'Use 3 selected');
     expect(db.fbChosen, ['100012345678901', '104729388812345', '104729388855555']);
 
-    // Closing the tab changes nothing and says nothing.
+    // Closing the tab: a sheet says why Facebook may not have loaded (a
+    // network's Data mode on mobile data). Closing it changes nothing.
     db.fbChosen = null;
     answer = 'cancel';
     await tapText(t, 'Continue with Facebook');
     expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Facebook didn\'t load?'), findsOneWidget);
+    check(t, 'not loaded');
+    await tapText(t, 'Close');
+    expect(find.text('Facebook didn\'t load?'), findsNothing);
     expect(db.fbChosen, isNull);
+
+    // Try again from it: the tab opens again, and this time Facebook is done.
+    urls.clear();
+    await tapText(t, 'Continue with Facebook');
+    answer = 'com.cricketclubmanager.app://facebook?choice=c1';
+    await tapText(t, 'Try again');
+    expect(urls, hasLength(2));
+    await tapText(t, 'Use 4 selected');
+    expect(db.fbChosen, hasLength(4));
+
+    // Or log in on another device: a code and the link, and this phone
+    // carries on by itself once Facebook is done there.
+    db.fbChosen = null;
+    db.fbResults = [
+      {'state': 'waiting'},
+      {'state': 'ok', 'choice': 'c1'},
+    ];
+    urls.clear();
+    final other = find.text('Facebook won\'t load? Log in on another device');
+    await t.ensureVisible(other);
+    await t.pump();
+    await t.tap(other);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Log in on another device'), findsOneWidget);
+    expect(find.text('Waiting for Facebook on the other device…'), findsOneWidget);
+    check(t, 'elsewhere');
+    await t.pump(const Duration(seconds: 3)); // still waiting
+    expect(find.text('Waiting for Facebook on the other device…'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3)); // done there
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Waiting for Facebook on the other device…'), findsNothing);
+    expect(urls, isEmpty, reason: 'no tab on this phone');
+    await tapText(t, 'Use 4 selected');
+    expect(db.fbChosen, hasLength(4));
 
     // Facebook refused: the reason shows.
     answer = 'com.cricketclubmanager.app://facebook?error=Facebook%20said%3A%20no';
     await tapText(t, 'Continue with Facebook');
     expect(find.text('Facebook login didn\'t finish. Facebook said: no'), findsOneWidget);
+  });
+
+  testWidgets('the Facebook help sheets fit in Urdu', (t) async {
+    await boot(t, lang: 'ur', width: 990);
+    nav(t).push(MaterialPageRoute(
+        builder: (_) => const Scaffold(body: Align(alignment: Alignment.bottomCenter, child: FbNotLoadedSheet()))));
+    await t.pumpAndSettle();
+    check(t, 'ur not loaded');
+    nav(t).push(MaterialPageRoute(
+        builder: (_) => Scaffold(
+            body: Align(
+                alignment: Alignment.bottomCenter,
+                child: FbElsewhereSheet(
+                    url: 'https://example.org/functions/v1/fb-oauth?state=state1.r',
+                    result: () async => {'state': 'waiting'})))));
+    await t.pump(const Duration(milliseconds: 500));
+    check(t, 'ur elsewhere');
+    nav(t).pop();
+    nav(t).pop();
+    await t.pump(const Duration(seconds: 1));
   });
 }

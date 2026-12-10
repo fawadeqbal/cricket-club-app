@@ -114,40 +114,88 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
     final r = repo;
     if (r == null || _busy || !await requirePro(context, 'live_stream')) return;
     setState(() => _busy = true);
+    var closed = false;
     try {
       final state = await r.fbConnectStart();
       if (state == null || state.isEmpty) throw StateError('no code');
-      final String back;
+      String? back;
       try {
         back = await FacebookLiveScreen.login(r.fbConnectUrl(state), fresh: fresh);
       } on PlatformException catch (e) {
-        if (e.code == 'CANCELED') return; // closed the tab
-        rethrow;
+        if (e.code != 'CANCELED') rethrow;
+        closed = true; // closed the tab before Facebook was done
       }
-      final q = Uri.parse(back).queryParameters;
-      final err = q['error'];
-      if (err != null) {
-        if (err != 'cancelled' && mounted) _say(context.tr('fbl_login_failed', {'reason': err}));
-        return;
+      if (back != null) {
+        final q = Uri.parse(back).queryParameters;
+        final err = q['error'];
+        if (err != null) {
+          if (err != 'cancelled' && mounted) _say(context.tr('fbl_login_failed', {'reason': err}));
+        } else {
+          await _pick(q['choice'] ?? '');
+        }
       }
-      final choice = q['choice'] ?? '';
-      final opts = await r.fbConnectOptions(choice);
+    } catch (e) {
+      debugPrint('facebook connect failed: $e');
+      if (mounted) toast(context, context.tr('fbl_connect_failed'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (closed && mounted) await _notLoaded(fresh: fresh);
+  }
+
+  /// After a login: the owner ticks what to use from what Facebook offered.
+  Future<void> _pick(String choice) async {
+    final r = repo!;
+    final opts = await r.fbConnectOptions(choice);
+    if (!mounted) return;
+    if (opts == null || opts['state'] != 'ok') {
+      _say(context.tr('fbl_login_expired'));
+      return;
+    }
+    final ids = await showAppSheet<List<String>>(context, FbChooseSheet(options: opts));
+    if (ids == null) return; // closed: nothing changes
+    final done = await r.fbConnectChoose(choice, ids);
+    if (done?['state'] != 'ok') {
+      if (mounted) _say(context.tr('fbl_login_expired'));
+      return;
+    }
+    await _load();
+    if (mounted) toast(context, context.tr('fbl_saved_n', {'n': ids.length}));
+  }
+
+  /// The tab was closed before Facebook was done. Often its page never
+  /// loaded: on mobile data some networks open Facebook in their own "Data
+  /// mode" or "Free mode", and the login stays blank. Try again (on Wi-Fi),
+  /// or log in on another device.
+  Future<void> _notLoaded({bool fresh = false}) async {
+    final act = await showAppSheet<String>(context, const FbNotLoadedSheet());
+    if (!mounted) return;
+    if (act == 'retry') await _connect(fresh: fresh);
+    if (act == 'elsewhere') await _connectElsewhere();
+  }
+
+  /// The same login on another phone or a computer: a code to scan or a link
+  /// to send, while this phone waits for Facebook to be done there.
+  Future<void> _connectElsewhere() async {
+    final r = repo;
+    if (r == null || _busy || !await requirePro(context)) return;
+    setState(() => _busy = true);
+    try {
+      final state = await r.fbConnectStart();
+      if (state == null || state.isEmpty) throw StateError('no code');
       if (!mounted) return;
-      if (opts == null || opts['state'] != 'ok') {
+      final choice = await showAppSheet<String>(
+        context,
+        FbElsewhereSheet(url: r.fbConnectElsewhereUrl(state), result: () => r.fbConnectResult(state)),
+      );
+      if (!mounted || choice == null) return; // closed: nothing changes
+      if (choice.isEmpty) {
         _say(context.tr('fbl_login_expired'));
         return;
       }
-      final ids = await showAppSheet<List<String>>(context, FbChooseSheet(options: opts));
-      if (ids == null) return; // closed: nothing changes
-      final done = await r.fbConnectChoose(choice, ids);
-      if (done?['state'] != 'ok') {
-        if (mounted) _say(context.tr('fbl_login_expired'));
-        return;
-      }
-      await _load();
-      if (mounted) toast(context, context.tr('fbl_saved_n', {'n': ids.length}));
+      await _pick(choice);
     } catch (e) {
-      debugPrint('facebook connect failed: $e');
+      debugPrint('facebook connect elsewhere failed: $e');
       if (mounted) toast(context, context.tr('fbl_connect_failed'));
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -304,7 +352,14 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
       _continueButton(),
       const SizedBox(height: 10),
       Text(context.tr('fbl_one_login'), style: T.help, textAlign: TextAlign.center),
-      const SizedBox(height: 20),
+      const SizedBox(height: 4),
+      Center(
+        child: TextButton(
+          onPressed: _busy ? null : _connectElsewhere,
+          child: Text(context.tr('fbl_elsewhere_link'), textAlign: TextAlign.center),
+        ),
+      ),
+      const SizedBox(height: 12),
       _lockLine(context.tr('fbl_connect_safe')),
     ]);
   }
@@ -538,6 +593,141 @@ class _Dot extends StatelessWidget {
 
 /// After Facebook Login: the account's profile and pages with tick boxes.
 /// Pops the ticked ids (an empty list stops using all of them), or null.
+/// After the Facebook tab was closed early: why its page may not load, and
+/// two ways on. Pops 'retry', 'elsewhere' or nothing.
+class FbNotLoadedSheet extends StatelessWidget {
+  const FbNotLoadedSheet({super.key});
+
+  Widget _tip(IconData icon, String text) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, size: 20, color: C.g700),
+        const SizedBox(width: 10),
+        Expanded(child: Text(text, style: T.inter(14, 500, C.ink).copyWith(height: 1.4))),
+      ]);
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(context.tr('fbl_stuck_title'), style: T.h2),
+            const SizedBox(height: 6),
+            Text(context.tr('fbl_stuck_body'), style: T.sub),
+            const SizedBox(height: 16),
+            _tip(Icons.wifi_rounded, context.tr('fbl_stuck_wifi')),
+            const SizedBox(height: 12),
+            _tip(Icons.devices_rounded, context.tr('fbl_stuck_other')),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: fbBlue, minimumSize: const Size.fromHeight(48)),
+              onPressed: () => Navigator.pop(context, 'retry'),
+              icon: const Icon(Icons.refresh_rounded),
+              label: Text(context.tr('fbl_try_again')),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              onPressed: () => Navigator.pop(context, 'elsewhere'),
+              icon: const Icon(Icons.qr_code_2_rounded),
+              label: Text(context.tr('fbl_elsewhere')),
+            ),
+            const SizedBox(height: 4),
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('close'))),
+          ]),
+        ),
+      );
+}
+
+/// Facebook Login on another device: a code to scan and the link to copy or
+/// send, while this phone asks every few seconds whether Facebook is done
+/// there. Pops the choice code, or '' when the login expired.
+class FbElsewhereSheet extends StatefulWidget {
+  final String url;
+  final Future<Map<String, dynamic>?> Function() result;
+  final Duration every;
+  const FbElsewhereSheet({super.key, required this.url, required this.result, this.every = const Duration(seconds: 3)});
+
+  @override
+  State<FbElsewhereSheet> createState() => _FbElsewhereSheetState();
+}
+
+class _FbElsewhereSheetState extends State<FbElsewhereSheet> {
+  Timer? _timer;
+  bool _asking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(widget.every, (_) => _ask());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _ask() async {
+    if (_asking) return;
+    _asking = true;
+    try {
+      final r = await widget.result();
+      if (!mounted) return;
+      if (r?['state'] == 'ok' && r?['choice'] is String) {
+        _timer?.cancel();
+        Navigator.pop(context, r!['choice'] as String);
+      } else if (r?['state'] == 'expired') {
+        _timer?.cancel();
+        Navigator.pop(context, '');
+      }
+    } catch (_) {
+      // No signal for a moment: ask again on the next tick.
+    } finally {
+      _asking = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(context.tr('fbl_elsewhere'), style: T.h2),
+            const SizedBox(height: 6),
+            Text(context.tr('fbl_elsewhere_body'), style: T.sub),
+            const SizedBox(height: 16),
+            Center(child: SizedBox(width: 200, height: 200, child: CustomPaint(painter: QrPainter(widget.url)))),
+            const SizedBox(height: 16),
+            Row(children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: widget.url));
+                    toast(context, context.tr('link_copied'));
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: Text(context.tr('copy')),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => ExportService.shareText(widget.url),
+                  icon: const Icon(Icons.share_rounded, size: 18),
+                  label: Text(context.tr('share_link')),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 16),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+              const SizedBox(width: 10),
+              Flexible(child: Text(context.tr('fbl_elsewhere_wait'), style: T.sub)),
+            ]),
+          ]),
+        ),
+      );
+}
+
 class FbChooseSheet extends StatefulWidget {
   final Map<String, dynamic> options;
   const FbChooseSheet({super.key, required this.options});
