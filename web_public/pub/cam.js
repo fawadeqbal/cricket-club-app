@@ -6,8 +6,10 @@
  *    (WHIP) to the club's relay server, which passes it on to Facebook;
  *  - every 1.5 s calls camera_report(), which tells the scorer how the stream
  *    is going and brings back the strip whenever the scorer taps a ball;
- *  - reconnects by itself until someone presses End stream, here or in the
- *    scorer's app.
+ *  - reconnects by itself until the scorer ends the stream in the app.
+ *    Only the scorer starts and ends the stream: with the studio on, this
+ *    page sends its picture once the scorer has tapped Go live, and has no
+ *    Go live or End stream button of its own.
  * The page never sees the Facebook stream key: only the relay can ask for it.
  */
 (function () {
@@ -117,6 +119,9 @@
     stats: { kbps: 0, height: 0, fps: 0, limit: '' }, maxHeight: 0,
     relay: {}, reportOk: 0, reportErr: 0,
     endedBy: null, battery: null, backAt: 0,
+    // Whether the scorer has gone live, from camera_report: undefined until
+    // it answers, null when the server is too old to say.
+    aired: undefined,
     // Club camera: a 12-character link the filming phone keeps. It waits on
     // the Ready screen and joins each match's link by itself.
     club: '', clubInfo: null, joining: false, done: {}, last: null, soundOff: false
@@ -187,8 +192,20 @@
     if (!S.studio) ctx.drawImage(ovl, 0, 0);
   }
 
-  S.studio = false;
-  rpc('camera_studio', {}).then(function (on) { S.studio = on === true; }).catch(function () {});
+  S.studio = null; // unknown until the server says
+  rpc('camera_studio', {}).then(function (on) {
+    if (S.studio == null) { S.studio = on === true; render(); }
+  }).catch(function () {});
+
+  // With the studio on, the scorer starts the stream in the app and this
+  // page follows: it sends its picture from then on. Without the studio
+  // (or a server too old to say) the picture is the stream, so the page
+  // keeps its own Go live.
+  function follows() { return S.studio !== false && S.aired !== null; }
+  function follow() {
+    if (!follows() || !S.aired || !camStream || !S.info || !S.info.relay) return;
+    if (S.screen === 'setup' || (S.club && S.screen === 'ready' && S.token)) goLive();
+  }
 
   // 30 frames a second while the page is showing. A hidden page keeps
   // drawing about once a second, so the stream doesn't stop dead.
@@ -433,8 +450,13 @@
           else show(d.device.status === 'waiting' ? 'approve' : 'removed');
           return;
         }
-        if (!d || d.state === 'missing') { if (S.club) end('scorer'); else show('missing'); return; }
-        if (d.state === 'ended') { if (S.screen === 'live') end('scorer'); return; }
+        if (!d || d.state === 'missing') {
+          if (S.club) { if (S.screen === 'live') end('scorer'); else dropJoin(); } else show('missing');
+          return;
+        }
+        if (d.state === 'ended') { if (S.screen === 'live') end('scorer'); else if (S.club) dropJoin(); return; }
+        if (typeof d.studio === 'boolean') S.studio = d.studio;
+        S.aired = typeof d.on_air === 'boolean' ? d.on_air : null;
         var redraw = false;
         if (d.overlay && d.overlay_seq !== S.seq) { S.overlay = d.overlay; S.seq = d.overlay_seq; S.overlayAt = Date.now(); redraw = true; }
         if (typeof d.show_strip === 'boolean' && d.show_strip !== S.strip) { S.strip = d.show_strip; redraw = true; }
@@ -444,6 +466,8 @@
         S.relay = d.relay || {};
         if (d.stop && S.screen === 'live') end('scorer');
         else if (d.stop && S.screen === 'setup') show('ended');
+        else if (d.stop && S.club) dropJoin();
+        else follow();
         render();
       })
       .catch(function () { S.reportErr = Date.now(); render(); })
@@ -534,7 +558,6 @@
     if (!b) return;
     var a = b.getAttribute('data-act');
     if (a === 'live') goLive();
-    else if (a === 'end') { if (window.confirm('End the stream? The video on Facebook stops.')) end('me'); }
     else if (a === 'mic') setMic(!S.mic);
     else if (a === 'flip') flip();
     else if (a === 'strip') { S.strip = !S.strip; drawOverlay(); render(); }
@@ -568,7 +591,8 @@
           openCamera().then(arm);
         }
         var l = d.link;
-        if (l && l.token && S.screen === 'ready' && !S.done[l.token]) clubJoin(l);
+        if (S.screen === 'ready' && S.token && !S.joining && (!l || l.token !== S.token)) dropJoin();
+        if (l && l.token && S.screen === 'ready' && !S.token && !S.done[l.token]) clubJoin(l);
         render();
       })
       .catch(function () {
@@ -610,8 +634,22 @@
       S.strip = d.show_strip !== false; S.popups = d.show_popups !== false;
       document.title = 'Camera · ' + (d.title || 'Club Manager');
       drawOverlay();
-      goLive();
+      // Without the studio the picture is the stream: go now. With it, wait
+      // for the scorer's Go live (the next report says).
+      if (S.studio === false) goLive(); else report();
     }).catch(function () {}).then(function () { S.joining = false; render(); });
+  }
+
+  // The match's link went away before the scorer went live: back to Ready
+  // without it.
+  function dropJoin() {
+    if (!S.token || S.screen !== 'ready') return;
+    S.done[S.token] = true;
+    S.token = ''; S.info = null; S.aired = undefined;
+    S.overlay = null; S.seq = -1;
+    document.title = ((S.clubInfo && S.clubInfo.club) || 'Club') + ' camera';
+    drawOverlay();
+    render();
   }
 
   // A match ended (by the scorer, by its result, or here): back to Ready,
@@ -624,7 +662,7 @@
     S.done[tok] = true;
     rpc('camera_report', { p_token: tok, p_state: 'ended', p_camera: cameraInfo(), p_seq: S.seq }).catch(function () {});
     S.last = { by: by, onAir: S.onAir, score: S.overlay ? scoreLine() : '', title: (S.info && S.info.title) || '' };
-    S.token = ''; S.info = null; S.endedBy = by;
+    S.token = ''; S.info = null; S.endedBy = by; S.aired = undefined;
     S.phase = 'idle'; S.attempt = 0; S.reconnects = 0; S.everLive = false;
     S.liveSince = 0; S.onAir = 0; S.lastLiveAt = 0; S.retryAt = 0; S.lastError = '';
     S.overlay = null; S.seq = -1; S.maxHeight = 0; S.relay = {};
@@ -700,16 +738,16 @@
         h += '<span class="badge wait">Connecting…</span>';
       }
     } else if (S.screen === 'ready') {
-      h += '<span class="pill">' + (camStream ? 'Ready · goes live when the match starts' : 'Allow the camera') + '</span>';
+      h += '<span class="pill">' + (!camStream ? 'Allow the camera' : S.studio === false ? 'Ready · goes live when the match starts'
+        : 'Ready · films when the scorer goes live') + '</span>';
     } else {
-      h += '<span class="pill">Not live yet</span>';
+      h += '<span class="pill">' + (follows() && camStream ? 'Ready · films when the scorer goes live' : 'Not live yet') + '</span>';
     }
     h += '</div><div class="hud-btns">';
     if (S.screen === 'live') {
       h += '<button type="button" class="rb" data-act="mic" aria-label="' + (S.mic ? 'Mute microphone' : 'Turn microphone on') + '">' + icon(S.mic ? 'mic' : 'micOff') + '</button>' +
-        '<button type="button" class="rb" data-act="flip" aria-label="Switch camera">' + icon('flip') + '</button>' +
-        '<button type="button" class="btn danger end" data-act="end">' + icon('stop', 's') + 'End stream</button>';
-    } else if (S.screen === 'setup') {
+        '<button type="button" class="rb" data-act="flip" aria-label="Switch camera">' + icon('flip') + '</button>';
+    } else if (S.screen === 'setup' && !follows() && S.aired !== undefined) {
       var ready = !!camStream && !!(S.info && S.info.relay);
       h += '<button type="button" class="btn danger end" data-act="live"' + (ready ? '' : ' disabled') + '>● Go live</button>';
     }
@@ -753,8 +791,17 @@
       '<div class="ck"><span class="dot ' + (S.overlay ? 'ok' : 'wait') + '"></span><span>' + (S.overlay ? 'Score connected · ' + esc(scoreLine()) : 'Score appears when the scorer taps a ball') + '</span></div>' +
       batteryLine() + '</div>';
     h += '<div class="grow"></div>';
-    h += '<button type="button" class="btn danger block golive" data-act="live"' + (ready ? '' : ' disabled') + '>● Go live on Facebook</button>';
-    h += '<div class="fine">Keep this page open. The screen stays on while live.</div>';
+    if (S.aired === undefined) {
+      h += '<div class="ready off"><span class="pulse"></span><div><b>Connecting to the scorer…</b><div>Keep this page open.</div></div></div>';
+    } else if (follows()) {
+      h += '<div class="ready' + (ready ? '' : ' off') + '"><span class="pulse"></span><div><b>' + (ready ? 'Ready' : 'Not ready yet') + '</b><div>' +
+        (ready ? 'Your picture goes out by itself when the scorer goes live in the app.' : 'Allow the camera, then keep this page open.') +
+        '</div></div></div>';
+      h += '<div class="fine">Only the scorer starts and ends the stream. Keep this page open.</div>';
+    } else {
+      h += '<button type="button" class="btn danger block golive" data-act="live"' + (ready ? '' : ' disabled') + '>● Go live on Facebook</button>';
+      h += '<div class="fine">Keep this page open. The screen stays on while live.</div>';
+    }
     return h;
   }
 
@@ -783,8 +830,10 @@
     if (!c.relay) h += '<div class="note bad">' + icon('info') + '<span>Streaming from a web page isn\'t set up for this club yet.</span></div>';
     else if (!d) h += '<div class="note bad">' + icon('info') + '<span>Add your Facebook page in the app first: More › Facebook live.</span></div>';
     h += '<div class="ready' + (ok ? '' : ' off') + '"><span class="pulse"></span><div><b>' +
-      (S.joining ? 'Starting the match…' : ok ? 'Ready' : 'Not ready yet') + '</b><div>' +
-      (ok ? 'Goes live by itself when the scorer starts a match.' : 'Allow the camera, then keep this page open.') + '</div></div></div>';
+      (S.joining ? 'Starting the match…' : ok && S.token ? 'Ready for ' + esc((S.info && S.info.title) || 'the match') : ok ? 'Ready' : 'Not ready yet') + '</b><div>' +
+      (!ok ? 'Allow the camera, then keep this page open.'
+        : S.studio === false ? 'Goes live by itself when the scorer starts a match.'
+        : 'Films by itself when the scorer goes live in the app.') + '</div></div></div>';
     h += '<div class="note hint">' + icon('rotate') + '<span>Turn the phone sideways, then tap Full screen for the biggest picture.</span></div>';
     if (S.soundOff) h += '<button type="button" class="btn primary block" data-act="wake">' + icon('mic', 's') + 'Tap once to turn the sound on</button>';
     if (S.last) {
@@ -829,7 +878,9 @@
       (linkOk() ? esc(scoreLine()) : 'Can\'t reach the score right now') + '</div></div>';
     h += '<div class="btns"><button type="button" class="rb" data-act="mic" aria-label="' + (S.mic ? 'Mute microphone' : 'Turn microphone on') + '">' + icon(S.mic ? 'mic' : 'micOff') + '</button>' +
       '<button type="button" class="rb" data-act="flip" aria-label="Switch camera">' + icon('flip') + '</button></div>';
-    h += '<button type="button" class="btn danger block end" data-act="end">' + icon('stop', 's') + 'End stream</button>';
+    h += '<div class="fine">' + (S.studio === false
+      ? 'Only the scorer ends the stream, in the app. Keep this page open.'
+      : 'Only the scorer ends the stream, in the app. If this page closes, viewers see the score until a camera is back.') + '</div>';
     return h;
   }
   function retryText() {

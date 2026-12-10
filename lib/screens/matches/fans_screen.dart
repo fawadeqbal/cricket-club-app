@@ -64,30 +64,37 @@ class _FansScreenState extends State<FansScreen> {
                 _switch(context.tr('fans_show_viewers'), c.fanSettings.viewers, (v) => c.setFans(viewers: v)),
                 _switch(context.tr('fans_show_reactions'), c.fanSettings.reactions, (v) => c.setFans(reactions: v)),
                 _switch(context.tr('cam_popups'), l.popups, l.strip ? (v) => c.setStrip(popups: v) : null),
-                const SizedBox(height: 8),
-                Text(context.tr('fans_show_comments'), style: T.title),
-                const SizedBox(height: 8),
-                Segmented(
-                  options: [context.tr('fans_comments_all'), context.tr('fans_comments_picked'), context.tr('fans_comments_off')],
-                  index: switch (c.fanSettings.comments) { 'all' => 0, 'off' => 2, _ => 1 },
-                  onChanged: (i) => c.setFans(comments: const ['all', 'picked', 'off'][i]),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                    context.tr(switch (c.fanSettings.comments) {
-                      'all' => 'fans_comments_all_help',
-                      'off' => 'fans_comments_off_help',
-                      _ => 'fans_comments_picked_help',
-                    }),
-                    style: T.help),
-                const SizedBox(height: 20),
-                SectionLabel(context.tr('fans_latest')),
-                const SizedBox(height: 8),
-                _Comments(controller: c, fans: fans),
-                const SizedBox(height: 20),
-                SectionLabel(context.tr('fans_poll')),
-                const SizedBox(height: 8),
-                _Poll(controller: c, fans: fans, presets: widget.polls),
+                // A profile live gives only the counts: no comment text and
+                // no comment actions, so no comments or polls to run.
+                if (l.onProfile) ...[
+                  const SizedBox(height: 20),
+                  const _ProfileNote(),
+                ] else ...[
+                  const SizedBox(height: 8),
+                  Text(context.tr('fans_show_comments'), style: T.title),
+                  const SizedBox(height: 8),
+                  Segmented(
+                    options: [context.tr('fans_comments_all'), context.tr('fans_comments_picked'), context.tr('fans_comments_off')],
+                    index: switch (c.fanSettings.comments) { 'all' => 0, 'off' => 2, _ => 1 },
+                    onChanged: (i) => c.setFans(comments: const ['all', 'picked', 'off'][i]),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                      context.tr(switch (c.fanSettings.comments) {
+                        'all' => 'fans_comments_all_help',
+                        'off' => 'fans_comments_off_help',
+                        _ => 'fans_comments_picked_help',
+                      }),
+                      style: T.help),
+                  const SizedBox(height: 20),
+                  SectionLabel(context.tr('fans_latest')),
+                  const SizedBox(height: 8),
+                  _Comments(controller: c, fans: fans),
+                  const SizedBox(height: 20),
+                  SectionLabel(context.tr('fans_poll')),
+                  const SizedBox(height: 8),
+                  _Poll(controller: c, fans: fans, presets: widget.polls),
+                ],
               ],
             ),
     );
@@ -102,6 +109,26 @@ class _FansScreenState extends State<FansScreen> {
 }
 
 final _count = NumberFormat('#,##0', 'en');
+
+/// Why a profile live has no comments or polls here.
+class _ProfileNote extends StatelessWidget {
+  const _ProfileNote();
+
+  @override
+  Widget build(BuildContext context) => AppCard(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.info_outline, color: C.g700),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(context.tr('fans_profile_title'), style: T.title),
+              const SizedBox(height: 4),
+              Text(context.tr('fans_profile_note'), style: T.help),
+            ]),
+          ),
+        ]),
+      );
+}
 
 /// Watching now, reactions and comments, as Facebook last said.
 class _Counts extends StatelessWidget {

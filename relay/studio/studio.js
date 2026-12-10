@@ -66,13 +66,28 @@ const NAME = /^cam_([0-9A-Z]{10})$/;
 function log(...a) { console.log(new Date().toISOString().slice(11, 19), ...a); }
 function short(t) { return t.slice(0, 3) + '…'; }
 
-// Fonts the strip uses. The Dockerfile puts them in /app/fonts.
+// Fonts the strip uses. The Dockerfile puts them in /app/fonts. Each Inter
+// weight is registered as its own family ("Inter 500"): given the whole
+// family, the canvas picked thin italic faces and the text on the stream
+// was faint. Upright faces only; a missing weight takes the nearest one.
 const FONT_DIR = process.env.FONT_DIR || path.join(__dirname, 'fonts');
-try {
-  for (const f of fs.readdirSync(FONT_DIR)) {
-    if (/\.(ttf|otf)$/i.test(f)) GlobalFonts.registerFromPath(path.join(FONT_DIR, f));
+const INTER = { 400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold', 800: 'ExtraBold', 900: 'Black' };
+function registerFonts() {
+  const have = Object.keys(INTER).map(Number)
+    .filter((w) => fs.existsSync(path.join(FONT_DIR, `Inter-${INTER[w]}.otf`)));
+  if (!have.length) return log('fonts: no Inter in', FONT_DIR);
+  for (const w of Object.keys(INTER).map(Number)) {
+    const near = have.reduce((a, b) => (Math.abs(b - w) < Math.abs(a - w) ? b : a));
+    GlobalFonts.registerFromPath(path.join(FONT_DIR, `Inter-${INTER[near]}.otf`), `Inter ${w}`);
   }
-} catch (e) { log('fonts:', e.message); }
+  const grot = path.join(FONT_DIR, 'SpaceGrotesk.ttf');
+  for (const w of [500, 700]) {
+    if (fs.existsSync(grot)) GlobalFonts.registerFromPath(grot, `Space Grotesk ${w}`);
+  }
+  Strip.weightFamilies(true);
+  log(`fonts: Inter ${have.join('/')}`);
+}
+try { registerFonts(); } catch (e) { log('fonts:', e.message); }
 
 // ------------------------------------------------------------------ Supabase
 

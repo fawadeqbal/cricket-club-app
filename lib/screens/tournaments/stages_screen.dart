@@ -487,7 +487,7 @@ class _AddStageSheetState extends State<AddStageSheet> {
               alignment: AlignmentDirectional.centerStart,
             ),
             icon: const Icon(Icons.calendar_today, size: 18),
-            label: Text('${context.tr('starts')} ${DateFormat('EEE d MMM', s.lang).format(from)}'),
+            label: Text('${context.tr('stage_starts')} ${DateFormat('EEE d MMM', s.lang).format(from)}'),
             onPressed: () async {
               final now = DateTime.now();
               final d = await showDatePicker(

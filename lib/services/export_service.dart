@@ -64,7 +64,7 @@ class StatementData {
         if (e.partyType == PartyType.member) {
           final c = byMember[e.partyName] ?? (0, 0, 0);
           byMember[e.partyName] = switch (e.category) {
-            'Monthly fee' => (c.$1 + e.amount, c.$2, c.$3),
+            'Monthly fee' || 'Weekly fee' || 'Admission fee' => (c.$1 + e.amount, c.$2, c.$3),
             'Match fee' => (c.$1, c.$2 + e.amount, c.$3),
             _ => (c.$1, c.$2, c.$3 + e.amount),
           };

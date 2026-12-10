@@ -9,6 +9,7 @@ import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../money/dues_screen.dart';
+import '../money/fees_screen.dart';
 import '../money/fund_goals_screen.dart';
 import '../money/members_screen.dart';
 import '../money/statement_screen.dart';
@@ -63,6 +64,11 @@ class MoreScreen extends StatelessWidget {
         ListGroup(children: [
           ListRow(leading: const IconCircle(Icons.groups_outlined), title: context.tr('members'),
               onTap: () => open(const MembersScreen())),
+          ListRow(
+              leading: const IconCircle(Icons.tune),
+              title: context.tr('fees'),
+              subtitle: clubFeesLine(s.lang, s.club),
+              onTap: () => open(const FeesScreen())),
           ListRow(leading: const IconCircle(Icons.payments_outlined), title: context.tr('dues'),
               onTap: () => open(const DuesScreen())),
           ListRow(leading: const IconCircle(Icons.receipt_long_outlined), title: context.tr('club_statement'),

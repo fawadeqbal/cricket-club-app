@@ -174,7 +174,7 @@ class _MatchesScreenState extends State<MatchesScreen> {
       final d = DateTime(m.startsAt.year, m.startsAt.month, m.startsAt.day);
       if (d.isBefore(today)) return context.tr('overdue');
       if (d == today) return context.tr('today');
-      if (d.isBefore(weekEnd)) return context.tr('this_week');
+      if (d.isBefore(weekEnd)) return context.tr('section_this_week');
       if (d.isBefore(weekEnd.add(const Duration(days: 7)))) return context.tr('next_week');
       return context.tr('later');
     }

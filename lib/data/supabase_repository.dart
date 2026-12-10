@@ -405,7 +405,7 @@ class SupabaseRepository extends Repository {
       'id, token, match_id, destination_id, title, state, camera, camera_seen_at, relay, live_since, '
       'stop_requested, ended_at, created_at, overlay_seq, show_strip, show_popups, auto, end_at, fans, '
       'on_air_at, background, studio, note, director, director_name, director_seen_at, secure, approval, join_until, '
-      'poll:overlay->poll';
+      'poll:overlay->poll, dest:live_destinations(kind)';
 
   @override
   bool get supportsCameraLinks => true;
@@ -505,8 +505,15 @@ class SupabaseRepository extends Repository {
     _queue('club', c.id);
   }
 
-  Future<void> _pushClub(Club c) =>
-      db.from('clubs').update({'name': c.name, 'city': c.city}).eq('id', c.id);
+  Future<void> _pushClub(Club c) async {
+    try {
+      await db.from('clubs').update({'name': c.name, 'city': c.city, ...c.feesJson()}).eq('id', c.id);
+    } on PostgrestException catch (e) {
+      // A server without the fee columns yet (member_fees migration).
+      if (e.code != 'PGRST204') rethrow;
+      await db.from('clubs').update({'name': c.name, 'city': c.city}).eq('id', c.id);
+    }
+  }
 
   @override
   Future<void> saveMember(Member m) async {
@@ -514,8 +521,17 @@ class SupabaseRepository extends Repository {
     _queue('member', m.id);
   }
 
-  Future<void> _pushMember(Member m) =>
-      db.from('club_members').upsert({...m.toJson(), 'club_id': clubId});
+  Future<void> _pushMember(Member m) async {
+    final row = {...m.toJson(), 'club_id': clubId};
+    try {
+      await db.from('club_members').upsert(row);
+    } on PostgrestException catch (e) {
+      // A server without the fee columns yet (member_fees migration): save
+      // the rest of the member rather than nothing.
+      if (e.code != 'PGRST204') rethrow;
+      await db.from('club_members').upsert(row..removeWhere((k, _) => Member.feeColumns.contains(k)));
+    }
+  }
 
   @override
   Future<void> saveEntry(MoneyEntry e) async {

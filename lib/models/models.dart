@@ -13,23 +13,49 @@ class Club {
   String id, name, city;
   Plan plan;
   DateTime? trialEndsAt;
+
+  /// Club fees the owner sets on the Fees page. New members start with
+  /// these; each member can then have their own plan and amount.
+  int admissionFee;
+  FeePeriod newMemberPeriod;
+  int monthlyFee, weeklyFee;
   Club({
     required this.id,
     required this.name,
     this.city = '',
     this.plan = Plan.free,
     this.trialEndsAt,
+    this.admissionFee = 0,
+    this.newMemberPeriod = FeePeriod.monthly,
+    this.monthlyFee = 1000,
+    this.weeklyFee = 0,
   });
   bool get isPro =>
       plan == Plan.pro ||
       (trialEndsAt != null && trialEndsAt!.isAfter(DateTime.now()));
   String get initials => initialsOf(name);
+
+  /// The club amount for [p]: what a new member on that plan pays.
+  int feeFor(FeePeriod p) => switch (p) {
+        FeePeriod.monthly => monthlyFee,
+        FeePeriod.weekly => weeklyFee,
+        FeePeriod.none => 0,
+      };
+
+  /// The fee columns, as the server stores them.
+  Map<String, dynamic> feesJson() => {
+        'admission_fee_pkr': admissionFee,
+        'default_fee_period': newMemberPeriod.name,
+        'monthly_fee_pkr': monthlyFee,
+        'weekly_fee_pkr': weeklyFee,
+      };
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
         'city': city,
         'plan': plan.name,
         'trial_ends_at': trialEndsAt?.toIso8601String(),
+        ...feesJson(),
       };
   factory Club.fromJson(Map<String, dynamic> j) => Club(
         id: _s(j['id']),
@@ -37,6 +63,10 @@ class Club {
         city: _s(j['city']),
         plan: j['plan'] == 'pro' ? Plan.pro : Plan.free,
         trialEndsAt: j['trial_ends_at'] == null ? null : _d(j['trial_ends_at']),
+        admissionFee: _i(j['admission_fee_pkr']),
+        newMemberPeriod: j['default_fee_period'] == 'weekly' ? FeePeriod.weekly : FeePeriod.monthly,
+        monthlyFee: j.containsKey('monthly_fee_pkr') ? _i(j['monthly_fee_pkr']) : 1000,
+        weeklyFee: _i(j['weekly_fee_pkr']),
       );
 }
 
@@ -49,40 +79,110 @@ String initialsOf(String name) {
   return (parts.first[0] + parts.elementAt(1)[0]).toUpperCase();
 }
 
+/// How often a member pays the club. [none]: no regular fee.
+enum FeePeriod { monthly, weekly, none }
+
+/// One step in a member's fee timeline: from [from] on, they pay [amount]
+/// every [period]. The first plan's [from] is null: it starts on the day
+/// their fees begin (admission paid, or the day they joined when there is no
+/// admission fee).
+class FeePlan {
+  FeePeriod period;
+  int amount;
+  DateTime? from;
+
+  /// When the owner made this change.
+  DateTime? setOn;
+  FeePlan(this.period, this.amount, {this.from, this.setOn});
+
+  /// Pays something: a monthly or weekly plan with an amount.
+  bool get paying => period != FeePeriod.none && amount > 0;
+
+  Map<String, dynamic> toJson() => {
+        'period': period.name,
+        'amount': amount,
+        if (from != null) 'from': _day(from!),
+        if (setOn != null) 'set_on': _day(setOn!),
+      };
+  factory FeePlan.fromJson(Map<String, dynamic> j) => FeePlan(
+        FeePeriod.values.asNameMap()[j['period']] ?? FeePeriod.monthly,
+        _i(j['amount']),
+        from: j['from'] == null ? null : _d(j['from']),
+        setOn: j['set_on'] == null ? null : _d(j['set_on']),
+      );
+}
+
+String _day(DateTime d) => d.toIso8601String().substring(0, 10);
+
 class Member {
   String id, name, phone;
   Role role;
-  int monthlyFee;
   bool active;
   DateTime joinedOn;
+
+  /// Fee timeline, oldest first. Never empty.
+  List<FeePlan> plans;
+
+  /// Paid once when joining; 0 means no admission fee.
+  int admissionFee;
+  bool admissionWaived;
   Member({
     required this.id,
     required this.name,
     this.phone = '',
     this.role = Role.member,
-    this.monthlyFee = 1000,
+    int monthlyFee = 1000,
+    List<FeePlan>? plans,
+    this.admissionFee = 0,
+    this.admissionWaived = false,
     this.active = true,
     DateTime? joinedOn,
-  }) : joinedOn = joinedOn ?? DateTime(2026, 1, 1);
+  })  : plans = plans == null || plans.isEmpty
+            ? [FeePlan(monthlyFee > 0 ? FeePeriod.monthly : FeePeriod.none, monthlyFee)]
+            : plans,
+        joinedOn = joinedOn ?? DateTime(2026, 1, 1);
   String get initials => initialsOf(name);
+
+  /// Columns added by the member_fees migration.
+  static const feeColumns = {'fee_period', 'fee_plans', 'admission_fee', 'admission_waived'};
+
+  /// The newest plan, which may start later (a change the owner scheduled).
+  FeePlan get latestPlan => plans.last;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
         'phone': phone,
         'role': role.name,
-        'monthly_fee': monthlyFee,
+        // fee_period and monthly_fee mirror the newest plan, for older
+        // versions of the app; fee_plans is the whole timeline.
+        'fee_period': latestPlan.period.name,
+        'monthly_fee': latestPlan.period == FeePeriod.none ? 0 : latestPlan.amount,
+        'fee_plans': [for (final p in plans) p.toJson()],
+        'admission_fee': admissionFee,
+        'admission_waived': admissionWaived,
         'status': active ? 'active' : 'inactive',
-        'joined_on': joinedOn.toIso8601String().substring(0, 10),
+        'joined_on': _day(joinedOn),
       };
-  factory Member.fromJson(Map<String, dynamic> j) => Member(
-        id: _s(j['id']),
-        name: _s(j['name']),
-        phone: _s(j['phone']),
-        role: Role.values.asNameMap()[j['role']] ?? Role.member,
-        monthlyFee: _i(j['monthly_fee'] ?? 1000),
-        active: j['status'] != 'inactive',
-        joinedOn: _d(j['joined_on']),
-      );
+  factory Member.fromJson(Map<String, dynamic> j) {
+    final amount = _i(j['monthly_fee'] ?? 1000);
+    final saved = j['fee_plans'];
+    final period = FeePeriod.values.asNameMap()[j['fee_period']] ??
+        (amount > 0 ? FeePeriod.monthly : FeePeriod.none);
+    return Member(
+      id: _s(j['id']),
+      name: _s(j['name']),
+      phone: _s(j['phone']),
+      role: Role.values.asNameMap()[j['role']] ?? Role.member,
+      plans: saved is List && saved.isNotEmpty
+          ? [for (final p in saved) FeePlan.fromJson(Map<String, dynamic>.from(p as Map))]
+          : [FeePlan(period, amount)],
+      admissionFee: _i(j['admission_fee']),
+      admissionWaived: j['admission_waived'] == true,
+      active: j['status'] != 'inactive',
+      joinedOn: _d(j['joined_on']),
+    );
+  }
 }
 
 enum Direction { inflow, outflow }
@@ -91,6 +191,8 @@ enum PartyType { member, donor, sponsor, vendor, team, other }
 
 const incomeCategories = [
   'Monthly fee',
+  'Weekly fee',
+  'Admission fee',
   'Match fee',
   'Donation',
   'Sponsorship',

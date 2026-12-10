@@ -12,6 +12,7 @@ import '../models/models.dart';
 import '../public/public_card.dart';
 import '../stats/stats.dart';
 import '../tournament/bracket.dart';
+import 'fees.dart';
 import 'seed.dart' show newId;
 import 'local_repository.dart';
 import 'repository.dart';
@@ -19,12 +20,14 @@ import 'supabase_repository.dart';
 
 enum Stage { loading, welcome, signIn, chooseClub, ready, error }
 
+/// A member who owes something now, and what.
 class DueRow {
   final Member member;
-  final int unpaidMonths;
-  final int owed;
-  DueRow(this.member, this.unpaidMonths, this.owed);
-  bool get overdue => unpaidMonths > 1;
+  final FeeStatus status;
+  DueRow(this.member, this.status);
+  int get owed => status.owed;
+  int get unpaidMonths => status.monthsOwed;
+  bool get overdue => status.overdue;
 }
 
 class AppState extends ChangeNotifier {
@@ -211,10 +214,24 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// The club list saved on this phone at the last sign-in (for the role).
+  Future<List<(String, String, String)>> _savedClubs() async {
+    final raw = (await SharedPreferences.getInstance()).getString(_kMyClubs);
+    if (raw == null) return [];
+    try {
+      return [
+        for (final c in jsonDecode(raw) as List) ((c as List)[0] as String, c[1] as String, c[2] as String)
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
+
   Future<void> _pickClub(String? preferred) async {
     // Signed in before, and this phone has the club: open it straight away,
     // internet or not. The club list is checked in the background.
     if (preferred != null && await SupabaseRepository.hasCopy(preferred)) {
+      myClubs = await _savedClubs();
       await _open(SupabaseRepository(preferred));
       _checkStillMember(preferred);
       return;
@@ -357,6 +374,75 @@ class AppState extends ChangeNotifier {
       await savePlayers([pl]);
     }
   }
+
+  /// The owner changes what [m] pays: see [applyPlan].
+  Future<void> changeFeePlan(Member m, FeePlan plan) {
+    applyPlan(m, plan, feeStatusOf(m));
+    return saveMember(m);
+  }
+
+  /// The owner drops a fee change that hasn't started yet.
+  Future<void> cancelFeeChange(Member m) {
+    cancelUpcoming(m, feeStatusOf(m));
+    return saveMember(m);
+  }
+
+  /// The owner sets [m]'s admission fee, or waives it. A waived admission
+  /// starts the regular fee today.
+  Future<void> setAdmission(Member m, int amount, bool waived) {
+    final before = feeStatusOf(m);
+    m.admissionFee = amount;
+    if (waived && !m.admissionWaived && before.feesBegin == null) {
+      m.plans.first.from = DateTime.now();
+    }
+    m.admissionWaived = waived;
+    return saveMember(m);
+  }
+
+  /// Saves the club's fees. With [moveMembers], members who paid the old
+  /// club amount move to the new one when their current month or week ends.
+  Future<void> saveClubFees({
+    required int admission,
+    required FeePeriod newMemberPeriod,
+    required int monthly,
+    required int weekly,
+    bool moveMembers = false,
+  }) async {
+    final oldMonthly = club.monthlyFee, oldWeekly = club.weeklyFee;
+    if (moveMembers) {
+      for (final m in membersOnClubFee(FeePeriod.monthly, oldMonthly, monthly)) {
+        final st = feeStatusOf(m);
+        await changeFeePlan(m, FeePlan(FeePeriod.monthly, monthly,
+            from: defaultChangeStart(st, FeePeriod.monthly), setOn: DateTime.now()));
+      }
+      for (final m in membersOnClubFee(FeePeriod.weekly, oldWeekly, weekly)) {
+        final st = feeStatusOf(m);
+        await changeFeePlan(m, FeePlan(FeePeriod.weekly, weekly,
+            from: defaultChangeStart(st, FeePeriod.weekly), setOn: DateTime.now()));
+      }
+    }
+    club
+      ..admissionFee = admission
+      ..newMemberPeriod = newMemberPeriod
+      ..monthlyFee = monthly
+      ..weeklyFee = weekly;
+    notifyListeners();
+    return _after(repo!.saveClub(club));
+  }
+
+  /// Active members whose newest plan is [period] at the club amount [old],
+  /// when that amount changes to [now].
+  List<Member> membersOnClubFee(FeePeriod period, int old, int now) {
+    if (old == now || old <= 0) return [];
+    return data.members
+        .where((m) => m.active && m.latestPlan.period == period && m.latestPlan.amount == old)
+        .toList();
+  }
+
+  /// Active members on [period] with an amount of their own.
+  int membersWithOwnFee(FeePeriod period, int clubAmount) => data.members
+      .where((m) => m.active && m.latestPlan.period == period && m.latestPlan.amount != clubAmount)
+      .length;
 
   Future<void> saveGoal(FundGoal g) {
     _upsert(data.goals, g, (x) => x.id);
@@ -719,40 +805,66 @@ class AppState extends ChangeNotifier {
   List<MoneyEntry> get entriesNewestFirst =>
       List.of(data.entries)..sort((a, b) => b.date.compareTo(a.date));
 
-  bool paidFor(Member m, DateTime month) => liveEntries.any((e) =>
-      e.isIn &&
-      e.memberId == m.id &&
-      e.category == 'Monthly fee' &&
-      e.date.year == month.year &&
-      e.date.month == month.month);
+  /// Where [m] stands with the club's fees today (or on [on]).
+  FeeStatus feeStatusOf(Member m, [DateTime? on]) => feeStatus(m, data.entries, on ?? DateTime.now());
 
-  /// Dues for [month]: each active member with a fee who has not paid this
-  /// month, with how many of the last two months are unpaid.
+  /// The day dues for [month] are worked out on: today for this month, the
+  /// last day of an earlier month.
+  DateTime _duesDay(DateTime month) {
+    final now = DateTime.now();
+    final end = DateTime(month.year, month.month + 1, 0);
+    return end.isBefore(now) ? end : now;
+  }
+
+  /// Active members who owe anything (admission, weekly or monthly fees),
+  /// biggest amount first.
   List<DueRow> duesFor(DateTime month) {
-    final prev = DateTime(month.year, month.month - 1, 1);
-    final out = <DueRow>[];
-    for (final m in data.members.where((m) => m.active && m.monthlyFee > 0)) {
-      if (m.joinedOn.isAfter(DateTime(month.year, month.month + 1, 0))) continue;
-      if (paidFor(m, month)) continue;
-      var n = 1;
-      if (!m.joinedOn.isAfter(DateTime(prev.year, prev.month + 1, 0)) && !paidFor(m, prev)) n++;
-      out.add(DueRow(m, n, n * m.monthlyFee));
-    }
+    final day = _duesDay(month);
+    final out = <DueRow>[
+      for (final m in data.members.where((m) => m.active))
+        if (feeStatusOf(m, day) case final st when st.owes) DueRow(m, st),
+    ];
     out.sort((a, b) => b.owed.compareTo(a.owed));
     return out;
   }
 
-  int expectedFees(DateTime month) => data.members
-      .where((m) => m.active && m.monthlyFee > 0)
-      .fold<int>(0, (s, m) => s + m.monthlyFee);
+  /// Active members who pay something: a weekly or monthly fee, or an
+  /// admission fee that is still due.
+  int payingMembers(DateTime month) {
+    final day = _duesDay(month);
+    return data.members.where((m) {
+      if (!m.active) return false;
+      final st = feeStatusOf(m, day);
+      return st.owes || st.current.paying;
+    }).length;
+  }
 
+  /// Fees (monthly, weekly and admission) received in [month].
   int collectedFees(DateTime month) => liveEntries
       .where((e) =>
           e.isIn &&
-          e.category == 'Monthly fee' &&
+          feeCategories.contains(e.category) &&
           e.date.year == month.year &&
           e.date.month == month.month)
       .fold<int>(0, (s, e) => s + e.amount);
+
+  /// Acts as someone with this role, in tests.
+  @visibleForTesting
+  String? roleForTest;
+
+  /// The signed-in person's role in this club. On a phone without an
+  /// account (demo or local club) the person is the owner.
+  String? get myRole {
+    if (roleForTest != null) return roleForTest;
+    if (!connected) return 'owner';
+    for (final c in myClubs) {
+      if (c.$1 == club.id) return c.$3;
+    }
+    return null;
+  }
+
+  /// Only the owner sets fees. Others can still record payments.
+  bool get canEditFees => myRole == 'owner';
 
   int goalRaised(FundGoal g) =>
       liveEntries.where((e) => e.fundGoalId == g.id).fold<int>(0, (s, e) => s + e.amount);

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
+import 'strings_fees.dart';
 import 'strings_home.dart';
 import 'strings_live.dart';
 import 'strings_public.dart';
@@ -778,6 +779,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       statsStrings[lang]?[key] ??
       homeStrings[lang]?[key] ??
       scheduleStrings[lang]?[key] ??
+      feeStrings[lang]?[key] ??
       _strings['en']![key] ??
       teamStrings['en']![key] ??
       publicStrings['en']![key] ??
@@ -786,6 +788,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       statsStrings['en']![key] ??
       homeStrings['en']![key] ??
       scheduleStrings['en']![key] ??
+      feeStrings['en']![key] ??
       key;
   args?.forEach((k, v) => s = s.replaceAll('{$k}', '$v'));
   return s;
