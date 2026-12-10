@@ -142,6 +142,20 @@ abstract class Repository {
   /// The address of the link's live video on Facebook (fan_live_url), or null.
   Future<String?> fanLiveUrl(String linkId) async => null;
 
+  /// Every camera link a match had, oldest first, with each place's video
+  /// (lives), for the list of Facebook videos after the match.
+  Future<List<Map<String, dynamic>>> cameraLinksForMatch(String matchId) async => const [];
+
+  /// Asks Facebook again, now, for every place of the link that failed.
+  Future<void> cameraRetry(String id) async {}
+
+  /// Whether Facebook lets a page or profile go live through apps now
+  /// (fb_check_live). [force] makes a profile's hidden test video.
+  Future<Map<String, dynamic>?> fbCheckLive(String destinationId, {bool force = false}) async => null;
+
+  /// Checks the club's pages not checked for a while (fb_check_lives).
+  Future<void> fbCheckLives() async {}
+
   /// Whether the relay's studio holds the streams (relay_private.config.studio).
   Future<bool> cameraStudio() async => false;
 

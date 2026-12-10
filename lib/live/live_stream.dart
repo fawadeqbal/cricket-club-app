@@ -27,6 +27,12 @@ class LiveDestination {
   bool pending; // changed on this phone, not yet saved to the club's database
   // The Facebook account it was connected with, to list pages under it.
   String? accountId, accountName;
+  // Whether Facebook lets it go live through apps, as the server last found:
+  // {ok, reason (followers | age | expired | unknown), n, at}. Facebook asks
+  // for 100 followers and an account at least 60 days old.
+  int? followers; // a page's followers
+  Map<String, dynamic>? liveCheck;
+  String? cap; // a profile's videos can't be more public than this (friends, only_me)
 
   LiveDestination(
       {required this.id,
@@ -37,13 +43,23 @@ class LiveDestination {
       this.audience = 'public',
       this.pending = false,
       this.accountId,
-      this.accountName});
+      this.accountName,
+      this.followers,
+      this.liveCheck,
+      this.cap});
 
   /// Goes live by itself, with no Go live button in Facebook.
   bool get connected => (fbPageId ?? '').isNotEmpty;
 
   /// Something to stream to: a connected page or a key.
   bool get usable => connected || key.trim().isNotEmpty;
+
+  /// Why Facebook won't let it go live now (followers, age, expired), or
+  /// null when it can, or nobody knows yet.
+  String? get blocked => liveCheck?['ok'] == false ? '${liveCheck?['reason'] ?? 'refused'}' : null;
+
+  /// Its followers, when Facebook said.
+  int? get followerCount => followers ?? (liveCheck?['n'] as num?)?.toInt();
 
   static String newId() => seed.newId();
 
@@ -66,6 +82,9 @@ class LiveDestination {
         'pending': pending,
         'accountId': ?accountId,
         'accountName': ?accountName,
+        'followers': ?followers,
+        'liveCheck': ?liveCheck,
+        'cap': ?cap,
       };
   factory LiveDestination.fromJson(Map<String, dynamic> j) => LiveDestination(
         id: j['id'] as String? ?? newId(),
@@ -77,6 +96,9 @@ class LiveDestination {
         pending: j['pending'] as bool? ?? false,
         accountId: j['accountId'] as String?,
         accountName: j['accountName'] as String?,
+        followers: (j['followers'] as num?)?.toInt(),
+        liveCheck: j['liveCheck'] is Map ? Map<String, dynamic>.from(j['liveCheck'] as Map) : null,
+        cap: j['cap'] as String?,
       );
 
   /// A row of the club's live_destinations table.
@@ -92,6 +114,9 @@ class LiveDestination {
         audience: r['audience'] as String? ?? 'public',
         accountId: r['fb_account_id'] as String?,
         accountName: r['fb_account_name'] as String?,
+        followers: (r['followers'] as num?)?.toInt(),
+        liveCheck: r['live_check'] is Map ? Map<String, dynamic>.from(r['live_check'] as Map) : null,
+        cap: r['cap'] as String?,
       );
 }
 

@@ -13,6 +13,7 @@
  *                                                    │ raw frames + sound, never stops
  *                                                    ▼
  *                                             encoder (ffmpeg) ──RTMPS──▶ Facebook
+ *                                                    (up to 3 places: one picture, sent to each)
  *
  * The compositor draws four layers each frame:
  *   1. background: camera picture, the last picture held (camera dropped,
@@ -52,8 +53,8 @@ const FEED_MS = +(process.env.FEED_MS || 500);
 // watch_<id> for browsers to play over WebRTC with under a second of delay.
 const WATCH = process.env.WATCH !== '0';
 const FB_STREAM = (process.env.FB_STREAM || 'https://streaming-graph.facebook.com').replace(/\/$/, '');
-// For tests: send to this address instead of asking Supabase, and use this
-// fixed feed instead of studio_feed().
+// For tests: send to this address (several split by |) instead of asking
+// Supabase, and use this fixed feed instead of studio_feed().
 const TARGET_OVERRIDE = process.env.TARGET_OVERRIDE || '';
 const FEED_FILE = process.env.FEED_FILE || '';
 const ONLY_TOKEN = process.env.ONLY_TOKEN || '';
@@ -185,7 +186,9 @@ class CameraIn {
 
 // ------------------------------------------------------------------ encoder
 
-/** The one ffmpeg that sends to Facebook. Restarted only if it fails itself. */
+/** The one ffmpeg that sends to Facebook: one picture encode, sent to each
+ *  place (a page or profile) the link goes live on. Restarted only if it
+ *  fails itself, or to bring back a place that dropped out. */
 class Encoder {
   constructor(studio) {
     this.studio = studio;
@@ -198,7 +201,8 @@ class Encoder {
 
   get up() { return !!this.proc; }
 
-  start(target) {
+  /** [targets]: [{dest, url, main}], the main place first. */
+  start(targets) {
     const g = Math.max(1, Math.round(FPS * KEYINT_S));
     const args = ['-hide_banner', '-nostdin', '-loglevel', 'warning',
       // Tiny probes: both inputs are raw and fully described here, and a
@@ -214,21 +218,28 @@ class Encoder {
       '-pix_fmt', 'yuv420p', '-b:v', `${VIDEO_KBPS}k`, '-maxrate', `${VIDEO_KBPS}k`, '-bufsize', `${VIDEO_KBPS}k`,
       '-g', String(g), '-keyint_min', String(g), '-sc_threshold', '0', '-threads', '2',
       '-c:a:0', 'aac', '-b:a:0', '128k', '-ar', '48000', '-ac', '2'];
-    const fmt = /\.(mp4|mkv|flv)$/.test(target) ? (target.endsWith('.mp4') ? 'mp4' : target.endsWith('.mkv') ? 'matroska' : 'flv') : 'flv';
+    const fmtOf = (url) => (/\.(mp4|mkv|flv)$/.test(url) ? (url.endsWith('.mp4') ? 'mp4' : url.endsWith('.mkv') ? 'matroska' : 'flv') : 'flv');
+    // One picture encode, one output per place (AAC sound), and the club
+    // page (Opus sound, which WebRTC needs). The first place keeps the
+    // encoder going: if it fails the encoder restarts, as with one place.
+    // Another place, or the club page, may fail without taking it down.
+    // (tee reads the quotes twice, hence the backslashes.)
+    const outs = targets.map((t, i) => {
+      const fmt = fmtOf(t.url);
+      return `[f=${fmt}:onfail=${i === 0 ? 'abort' : 'ignore'}:select=\\'v:0,a:0\\'` +
+        `${fmt === 'flv' ? ':flvflags=no_duration_filesize' : ''}]${t.url}`;
+    });
     if (WATCH) {
-      // One picture encode, two outputs: Facebook (AAC sound) and the club
-      // page (Opus sound, which WebRTC needs). The club page's output may
-      // fail without taking Facebook down.
-      args.push('-map', '1:a', '-c:a:1', 'libopus', '-b:a:1', '96k',
-        // tee doesn't ask the encoders for the headers its outputs need.
-        '-flags', '+global_header',
-        '-f', 'tee',
-        // (tee reads the quotes twice, hence the backslashes)
-        `[f=${fmt}:onfail=abort:select=\\'v:0,a:0\\'${fmt === 'flv' ? ':flvflags=no_duration_filesize' : ''}]${target}|` +
-        `[f=rtsp:rtsp_transport=tcp:onfail=ignore:select=\\'v:0,a:1\\']${RTSP}/${this.studio.watchPath}`);
-    } else {
-      args.push('-flvflags', 'no_duration_filesize', '-f', fmt, target);
+      args.push('-map', '1:a', '-c:a:1', 'libopus', '-b:a:1', '96k');
+      outs.push(`[f=rtsp:rtsp_transport=tcp:onfail=ignore:select=\\'v:0,a:1\\']${RTSP}/${this.studio.watchPath}`);
     }
+    if (outs.length > 1) {
+      // tee doesn't ask the encoders for the headers its outputs need.
+      args.push('-flags', '+global_header', '-f', 'tee', outs.join('|'));
+    } else {
+      args.push('-flvflags', 'no_duration_filesize', '-f', fmtOf(targets[0].url), targets[0].url);
+    }
+    this.targets = targets;
     const p = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe', 'pipe'] });
     this.proc = p; this.startedAt = Date.now(); this.tail = [];
     p.stdin.on('error', () => {});
@@ -236,6 +247,9 @@ class Encoder {
     p.stderr.on('data', (d) => {
       const s = this.studio.clean(String(d).trim());
       if (s) { this.tail.push(s); if (this.tail.length > 8) this.tail.shift(); }
+      // "Slave muxer #1 failed: ..., continuing with 2/3 slaves": that place
+      // dropped out; the others go on.
+      for (const m of String(d).matchAll(/Slave muxer #(\d+) failed/g)) this.studio.placeFailed(+m[1]);
     });
     p.on('exit', (code) => {
       if (this.proc !== p && this.proc !== null) return; // replaced on purpose
@@ -377,7 +391,15 @@ class Studio {
     // Not the token (that lets a camera in): a name only the studio and
     // Supabase's public_watch() can work out from it.
     this.watchPath = 'watch_' + crypto.createHash('sha256').update(token).digest('hex').slice(0, 16);
-    this.target = null;
+    this.target = null; // the main place's address (kept out of the logs)
+    this.targets = []; // every place: [{dest, url, main}], the main one first
+    this.targetKey = '';
+    this.asking = false; // asking Supabase for the addresses now
+    this.failed = new Map(); // encoder output index → when that place dropped out
+    this.rejoins = 0;
+    this.rejoinAt = 0;
+    this.retryAt = undefined; // the scorer's last Retry, as the feed says
+    this.places = undefined; // how many places the link goes live on
     this.feed = null; // last studio_feed answer
     this.seq = -1;
     this.stage = Strip.stage ? Strip.stage() : null;
@@ -404,6 +426,7 @@ class Studio {
   }
 
   clean(line) {
+    for (const t of this.targets) line = line.split(t.url).join('rtmps://…/***');
     if (this.target) line = line.split(this.target).join('rtmps://…/***');
     return line.replace(/(rtmps?:\/\/[^\s/]+(?::\d+)?\/[^\s/]+\/)\S+/g, '$1***');
   }
@@ -418,9 +441,60 @@ class Studio {
     }
   }
 
-  async getTarget() {
-    if (TARGET_OVERRIDE) return TARGET_OVERRIDE;
-    return rpc('relay_target', { p_token: this.token, p_secret: RELAY_SECRET }, 25000);
+  /** Every place's address: [{dest, url, main}], the main one first. */
+  async getTargets() {
+    if (TARGET_OVERRIDE) return TARGET_OVERRIDE.split('|').map((url, i) => ({ dest: `t${i}`, url, main: i === 0 }));
+    if (this.multi !== false) {
+      try {
+        const r = await rpc('relay_targets', { p_token: this.token, p_secret: RELAY_SECRET }, 40000);
+        this.multi = true;
+        return Array.isArray(r) ? r.filter((t) => t && typeof t.url === 'string' && t.url) : [];
+      } catch (e) {
+        // A database from before several places: the main one only.
+        if (!/relay_targets 404|PGRST202/.test(e.message)) throw e;
+        this.multi = false;
+      }
+    }
+    const url = await rpc('relay_target', { p_token: this.token, p_secret: RELAY_SECRET }, 25000);
+    return url ? [{ dest: null, url, main: true }] : [];
+  }
+
+  /** Asks for the addresses (in the background: it may take Facebook a
+   *  few seconds per place) and moves the encoder to them when they change. */
+  async refreshTargets() {
+    this.asking = true;
+    this.targetAt = Date.now();
+    try {
+      const list = await this.getTargets();
+      const key = list.map((t) => t.url).join('|');
+      if (list.length && key !== this.targetKey) {
+        if (this.targetKey) log(short(this.token), `Facebook gave new addresses (${list.length} place${list.length === 1 ? '' : 's'}), moving to them`);
+        else if (list.length > 1) log(short(this.token), `going live on ${list.length} places`);
+        this.targets = list;
+        this.targetKey = key;
+        this.target = list[0].url;
+        this.failed.clear();
+        if (this.encoder.up) { this.encoder.stop(); this.encoder.nextTry = 0; }
+        this.report(true);
+      } else if (!list.length && !this.targets.length) this.encoder.fail('No Facebook destination for this link');
+    } catch (e) {
+      if (!this.targets.length) this.encoder.fail(`Couldn't get the Facebook address (${e.message.slice(0, 120)})`);
+    } finally {
+      this.asking = false;
+    }
+  }
+
+  /** A place other than the first dropped out (its connection to Facebook
+   *  failed). The others go on; it is tried again in a minute, then less
+   *  often, or at the scorer's Retry. */
+  placeFailed(i) {
+    if (i >= this.targets.length || this.failed.has(i)) return;
+    this.failed.set(i, Date.now());
+    const t = this.targets[i];
+    log(short(this.token), `place ${i + 1} of ${this.targets.length} dropped out`);
+    this.rejoinAt = Date.now() + Math.min(60000 * 2 ** this.rejoins, 600000);
+    this.rejoins += 1;
+    if (t) this.report(true);
   }
 
   async pullFeed() {
@@ -441,6 +515,20 @@ class Studio {
     if (!f) return;
     this.feed = f;
     if (f.stop) this.end('Link ended');
+    // The scorer tapped Retry: ask for the addresses now, and bring back a
+    // place that dropped out.
+    const retry = f.retry_at || null;
+    if (this.retryAt !== undefined && retry !== this.retryAt) {
+      log(short(this.token), 'retry asked');
+      this.targetAt = 0;
+      this.rejoins = 0;
+      if (this.failed.size && this.encoder.up) { this.encoder.stop(); this.encoder.nextTry = 0; }
+    }
+    this.retryAt = retry;
+    if (typeof f.places === 'number') {
+      if (this.places !== undefined && f.places !== this.places) this.targetAt = 0;
+      this.places = f.places;
+    }
   }
 
   get mode() { return (this.feed && this.feed.background) || 'auto'; }
@@ -536,7 +624,18 @@ class Studio {
   /** Called FPS times a second. */
   tick(now) {
     if (this.ended) return;
-    if (!stopping && !this.encoder.up && this.target && now >= this.encoder.nextTry) this.encoder.start(this.target);
+    if (!stopping && !this.encoder.up && this.targets.length && now >= this.encoder.nextTry) {
+      this.failed.clear();
+      this.encoder.start(this.targets);
+    }
+    // A place that dropped out comes back with an encoder restart (about a
+    // second's gap for the others), once the first place is steady.
+    if (this.encoder.up && this.failed.size && now >= this.rejoinAt && now - this.encoder.startedAt > 20000) {
+      log(short(this.token), 'bringing back the places that dropped out');
+      this.encoder.stop();
+      this.encoder.nextTry = 0;
+      return;
+    }
     if (this.encoder.up && this.output.state !== 'sending' && now - this.encoder.startedAt > 8000) {
       this.encoder.attempts = 0;
       this.setOutput('sending', '');
@@ -558,21 +657,12 @@ class Studio {
     // The Facebook address: at the start, every 30 s (if Facebook ended the
     // live video itself, relay_target makes a new one and the encoder moves
     // to it), and before retrying a failing encoder.
-    const due = !this.target || Date.now() - this.targetAt > 30000
+    // The Facebook addresses: at the start, every 30 s (if Facebook ended a
+    // live video itself, relay_targets makes a new one and the encoder
+    // moves to it), and before retrying a failing encoder.
+    const due = !this.targets.length || Date.now() - this.targetAt > 30000
       || (!this.encoder.up && this.encoder.attempts >= 2 && Date.now() - this.targetAt > 10000);
-    if (due && !TARGET_OVERRIDE) {
-      this.targetAt = Date.now();
-      try {
-        const t = await this.getTarget();
-        if (t && t !== this.target) {
-          if (this.target) log(short(this.token), 'Facebook gave a new live video, moving to it');
-          this.target = t;
-          if (this.encoder.up) { this.encoder.stop(); this.encoder.nextTry = 0; }
-        } else if (!t && !this.target) this.encoder.fail('No Facebook destination for this link');
-      } catch (e) {
-        if (!this.target) this.encoder.fail(`Couldn't get the Facebook address (${e.message.slice(0, 120)})`);
-      }
-    } else if (!this.target && TARGET_OVERRIDE) this.target = TARGET_OVERRIDE;
+    if (due && !this.asking) this.refreshTargets();
     this.report();
     this.fans.tick().catch(() => {});
   }
@@ -581,14 +671,21 @@ class Studio {
    *  so the phone knows the studio is alive. */
   report(force = false) {
     if (TARGET_OVERRIDE) return;
-    const state = JSON.stringify({ bg: this.bg, mode: this.mode, out: this.output.state });
+    // Each place, by its destination id: sending, starting or failed.
+    const targets = {};
+    this.targets.forEach((t, i) => {
+      if (!t.dest) return;
+      targets[t.dest] = this.failed.has(i) ? 'failed'
+        : this.encoder.up && this.output.state === 'sending' ? 'sending' : 'starting';
+    });
+    const state = JSON.stringify({ bg: this.bg, mode: this.mode, out: this.output.state, targets });
     if (!force && state === this.reported && Date.now() - (this.reportedAt || 0) < 20000) return;
     this.reported = state;
     this.reportedAt = Date.now();
     rpc('studio_report', {
       p_token: this.token, p_secret: RELAY_SECRET,
       p_state: { background: this.bg, mode: this.mode, output: this.output.state, note: this.output.note,
-        lost_at: this.lostAt ? new Date(this.lostAt).toISOString() : null },
+        lost_at: this.lostAt ? new Date(this.lostAt).toISOString() : null, targets },
     }).catch((e) => log(short(this.token), 'studio_report failed:', e.message));
   }
 

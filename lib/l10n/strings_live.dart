@@ -760,7 +760,7 @@ const Map<String, Map<String, String>> liveStrings = {
     'fbl_starts_with': 'میچ کے ساتھ شروع',
     'fbl_change': 'بدلیں',
     'fbl_cam_ready': 'کلب کیمرہ تیار ہے',
-    'fbl_cam_ready_sub': '{device}، بلے بازی {n}%',
+    'fbl_cam_ready_sub': '{device}، بیٹری {n}%',
     'fbl_cam_not_open': 'کیمرہ ابھی نہیں کھلا؟ پھر بھی شروع کریں۔ کیمرہ لنک کھلتے ہی ویڈیو شروع ہو جائے گی۔',
     'fbl_send_link': 'لنک بھیجیں',
     'fbl_tap_start': 'شروع دبائیں اور ویڈیو {page} پر لائیو ہو جائے گی۔',

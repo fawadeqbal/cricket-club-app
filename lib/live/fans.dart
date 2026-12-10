@@ -10,8 +10,9 @@ class FanComment {
   final bool liked, hidden, mine;
   final String? parent; // the comment this one answers
   final int likes; // how many liked it on Facebook, when Facebook says
+  final String? page; // written on another place's video (that page's name)
   const FanComment(this.id, this.name, this.text,
-      [this.at, this.liked = false, this.hidden = false, this.mine = false, this.parent, this.likes = 0]);
+      [this.at, this.liked = false, this.hidden = false, this.mine = false, this.parent, this.likes = 0, this.page]);
 
   /// "A fan" when Facebook doesn't share who wrote it.
   String get who => name.isEmpty ? 'A fan' : name;
@@ -34,6 +35,7 @@ class FanComment {
       j['mine'] == true,
       parent is String && parent.isNotEmpty ? parent : null,
       j['likes'] is num ? (j['likes'] as num).toInt() : 0,
+      j['page'] is String && (j['page'] as String).isNotEmpty ? j['page'] as String : null,
     );
   }
 }
@@ -43,6 +45,7 @@ class FanComment {
 /// doesn't share it.
 class LiveFans {
   final int? viewers, peak, reactions, comments;
+  final int? allViewers; // every place together, when the live is on more than one
   final List<FanComment> latest; // newest first
   final List<(String, int)> top; // name, comments
   final List<int> pollCounts;
@@ -53,6 +56,7 @@ class LiveFans {
     this.peak,
     this.reactions,
     this.comments,
+    this.allViewers,
     this.latest = const [],
     this.top = const [],
     this.pollCounts = const [],
@@ -72,6 +76,7 @@ class LiveFans {
       peak: _int(j['peak']),
       reactions: _int(j['reactions']),
       comments: _int(j['comments']),
+      allViewers: _int(j['all_viewers']),
       latest: [
         for (final c in (j['latest'] is List ? j['latest'] as List : const []))
           ?FanComment.fromJson(c),

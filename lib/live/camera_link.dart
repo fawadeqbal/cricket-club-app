@@ -9,9 +9,44 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/env.dart';
 import '../data/repository.dart';
 import 'fans.dart';
+import 'live_stream.dart';
 
 /// Where a camera link stands, as the scorer sees it.
 enum CameraStatus { waiting, live, reconnecting, lost, ended }
+
+/// One place (page or profile) a link goes live on, as the scorer sees it:
+/// waiting for the camera, post made on Facebook, live, failed or ended.
+enum PlaceState { waiting, made, live, failed, ended }
+
+/// One place's live video, from the server (live_cameras.lives) and the
+/// relay's report (studio.targets).
+class LivePlace {
+  final String id;
+  final bool main;
+  final PlaceState state;
+  final String error;
+  final String? reason; // followers, age, expired ...
+  final String? url; // the video on Facebook
+  final int? viewers, peak, reactions, comments;
+  final DateTime? since, ended;
+  const LivePlace({
+    required this.id,
+    required this.main,
+    required this.state,
+    this.error = '',
+    this.reason,
+    this.url,
+    this.viewers,
+    this.peak,
+    this.reactions,
+    this.comments,
+    this.since,
+    this.ended,
+  });
+
+  /// How long the video ran, when it has ended.
+  Duration? get length => since == null || ended == null ? null : ended!.difference(since!);
+}
 
 /// One camera link (a row of live_cameras): another phone or laptop opens
 /// `<site>/cam/#<token>` and streams the match to Facebook through the club's
@@ -47,6 +82,11 @@ class CameraLink {
   String background = 'auto'; // the scorer's choice: auto, camera or score
   Map<String, dynamic> studio = const {}; // what the studio shows: background, output, at
   String note = ''; // one line for viewers on the score screen
+  // More places the camera goes live on (up to two), each place's video as
+  // the server says, and the Facebook post (text, first comment).
+  List<String> extraDestinations = const [];
+  Map<String, dynamic> lives = const {};
+  Map<String, dynamic> post = const {};
   // The director: the one scorer's phone whose strip goes on the stream.
   // Known cameras: a secure link goes live only from a device the scorer
   // allowed (pairing QR, or approving it), and new devices may join until
@@ -108,6 +148,9 @@ class CameraLink {
     if (r['background'] is String) background = r['background'] as String;
     if (r['studio'] is Map) studio = Map<String, dynamic>.from(r['studio'] as Map);
     if (r['note'] is String) note = r['note'] as String;
+    if (r['extra_destinations'] is List) extraDestinations = [for (final x in r['extra_destinations'] as List) '$x'];
+    if (r['lives'] is Map) lives = Map<String, dynamic>.from(r['lives'] as Map);
+    if (r['post'] is Map) post = Map<String, dynamic>.from(r['post'] as Map);
     if (r['dest'] case {'kind': final String k}) destinationKind = k;
     if (r['dest'] case {'name': final String n}) destinationName = n;
     if (r['title'] is String) title = r['title'] as String;
@@ -118,6 +161,47 @@ class CameraLink {
     if (r['director_name'] is String) directorName = r['director_name'] as String;
     directorSeenAt = _time(r['director_seen_at']) ?? directorSeenAt;
   }
+
+  /// Every place the link goes live on, the main one first.
+  List<String> get placeIds => [?destinationId, ...extraDestinations.where((x) => x != destinationId)];
+
+  /// One place as it stands. The relay reports each place it sends to
+  /// (studio.targets); a relay from before several places reports only the
+  /// main one, as relay.state.
+  LivePlace place(String id) {
+    final p = lives[id] is Map ? Map<String, dynamic>.from(lives[id] as Map) : const <String, dynamic>{};
+    final main = id == destinationId;
+    final target = studio['targets'] is Map ? (studio['targets'] as Map)[id] : null;
+    final sending = target == 'sending' ||
+        (main && target == null && (relayState == 'sending' || studioOutput == 'sending'));
+    final made = p['state'] == 'made';
+    final st = p['ended'] != null || status() == CameraStatus.ended
+        ? PlaceState.ended
+        : target == 'failed' || (p['state'] == 'failed' && !sending)
+            ? PlaceState.failed
+            : sending && (made || main)
+                ? PlaceState.live
+                : made
+                    ? PlaceState.made
+                    : PlaceState.waiting;
+    int? n(String k) => (p[k] as num?)?.toInt();
+    return LivePlace(
+      id: id,
+      main: main,
+      state: st,
+      error: '${p['error'] ?? ''}',
+      reason: p['reason'] as String?,
+      url: p['url'] as String?,
+      viewers: n('viewers'),
+      peak: n('peak'),
+      reactions: n('reactions'),
+      comments: n('comments'),
+      since: _time(p['since']),
+      ended: _time(p['ended']),
+    );
+  }
+
+  List<LivePlace> get places => [for (final id in placeIds) place(id)];
 
   /// The video goes on a person's profile. Facebook gives apps only the
   /// counts there (viewers, reactions, how many comments): no comment text,
@@ -261,6 +345,10 @@ class CameraLinkController extends ChangeNotifier {
   static const _fanKey = 'fan_settings.v2'; // v2: reactions start off
 
   bool get available => repo.supportsCameraLinks;
+
+  /// The club's pages and profiles by id: each place's name, kind and who
+  /// can watch, for the places list. The scoring screen fills it.
+  Map<String, LiveDestination> placeDests = {};
 
   /// Whether the relay's studio holds the streams (Go live from the app, the
   /// score screen while the camera is away). Asked once at the start.
@@ -468,6 +556,39 @@ class CameraLinkController extends ChangeNotifier {
   void _fansChanged() {
     _notify();
     onFansChanged?.call();
+  }
+
+  /// Makes the match's link from a whole row (LivePlan.linkRow): the
+  /// places, the post, who films. Stops an older link first.
+  Future<CameraLink> createRow(Map<String, dynamic> row) async {
+    loading = true;
+    error = null;
+    _notify();
+    try {
+      final old = link;
+      if (old != null && old.status() != CameraStatus.ended) {
+        await repo.updateCameraLink(old.id, {'stop_requested': true});
+      }
+      final made = await repo.createCameraLink({...row, 'match_id': matchId});
+      if (made == null) throw StateError('no camera links here');
+      link = CameraLink.fromRow(made);
+      _startPolling();
+      return link!;
+    } catch (e) {
+      error = e;
+      rethrow;
+    } finally {
+      loading = false;
+      _notify();
+    }
+  }
+
+  /// Asks Facebook again, now, for every place that failed.
+  Future<void> retry() async {
+    final l = active;
+    if (l == null) return;
+    await repo.cameraRetry(l.id);
+    await refresh();
   }
 
   Future<CameraLink> create({

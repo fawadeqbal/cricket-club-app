@@ -61,6 +61,17 @@ camera page ─WebRTC─▶ MediaMTX ─RTSP─▶ camera decoder ─raw frames�
   anyone may play over WebRTC (WHEP) through the same Caddy address. The
   public match page asks `public_watch(code)` every 15 s and plays it, about
   a second behind the ground. `WATCH=0` in `.env` turns this off.
+* Several places at once: a link may go live on up to three pages and
+  profiles (`live_cameras.destination_id` and `extra_destinations`). The
+  studio asks `relay_targets(token, secret)` for every Facebook address
+  (main first; the server makes each place's live video and leaves out one
+  Facebook won't let go live yet) and the encoder sends the one picture to
+  all of them through ffmpeg's tee muxer. The main place stops the encoder
+  if it fails; another place that drops out is left out and brought back
+  after a minute (then 2, 4 ... up to 10 minutes), or straight away when the
+  scorer taps Retry (`live_cameras.retry_at`). Each place's state goes back
+  in `live_cameras.studio.targets` (sending, starting, failed). A server
+  without `relay_targets` gets the main place only, from `relay_target`.
 * One scorer's phone at a time writes the strip, through `camera_direct()`.
   Another scorer's phone is view only until it takes over, or until the
   director's phone has been quiet for a minute.
@@ -81,7 +92,9 @@ Testing it on a laptop without Supabase or Facebook: run MediaMTX, publish a
 test camera to `cam_ABCDEFGHJK` over RTSP, and start the studio with
 `ONLY_TOKEN=ABCDEFGHJK TARGET_OVERRIDE=/tmp/out.mkv FEED_FILE=feed.json`
 (feed.json = a `studio_feed()` answer). Stop and start the test camera and
-look at /tmp/out.mkv.
+look at /tmp/out.mkv. Several places: separate them with `|`, as in
+`TARGET_OVERRIDE="/tmp/a.mkv|/tmp/b.mkv|rtmp://127.0.0.1:9/x"` (the last
+one fails, and is brought back after a minute).
 
 ## Install or update (on the server)
 

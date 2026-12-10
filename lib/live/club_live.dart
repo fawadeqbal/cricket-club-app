@@ -5,6 +5,7 @@ import '../config/env.dart';
 /// starts and ends, and the club camera link that the filming phone keeps.
 class ClubLive {
   String? destinationId; // the default page
+  List<String> extraDestinations; // up to two more places a new match goes live on
   bool autoStart; // a new match goes live on Facebook by itself
   bool strip, popups;
   bool endAfterResult; // the video ends a minute after the result
@@ -14,6 +15,7 @@ class ClubLive {
 
   ClubLive({
     this.destinationId,
+    this.extraDestinations = const [],
     this.autoStart = true,
     this.strip = true,
     this.popups = true,
@@ -25,6 +27,7 @@ class ClubLive {
 
   factory ClubLive.fromRow(Map<String, dynamic> r) => ClubLive(
         destinationId: r['destination_id'] as String?,
+        extraDestinations: [for (final x in (r['extra_destinations'] as List?) ?? const []) '$x'],
         autoStart: r['auto_start'] as bool? ?? true,
         strip: r['show_strip'] as bool? ?? true,
         popups: r['show_popups'] as bool? ?? true,

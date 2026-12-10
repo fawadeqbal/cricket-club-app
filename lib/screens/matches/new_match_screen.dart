@@ -4,7 +4,10 @@ import 'package:provider/provider.dart';
 import '../../data/app_state.dart';
 import '../../data/seed.dart';
 import '../../l10n/strings.dart';
+import '../../live/live_plan.dart';
+import '../../live/overlay.dart';
 import '../../models/models.dart';
+import '../../public/share_sheet.dart' show publicLink;
 import '../../scoring/engine.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
@@ -12,7 +15,7 @@ import '../../widgets/tap_guard.dart';
 import '../../widgets/player_picker.dart';
 import '../teams/team_picker.dart';
 import '../teams/teams_screens.dart';
-import 'facebook_start_card.dart';
+import 'live_setup_card.dart';
 import 'scoring_screen.dart';
 
 /// Four steps: teams and format, playing XIs, captain/keeper/order, toss and openers.
@@ -60,7 +63,7 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
   String tossWinner = 'A', decision = 'bat';
   String? striker, nonStriker, bowler;
   final newNames = <String, String>{}; // temp id -> name typed at the toss
-  final fb = FbStartChoice(); // Live on Facebook, when the club set it up
+  final livePlan = LivePlan(); // Live on Facebook, when the club set it up
 
   @override
   void initState() {
@@ -176,7 +179,7 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
 
   @override
   void dispose() {
-    fb.dispose();
+    livePlan.dispose();
     super.dispose();
   }
 
@@ -265,12 +268,21 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
     m.innings = [evs];
     await s.saveMatch(m);
     final repo = s.repo;
-    if (fb.ready && repo != null) {
-      final ok = await fb.start(repo, m, clubName: s.club.name, tournament: s.tournament(m.tournamentId)?.name ?? '');
-      if (!ok && mounted) toast(context, context.tr('fbl_start_failed'));
+    LiveStart? next;
+    if (livePlan.ready && repo != null) {
+      final tour = s.tournament(m.tournamentId)?.name ?? '';
+      final ok = await livePlan.start(repo, m.id,
+          overlay: OverlayData.fromMatch(m, 0,
+                  club: s.club.name,
+                  event: tour.isEmpty ? null : tour,
+                  link: m.isPublic ? publicLink('m', m.id) : null)
+              .toJson(),
+          subtitle: [if (tour.isNotEmpty) tour, m.format, if (m.ground.isNotEmpty) m.ground].join(' · '));
+      if (!ok && mounted) toast(context, context.tr('gl_start_failed'));
+      next = livePlan.next;
     }
     if (!mounted) return;
-    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ScoringScreen(matchId: m.id)));
+    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ScoringScreen(matchId: m.id, start: next)));
   }
 
   String get _batFirst => decision == 'bat' ? tossWinner : (tossWinner == 'A' ? 'B' : 'A');
@@ -728,7 +740,31 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
         );
     final batTeam = _team(_batFirst)!.name;
     final bowlTeam = _team(_batFirst == 'A' ? 'B' : 'A')!.name;
+    final tour = s.tournament(widget.tournamentId ?? widget.existing?.tournamentId)?.name ?? '';
+    // What the Facebook post is made from.
+    final info = LivePostInfo(
+      teamA: teamA!.name,
+      teamB: teamB!.name,
+      format: format,
+      ground: ground.text.trim(),
+      tournament: tour,
+      toss: context.tr(decision == 'bat' ? 'gl_toss_bat' : 'gl_toss_bowl', {'team': _team(tossWinner)!.name}),
+      xiA: [for (final id in picked['A']!) nm(id)],
+      xiB: [for (final id in picked['B']!) nm(id)],
+      link: (widget.existing?.isPublic ?? true) ? publicLink('m', _matchId) : null,
+    );
     return ListView(padding: const EdgeInsets.all(16), children: [
+      // A tournament match says which, as the post will.
+      if (tour.isNotEmpty) ...[
+        AppCard(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(tour, style: T.sub),
+            Text('${teamA!.name} ${context.tr('vs')} ${teamB!.name}', style: T.title),
+          ]),
+        ),
+        const SizedBox(height: 16),
+      ],
       FieldBlock(
         label: context.tr('toss_won_by'),
         child: Segmented(
@@ -766,7 +802,7 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
       field('${context.tr('opening_bowler')} ($bowlTeam)', 'bowler', bowler),
       const SizedBox(height: 8),
       Text(context.tr('openers_optional'), style: T.help),
-      FacebookStartCard(choice: fb),
+      LiveSetupCard(plan: livePlan, info: info),
       _bottom(context.tr('start_scoring'), _starting ? null : _start, busy: _starting),
     ]);
   }
