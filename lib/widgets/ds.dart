@@ -601,27 +601,72 @@ class GreenTabs extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     // Four or more tabs get a smaller label so words like BOWLING fit on a phone.
     final size = tabs.length >= 4 ? 12.5 : 14.0;
-    return Container(
-      color: C.g700,
-      child: TabBar(
-        controller: controller,
-        tabs: [for (final t in tabs) Tab(text: t.toUpperCase(), height: 48)],
-        labelPadding: EdgeInsets.symmetric(
-          horizontal: tabs.length >= 4 ? 4 : 16,
+    final pad = tabs.length >= 4 ? 4.0 : 16.0;
+    final style = T.inter(size, 600).copyWith(letterSpacing: .28);
+    final labels = [for (final t in tabs) t.toUpperCase()];
+    final scaler = MediaQuery.textScalerOf(context);
+    return LayoutBuilder(builder: (context, box) {
+      // Equal tabs while every label fits its share. A long one (a team
+      // name) would be cut, so then the tabs scroll and each shows in full.
+      final each = box.maxWidth / labels.length;
+      final fits = labels.every((l) => _textWidth(l, style, scaler) + 2 * pad <= each);
+      return Container(
+        color: C.g700,
+        child: TabBar(
+          controller: controller,
+          isScrollable: !fits,
+          tabAlignment: fits ? null : TabAlignment.start,
+          tabs: [for (final l in labels) Tab(text: l, height: 48)],
+          labelPadding: EdgeInsets.symmetric(horizontal: fits ? pad : 16),
+          labelColor: Colors.white,
+          unselectedLabelColor: C.tabInactive,
+          labelStyle: style,
+          unselectedLabelStyle: style,
+          indicator: const BoxDecoration(
+            color: C.g900,
+            border: Border(bottom: BorderSide(color: Colors.white, width: 3)),
+          ),
+          indicatorSize: TabBarIndicatorSize.tab,
+          dividerHeight: 0,
         ),
-        labelColor: Colors.white,
-        unselectedLabelColor: C.tabInactive,
-        labelStyle: T.inter(size, 600).copyWith(letterSpacing: .28),
-        unselectedLabelStyle: T.inter(size, 600).copyWith(letterSpacing: .28),
-        indicator: const BoxDecoration(
-          color: C.g900,
-          border: Border(bottom: BorderSide(color: Colors.white, width: 3)),
-        ),
-        indicatorSize: TabBarIndicatorSize.tab,
-        dividerHeight: 0,
-      ),
-    );
+      );
+    });
   }
+}
+
+/// Text that may wrap between words but never inside one. When its longest
+/// word is wider than the space (Partnership on a small tile), the text
+/// gets a smaller size instead of breaking as "Partnershi / p".
+class WordSafeText extends StatelessWidget {
+  final String text;
+  final TextStyle style;
+  final int maxLines;
+  final TextAlign textAlign;
+  const WordSafeText(this.text,
+      {super.key, required this.style, this.maxLines = 2, this.textAlign = TextAlign.start});
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        final scaler = MediaQuery.textScalerOf(context);
+        var fit = style;
+        if (box.maxWidth.isFinite) {
+          final longest = text
+              .split(RegExp(r'\s+'))
+              .fold(0.0, (double w, word) => math.max(w, _textWidth(word, style, scaler)));
+          if (longest > box.maxWidth && longest > 0) {
+            fit = style.copyWith(fontSize: (style.fontSize ?? 14) * box.maxWidth / longest * .98);
+          }
+        }
+        return Text(text, style: fit, maxLines: maxLines, textAlign: textAlign, overflow: TextOverflow.ellipsis);
+      });
+}
+
+double _textWidth(String text, TextStyle style, TextScaler scaler) {
+  final tp = TextPainter(text: TextSpan(text: text, style: style), textScaler: scaler, maxLines: 1,
+      textDirection: TextDirection.ltr)
+    ..layout();
+  final w = tp.width;
+  tp.dispose();
+  return w;
 }
 
 /// Banded table: green header, bold key column, alternate row shading.
@@ -755,22 +800,40 @@ Future<V?> showAppSheet<V>(BuildContext context, Widget child) =>
       ),
     );
 
+/// A short message at the bottom. [clear] is a widget that must stay
+/// usable while it shows (the scoring keypad): the message floats above it,
+/// or beside it when it sits on the right of a sideways screen.
 void toast(
   BuildContext context,
   String msg, {
   String? action,
   VoidCallback? onAction,
+  GlobalKey? clear,
 }) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
         content: Text(msg),
+        margin: clear == null ? null : _marginClearOf(context, clear),
         action: action == null
             ? null
             : SnackBarAction(label: action, onPressed: onAction ?? () {}),
       ),
     );
+}
+
+/// Floating-message margin that keeps clear of [key]'s widget: above it
+/// when it runs across the screen, to its left when it fills the right side.
+EdgeInsets? _marginClearOf(BuildContext context, GlobalKey key) {
+  final box = key.currentContext?.findRenderObject();
+  if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+  final screen = MediaQuery.sizeOf(context);
+  final r = box.localToGlobal(Offset.zero) & box.size;
+  if (r.width >= screen.width * 0.6) {
+    return EdgeInsets.fromLTRB(Sp.l, 0, Sp.l, math.max(Sp.s, screen.height - r.top + Sp.s));
+  }
+  return EdgeInsets.fromLTRB(Sp.l, 0, math.max(Sp.l, screen.width - r.left + Sp.s), Sp.l);
 }
 
 class IconCircle extends StatelessWidget {
@@ -789,8 +852,10 @@ class IconCircle extends StatelessWidget {
 
 // ------------------------------------------------------------------ menus
 
-/// One row of an [AppMenuButton]: an icon, a name, an optional line under
-/// it (what it does or why it can't now), and for a setting its state.
+/// One row of an [AppMenuButton]: an icon, a name, and for a setting its
+/// state. [sub] is a short line under the name, only for a live status
+/// ("On air now") or why the option can't be used now. The name says what
+/// it does, so no line explains it.
 class AppMenuItem<V> {
   final V value;
   final IconData icon;

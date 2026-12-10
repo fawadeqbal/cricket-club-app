@@ -43,19 +43,16 @@ class MatchesScreen extends StatefulWidget {
             ListRow(
               leading: const IconCircle(Icons.play_arrow_rounded),
               title: context.trr('start_now_match'),
-              subtitle: context.trr('start_now_match_sub'),
               onTap: () => Navigator.pop(context, 'now'),
             ),
             ListRow(
               leading: const IconCircle(Icons.event_outlined),
               title: context.trr('schedule_match'),
-              subtitle: context.trr('schedule_match_sub'),
               onTap: () => Navigator.pop(context, 'schedule'),
             ),
             ListRow(
               leading: const IconCircle(Icons.edit_note),
               title: context.trr('add_played_result'),
-              subtitle: context.trr('add_played_result_sub'),
               onTap: () => Navigator.pop(context, 'result'),
             ),
           ]),
@@ -101,7 +98,7 @@ class _MatchesScreenState extends State<MatchesScreen> {
     Widget list(List<MatchRecord> ms) => ms.isEmpty
         ? empty()
         : ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+            padding: Insets.fabList,
             itemCount: ms.length,
             separatorBuilder: (_, _) => const SizedBox(height: 12),
             itemBuilder: (_, i) => MatchCard(match: ms[i]),
@@ -189,7 +186,7 @@ class _MatchesScreenState extends State<MatchesScreen> {
     for (final m in sorted) {
       groups.putIfAbsent(section(m), () => []).add(m);
     }
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 96), children: [
+    return ListView(padding: Insets.fabListTight, children: [
       SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(children: [

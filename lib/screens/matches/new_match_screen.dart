@@ -346,8 +346,6 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
         onChanged: (t) => _setTeam('B', t),
       ),
       if (teamA == null || teamB == null) ...[
-        const SizedBox(height: 8),
-        Text(context.tr('teams_saved_note'), style: T.help),
       ],
       const SizedBox(height: 20),
       FieldBlock(

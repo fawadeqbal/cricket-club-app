@@ -75,7 +75,7 @@ class HomeScreen extends StatelessWidget {
               final place = await weatherPlace(s);
               await Future.wait([s.syncNow(), WeatherStore.instance.load(place, force: true)]);
             },
-            child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 96), children: [
+            child: ListView(padding: Insets.fabList, children: [
               const WeatherCard(),
               const SizedBox(height: 12),
               // Cash in hand

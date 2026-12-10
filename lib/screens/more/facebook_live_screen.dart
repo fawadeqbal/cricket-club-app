@@ -6,6 +6,7 @@ import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../config/features.dart';
 import '../../data/app_state.dart';
 import '../../data/repository.dart';
 import '../../l10n/strings.dart';
@@ -495,10 +496,11 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
             setState(() => c.autoStart = v);
             _save({'auto_start': v});
           }),
-          _switch(context.tr('fbl_strip'), null, c.strip && c.popups, (v) {
-            setState(() => c.strip = c.popups = v);
-            _save({'show_strip': v, 'show_popups': v});
-          }),
+          if (Features.overlaySwitches)
+            _switch(context.tr('fbl_strip'), null, c.strip && c.popups, (v) {
+              setState(() => c.strip = c.popups = v);
+              _save({'show_strip': v, 'show_popups': v});
+            }),
           _switch(context.tr('fbl_end_after'), context.tr('fbl_end_after_sub'), c.endAfterResult, (v) {
             setState(() => c.endAfterResult = v);
             _save({'end_after_result': v});

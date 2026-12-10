@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../config/features.dart';
 import '../../data/app_state.dart';
 import '../../data/repository.dart';
 import '../../l10n/strings.dart';
@@ -127,8 +128,6 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                 index: st.upright ? 1 : 0,
                 onChanged: (i) => setState(() => st.upright = i == 1),
               ),
-              const SizedBox(height: 6),
-              Text(context.tr('tripod_help'), style: T.help),
               const SizedBox(height: 16),
               Text(context.tr('picture').toUpperCase(), style: T.label),
               const SizedBox(height: 6),
@@ -137,23 +136,23 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                 value: st.res,
                 onChanged: (v) => setState(() => st.res = v),
               ),
-              const SizedBox(height: 6),
-              Text(context.tr('auto_quality_help'), style: T.help),
-              const SizedBox(height: 16),
-              ListGroup(children: [
-                SwitchListTile(
-                  value: st.strip,
-                  onChanged: (v) => setState(() => st.strip = v),
-                  title: Text(context.tr('score_strip'), style: T.title),
-                  subtitle: Text(context.tr('score_strip_sub'), style: T.sub),
-                ),
-                SwitchListTile(
-                  value: st.popups,
-                  onChanged: st.strip ? (v) => setState(() => st.popups = v) : null,
-                  title: Text(context.tr('popups'), style: T.title),
-                  subtitle: Text(context.tr('popups_sub'), style: T.sub),
-                ),
-              ]),
+              if (Features.overlaySwitches) ...[
+                const SizedBox(height: 16),
+                ListGroup(children: [
+                  SwitchListTile(
+                    value: st.strip,
+                    onChanged: (v) => setState(() => st.strip = v),
+                    title: Text(context.tr('score_strip'), style: T.title),
+                    subtitle: Text(context.tr('score_strip_sub'), style: T.sub),
+                  ),
+                  SwitchListTile(
+                    value: st.popups,
+                    onChanged: st.strip ? (v) => setState(() => st.popups = v) : null,
+                    title: Text(context.tr('popups'), style: T.title),
+                    subtitle: Text(context.tr('popups_sub'), style: T.sub),
+                  ),
+                ]),
+              ],
               if (err != null) ...[
                 const SizedBox(height: 12),
                 Text(err!, style: T.err),

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../config/features.dart';
 import '../../l10n/strings.dart';
 import '../../live/camera_link.dart';
 import '../../live/fan_commentary.dart';
@@ -910,7 +911,8 @@ class _VideoSheet extends StatelessWidget {
               const SizedBox(height: 4),
               sw(context.tr('fans_show_viewers'), c.fanSettings.viewers, (v) => c.setFans(viewers: v)),
               sw(context.tr('fans_show_reactions'), c.fanSettings.reactions, (v) => c.setFans(reactions: v)),
-              if (l != null) sw(context.tr('cam_popups'), l.popups, l.strip ? (v) => c.setStrip(popups: v) : null),
+              if (l != null && Features.overlaySwitches)
+                sw(context.tr('cam_popups'), l.popups, l.strip ? (v) => c.setStrip(popups: v) : null),
               const SizedBox(height: 8),
               Text(context.tr('fans_show_comments'), style: T.title),
               const SizedBox(height: 8),
@@ -950,20 +952,17 @@ class _CommentarySheet extends StatelessWidget {
           final c = controller;
           final mode = c.fanSettings.commentary;
           final count = match.fanNotes.where((n) => !n.out).length;
-          Widget option(String value, String title, String help, {bool recommended = false}) => InkWell(
+          // Names only: each choice says what it does.
+          Widget option(String value, String title, {bool recommended = false}) => InkWell(
                 onTap: () => c.setFans(commentary: value),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Row(children: [
                     Icon(mode == value ? Icons.radio_button_checked : Icons.radio_button_unchecked,
                         color: mode == value ? C.g700 : C.muted),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(recommended ? '$title (${context.tr('fans_comm_recommended')})' : title, style: T.title),
-                        const SizedBox(height: 2),
-                        Text(help, style: T.sub),
-                      ]),
+                      child: Text(recommended ? '$title (${context.tr('fans_comm_recommended')})' : title, style: T.title),
                     ),
                   ]),
                 ),
@@ -972,14 +971,12 @@ class _CommentarySheet extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text(context.tr('fans_comm_title'), style: T.h2),
-              const SizedBox(height: 4),
-              Text(context.tr('fans_comm_sub'), style: T.sub),
               const SizedBox(height: 8),
-              option('best', context.tr('fans_comm_best'), context.tr('fans_comm_best_help'), recommended: true),
+              option('best', context.tr('fans_comm_best'), recommended: true),
               const Divider(height: 1, color: C.line),
-              option('pinned', context.tr('fans_comm_pinned'), context.tr('fans_comm_pinned_help')),
+              option('pinned', context.tr('fans_comm_pinned')),
               const Divider(height: 1, color: C.line),
-              option('off', context.tr('fans_comm_off'), context.tr('fans_comm_off_help')),
+              option('off', context.tr('fans_comm_off')),
               const Divider(height: 1, color: C.line),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

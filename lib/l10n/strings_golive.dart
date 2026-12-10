@@ -89,7 +89,6 @@ const Map<String, Map<String, String>> goLiveStrings = {
     // Go live in a running match
     'gl_sheet_sub': 'The score so far goes on the strip straight away.',
     'gl_go_now': 'Go live now',
-    'gl_menu_sub': 'Pages and profiles, with the score on it',
     'gl_failed': 'Couldn\'t go live. Check the internet and try again.',
     'gl_start_failed': 'The match started, but Facebook didn\'t. Use Go live on Facebook in the match menu.',
     // Each place while live
@@ -207,7 +206,6 @@ const Map<String, Map<String, String>> goLiveStrings = {
     'gl_strip_sub': 'چوکے، چھکے، وکٹیں، اوور کا اختتام',
     'gl_sheet_sub': 'اب تک کا اسکور فوراً پٹی پر آ جائے گا۔',
     'gl_go_now': 'ابھی لائیو کریں',
-    'gl_menu_sub': 'پیجز اور پروفائلز، اسکور کے ساتھ',
     'gl_failed': 'لائیو نہیں ہو سکا۔ انٹرنیٹ چیک کر کے دوبارہ کوشش کریں۔',
     'gl_start_failed': 'میچ شروع ہو گیا، فیس بک نہیں۔ میچ مینو میں فیس بک پر لائیو استعمال کریں۔',
     'gl_st_waiting': 'کیمرے کی تصویر کا انتظار…',

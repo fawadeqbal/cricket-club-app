@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../config/features.dart';
 import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../live/camera_link.dart';
@@ -996,12 +997,10 @@ class _LiveCameraSheetState extends State<LiveCameraSheet> {
               value: s.res,
               onChanged: (v) => setState(() => s.res = v),
             ),
-            const SizedBox(height: 4),
-            Text(context.tr('auto_quality_help'), style: T.help),
           ],
           const SizedBox(height: 6),
           // The score screen is all score: no strip to choose.
-          if (p.cam != LiveCam.score)
+          if (Features.overlaySwitches && p.cam != LiveCam.score)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(context.tr('gl_strip'), style: T.title),

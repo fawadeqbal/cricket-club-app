@@ -54,7 +54,7 @@ class _MembersScreenState extends State<MembersScreen> {
         },
         child: const Icon(Icons.person_add_alt_1),
       ),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 96), children: [
+      body: ListView(padding: Insets.fabList, children: [
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(children: [
