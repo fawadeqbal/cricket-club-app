@@ -11,14 +11,29 @@ class PhoneLive {
   final String url;
   final String? liveId; // null on a server from before phone lives were kept
   final bool resumed;
-  const PhoneLive(this.url, {this.liveId, this.resumed = false});
+
+  /// What viewers see, as the server keeps it: 'auto' (the camera) or
+  /// 'score' (camera off: the relay sends the score screen). Null on a
+  /// server from before the score screen.
+  final String? mode;
+
+  /// The relay is sending the score screen to this live now: the phone
+  /// waits until it has let go before sending its picture.
+  final bool wait;
+
+  const PhoneLive(this.url, {this.liveId, this.resumed = false, this.mode, this.wait = false});
 
   static PhoneLive? fromJson(Object? r) {
     if (r is! Map) return null;
     final url = '${r['url'] ?? ''}';
     if (url.isEmpty) return null;
     final id = '${r['live_id'] ?? ''}';
-    return PhoneLive(url, liveId: id.isEmpty ? null : id, resumed: r['resumed'] == true);
+    final mode = r['mode'];
+    return PhoneLive(url,
+        liveId: id.isEmpty ? null : id,
+        resumed: r['resumed'] == true,
+        mode: mode is String && mode.isNotEmpty ? mode : null,
+        wait: r['wait'] == true);
   }
 }
 

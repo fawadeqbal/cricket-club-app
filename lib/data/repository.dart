@@ -204,8 +204,20 @@ abstract class Repository {
     return url == null ? null : {'url': url};
   }
 
-  /// The phone is still sending to this live video.
-  Future<void> fbPhoneSeen(String liveId) async {}
+  /// The app is open and wants this live (every few seconds), with the
+  /// score for the relay's score screen when it changed; or, with [away],
+  /// the app is going to the background, so the relay steps in at once.
+  /// {stand_in: starting | sending | null, mode} or {ended: true}; null
+  /// where there is no server, or one from before the score screen.
+  Future<Map<String, dynamic>?> fbPhoneSeen(String liveId, {Map<String, dynamic>? overlay, bool away = false}) async =>
+      null;
+
+  /// The scorer's choice for this phone's live: 'auto' (camera on) or
+  /// 'score' (camera off: the relay sends the score screen to the same
+  /// live). {mode, stand_in, wait} or {ended: true}; null where there is no
+  /// server.
+  Future<Map<String, dynamic>?> fbPhoneMode(String liveId, String mode, {Map<String, dynamic>? overlay}) async =>
+      null;
 
   /// Ends this phone's live video on Facebook (the scorer ended the live, or
   /// the phone couldn't start it).

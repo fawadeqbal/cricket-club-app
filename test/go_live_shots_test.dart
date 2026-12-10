@@ -215,6 +215,13 @@ void main() {
   }));
   testWidgets('go_live_camera', (t) => shot(t, 'go_live_camera', startStep,
       club: clubRow(), prefs: pages(), then: (t) => tapKey(t, 'live_camera_row')));
+  // With the club's relay studio: No camera, the score screen only.
+  testWidgets('go_live_camera_score', (t) => shot(t, 'go_live_camera_score', startStep,
+      club: clubRow(), prefs: pages(), db: FakeCameraDb()..studio = true, then: (t) async {
+        await tapKey(t, 'live_camera_row');
+        await t.pumpAndSettle();
+        await tapKey(t, 'cam_score');
+      }));
   testWidgets('go_live_urdu', (t) => shot(t, 'go_live_urdu', startStep,
       lang: 'ur', club: clubRow(open: false, places: [lions, strikers, bilal]), prefs: pages()));
 

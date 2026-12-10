@@ -11,7 +11,10 @@ import '../../widgets/ds.dart';
 
 /// The camera picture (with the strip already drawn on it by the phone).
 class LivePreview extends StatelessWidget {
-  const LivePreview({super.key});
+  /// Puts a Camera off button on the picture: viewers then see the score
+  /// screen, which the club's relay sends to the same live.
+  final VoidCallback? onCameraOff;
+  const LivePreview({super.key, this.onCameraOff});
   @override
   Widget build(BuildContext context) {
     final live = LiveStream.instance;
@@ -21,8 +24,118 @@ class LivePreview extends StatelessWidget {
         aspectRatio: 16 / 9,
         child: ColoredBox(
           color: C.ink,
-          child: live.textureId == null ? const SizedBox() : Texture(textureId: live.textureId!),
+          child: Stack(fit: StackFit.expand, children: [
+            if (live.textureId != null) Texture(textureId: live.textureId!),
+            if (onCameraOff != null)
+              PositionedDirectional(
+                top: 6,
+                end: 6,
+                child: Material(
+                  color: Colors.black.withValues(alpha: .55),
+                  shape: const StadiumBorder(),
+                  child: InkWell(
+                    customBorder: const StadiumBorder(),
+                    onTap: onCameraOff,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        const Icon(Icons.videocam_off_outlined, size: 18, color: Colors.white),
+                        const SizedBox(width: 6),
+                        Text(context.tr('phone_cam_off'), style: T.inter(13, 600, Colors.white)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
         ),
+      ),
+    );
+  }
+}
+
+/// This phone's live with the camera off: the club's relay sends the score
+/// screen to the same live, and Camera on brings the picture back.
+class PhoneScoreBar extends StatelessWidget {
+  final bool sending; // the relay says the score screen is on air
+  final bool slow; // asked for a while ago and still not on air
+  final bool busy; // the camera is coming on
+  final bool compact; // phone sideways: one thin line
+  final VoidCallback? onCameraOn; // null where this phone can't film
+  final VoidCallback onStop;
+  const PhoneScoreBar({
+    super.key,
+    required this.sending,
+    required this.onStop,
+    this.onCameraOn,
+    this.slow = false,
+    this.busy = false,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final title = context.tr(sending ? 'phone_score_on_air' : 'phone_score_starting');
+    final sub = context.tr(slow && !sending ? 'phone_score_slow' : 'phone_score_sub');
+    final subFg = slow && !sending ? const Color(0xFFFFC56B) : C.gold;
+    final lead = sending
+        ? Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(color: C.danger, borderRadius: BorderRadius.circular(10)),
+            child: Text('● ${context.tr('on_air')}', style: T.inter(12, 700, Colors.white)),
+          )
+        : const SizedBox(
+            width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white));
+    return Material(
+      color: C.g900,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: EdgeInsets.fromLTRB(compact ? 10 : 14, compact ? 2 : 8, 8, compact ? 2 : 8),
+        child: Row(children: [
+          lead,
+          const SizedBox(width: 10),
+          Expanded(
+            child: compact
+                ? Text('$title · $sub',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(13, 600, Colors.white))
+                : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(14, 600, Colors.white)),
+                    Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.inter(12, 400, subFg)),
+                  ]),
+          ),
+          const SizedBox(width: 8),
+          if (onCameraOn != null)
+            FilledButton.icon(
+              key: const ValueKey('phone_camera_on'),
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: C.g900,
+                minimumSize: Size(0, compact ? 34 : 40),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                textStyle: T.inter(13, 700, C.g900),
+              ),
+              onPressed: busy ? null : onCameraOn,
+              icon: busy
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.videocam_outlined, size: 18),
+              label: Text(context.tr('phone_cam_on')),
+            ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 6),
+            child: Material(
+              color: C.danger,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: onStop,
+                child: Tooltip(
+                  message: context.tr('end_stream'),
+                  child: const SizedBox(width: 40, height: 40, child: Icon(Icons.stop_rounded, size: 20, color: Colors.white)),
+                ),
+              ),
+            ),
+          ),
+        ]),
       ),
     );
   }
@@ -32,7 +145,10 @@ class LivePreview extends StatelessWidget {
 class LiveControls extends StatefulWidget {
   final bool dark; // on the green app bar (sideways layout)
   final VoidCallback onStop;
-  const LiveControls({super.key, required this.onStop, this.dark = false});
+  /// The camera is coming back on: the phone waits for the club's relay to
+  /// let go of the live (it was sending the score screen).
+  final bool handing;
+  const LiveControls({super.key, required this.onStop, this.dark = false, this.handing = false});
   @override
   State<LiveControls> createState() => _LiveControlsState();
 }
@@ -69,6 +185,8 @@ class _LiveControlsState extends State<LiveControls> {
     final sub = widget.dark ? const Color(0xFFCFE7DC) : C.muted;
     final String badge;
     switch (live.state) {
+      case _ when widget.handing:
+        badge = context.tr('phone_cam_on_wait');
       case LiveState.live:
         badge = '● ${context.tr('on_air')} ${_clock(DateTime.now().difference(live.liveSince ?? DateTime.now()))}';
       case LiveState.connecting:

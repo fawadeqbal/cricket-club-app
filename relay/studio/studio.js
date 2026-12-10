@@ -229,7 +229,7 @@ class Encoder {
       return `[f=${fmt}:onfail=${i === 0 ? 'abort' : 'ignore'}:select=\\'v:0,a:0\\'` +
         `${fmt === 'flv' ? ':flvflags=no_duration_filesize' : ''}]${t.url}`;
     });
-    if (WATCH) {
+    if (WATCH && this.studio.watchPath) {
       args.push('-map', '1:a', '-c:a:1', 'libopus', '-b:a:1', '96k');
       outs.push(`[f=rtsp:rtsp_transport=tcp:onfail=ignore:select=\\'v:0,a:1\\']${RTSP}/${this.studio.watchPath}`);
     }
@@ -701,10 +701,119 @@ class Studio {
   }
 }
 
+// ------------------------------------------------------------------ phone lives
+
+/** This phone streams straight to Facebook. While the scorer's app isn't
+ *  sending (closed, no internet) or the scorer picked the score screen,
+ *  Supabase lists the live here (studio_stand_ins) and this sends the score
+ *  screen to the same Facebook live. It stops as soon as the live drops off
+ *  the list, so the phone can take the live back. */
+class StandIn {
+  constructor(item) {
+    this.id = String(item.id);
+    this.token = 'phone' + this.id.slice(-5); // for the logs only
+    this.watchPath = null; // the club page shows the phone's picture only
+    this.ended = false;
+    this.item = item;
+    this.targets = [];
+    this.target = null;
+    this.stage = Strip.stage ? Strip.stage() : null;
+    this.encoder = new Encoder(this);
+    this.canvas = createCanvas(W, H);
+    this.ctx = this.canvas.getContext('2d');
+    this.output = { state: 'starting', note: '' };
+    this.reportedAt = 0;
+    this.report(true);
+  }
+
+  /** The newest listing: the score, the scorer's choice, the address. */
+  update(item) {
+    if (item.url && item.url !== this.item.url) {
+      // Facebook gave the live a new address: start again on it.
+      this.encoder.stop();
+      this.encoder.nextTry = 0;
+    }
+    this.item = item;
+  }
+
+  clean(line) {
+    if (this.item.url) line = line.split(this.item.url).join('rtmps://…/***');
+    return line.replace(/(rtmps?:\/\/[^\s/]+(?::\d+)?\/[^\s/]+\/)\S+/g, '$1***');
+  }
+
+  placeFailed() {}
+
+  setOutput(state, note) {
+    if (this.output.state === state && this.output.note === note) return;
+    this.output = { state, note: note || '' };
+    log(this.token, 'score screen', state, note || '');
+    this.report(true);
+  }
+
+  /** Tells the scorer's phone what the relay is doing: on a change, and
+   *  every 10 s while it sends. */
+  report(force = false) {
+    if (TARGET_OVERRIDE) return;
+    if (!force && Date.now() - this.reportedAt < 10000) return;
+    this.reportedAt = Date.now();
+    rpc('studio_stand_in_report', {
+      p_secret: RELAY_SECRET, p_live: this.id, p_state: this.output.state, p_note: this.output.note,
+    }).catch((e) => log(this.token, 'studio_stand_in_report failed:', e.message));
+  }
+
+  drawFrame(now) {
+    const c = this.ctx, d = this.item.overlay;
+    c.globalAlpha = 1;
+    Strip.background(c);
+    // The big board, unless the innings break or result card takes the stage.
+    const board = !!d && !d.graphic && !d.card && !d.pre;
+    if (board) Strip.scoreScreen(c, d);
+    if (d) Strip.draw(c, d, { strip: true, popups: false, fans: null, now, stage: this.stage, noStrip: board });
+    Strip.note(c, this.item.mode === 'score' ? 'Live score' : 'Pictures back soon · live score continues', 'dark');
+    return this.canvas.data();
+  }
+
+  tick(now) {
+    if (this.ended) return;
+    if (!stopping && !this.encoder.up && this.item.url && now >= this.encoder.nextTry) {
+      this.targets = [{ dest: null, url: this.item.url, main: true }];
+      this.encoder.start(this.targets);
+    }
+    if (this.encoder.up && this.output.state !== 'sending' && now - this.encoder.startedAt > 4000) {
+      this.encoder.attempts = 0;
+      this.setOutput('sending', '');
+    }
+    if (!this.encoder.up) return;
+    this.encoder.write(this.drawFrame(now), SILENCE);
+    if (this.output.state === 'sending') this.report();
+  }
+
+  end(why) {
+    if (this.ended) return;
+    this.ended = true;
+    this.encoder.stop();
+    this.setOutput('idle', why);
+  }
+}
+
 // ------------------------------------------------------------------ main loop
 
 const studios = new Map();
+const standIns = new Map();
 let stopping = false;
+
+/** The phone lives to send the score screen to; null when unknown (an older
+ *  Supabase without them, or no answer). */
+async function standInList() {
+  if (ONLY_TOKEN || TARGET_OVERRIDE) return null;
+  try {
+    const r = await rpc('studio_stand_ins', { p_secret: RELAY_SECRET });
+    return Array.isArray(r) ? r.filter((x) => x && x.id && x.url) : [];
+  } catch (e) {
+    if (!/PGRST202|404/.test(e.message)) log('studio_stand_ins failed:', e.message);
+    return null;
+  }
+}
 
 async function links() {
   if (ONLY_TOKEN) return [ONLY_TOKEN];
@@ -725,6 +834,16 @@ async function supervise() {
     if (s.ended) { studios.delete(t); continue; }
     await s.slow(ready);
   }
+  const phones = await standInList();
+  if (phones) {
+    const ids = new Set(phones.map((x) => String(x.id)));
+    for (const x of phones) {
+      const s = standIns.get(String(x.id));
+      if (s) s.update(x);
+      else { const n = new StandIn(x); log(n.token, 'score screen starting for a phone live'); standIns.set(n.id, n); }
+    }
+    for (const [id, s] of standIns) if (!ids.has(id)) { s.end('Phone back or live ended'); standIns.delete(id); }
+  }
 }
 
 function frameLoop() {
@@ -734,6 +853,9 @@ function frameLoop() {
     const now = Date.now();
     for (const s of studios.values()) {
       try { s.tick(now); } catch (e) { log(short(s.token), 'frame error:', e.stack || e.message); }
+    }
+    for (const s of standIns.values()) {
+      try { s.tick(now); } catch (e) { log(s.token, 'frame error:', e.stack || e.message); }
     }
     next += step;
     // Fell far behind (machine busy): skip ahead rather than rush.
@@ -761,9 +883,14 @@ function main() {
     setTimeout(sup, 2000);
   };
   sup();
-  const bye = () => { stopping = true; for (const s of studios.values()) { s.camera.stop(); s.encoder.stop(); } setTimeout(() => process.exit(0), 300); };
+  const bye = () => {
+    stopping = true;
+    for (const s of studios.values()) { s.camera.stop(); s.encoder.stop(); }
+    for (const s of standIns.values()) s.encoder.stop();
+    setTimeout(() => process.exit(0), 300);
+  };
   process.on('SIGTERM', bye); process.on('SIGINT', bye);
 }
 
 if (require.main === module) main();
-module.exports = { Studio, CameraIn, Encoder };
+module.exports = { Studio, CameraIn, Encoder, StandIn };

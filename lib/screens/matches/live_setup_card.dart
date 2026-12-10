@@ -267,6 +267,12 @@ class _LiveSetupCardState extends State<LiveSetupCard> {
         title = context.tr('gl_cam_link');
         sub = context.tr(p.now ? 'gl_cam_link_sub_now' : 'gl_cam_link_sub');
         lead = const Icon(Icons.devices_other, size: 18, color: C.g700);
+      case LiveCam.score:
+        title = context.tr('gl_cam_score');
+        sub = p.usable.length > 1
+            ? context.tr('gl_cam_phone_one', {'page': destinationTitle(context, p.main!)})
+            : context.tr('gl_cam_score_sub');
+        lead = const Icon(Icons.scoreboard_outlined, size: 18, color: C.g700);
     }
     return _row(
       '',
@@ -289,6 +295,7 @@ class _LiveSetupCardState extends State<LiveSetupCard> {
   String _hint() => switch (p.cam) {
         LiveCam.phone => context.tr('gl_tap_start_phone', {'page': destinationTitle(context, p.main!)}),
         LiveCam.link => context.tr('gl_tap_start_link'),
+        LiveCam.score => context.tr('gl_tap_start_score', {'page': destinationTitle(context, p.main!)}),
       };
 
   @override
@@ -965,6 +972,15 @@ class _LiveCameraSheetState extends State<LiveCameraSheet> {
             enabled: phoneOk,
           ),
           _option(LiveCam.link, Icons.devices_other, context.tr('gl_cam_link'), context.tr('gl_cam_link_d')),
+          // No camera: the club's relay sends the score screen to the live.
+          if (p.studio)
+            _option(
+              LiveCam.score,
+              Icons.scoreboard_outlined,
+              context.tr('gl_cam_score'),
+              !phoneOk ? context.tr('live_android_only') : context.tr('gl_cam_score_d'),
+              enabled: phoneOk,
+            ),
           if (p.cam == LiveCam.phone && s != null) ...[
             const SizedBox(height: 10),
             SectionLabel(context.tr('picture')),
@@ -984,18 +1000,20 @@ class _LiveCameraSheetState extends State<LiveCameraSheet> {
             Text(context.tr('auto_quality_help'), style: T.help),
           ],
           const SizedBox(height: 6),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(context.tr('gl_strip'), style: T.title),
-            subtitle: Text(context.tr('gl_strip_sub'), style: T.sub),
-            value: p.strip,
-            onChanged: (v) {
-              setState(() => p
-                ..strip = v
-                ..popups = v);
-              p.changed();
-            },
-          ),
+          // The score screen is all score: no strip to choose.
+          if (p.cam != LiveCam.score)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(context.tr('gl_strip'), style: T.title),
+              subtitle: Text(context.tr('gl_strip_sub'), style: T.sub),
+              value: p.strip,
+              onChanged: (v) {
+                setState(() => p
+                  ..strip = v
+                  ..popups = v);
+                p.changed();
+              },
+            ),
           const SizedBox(height: 10),
           FilledButton(onPressed: _done, child: Text(context.tr('done'))),
         ]),
