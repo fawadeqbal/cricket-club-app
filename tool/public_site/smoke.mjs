@@ -3,7 +3,7 @@
 //   SITE_URL=... CODE=b66e7415 WAIT=240 node tool/public_site/smoke.mjs
 import { chromium } from 'playwright';
 
-const site = (process.env.SITE_URL || 'https://fawadeqbal.github.io/cricket-club-app/').replace(/\/?$/, '/');
+const site = (process.env.SITE_URL || 'https://cricket.fawadiqbal.dev/').replace(/\/?$/, '/');
 const kind = process.env.KIND || 'm';
 const code = process.env.CODE;
 const wait = +(process.env.WAIT || 240) * 1000;

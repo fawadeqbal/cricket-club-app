@@ -30,6 +30,11 @@ concurrency:
 env:
   SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL || 'https://anyrtgkbfhvmkgavyamw.supabase.co' }}
   SUPABASE_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || 'sb_publishable_3KkDPIyl2xNjgRjXmziLzg_2jvMMtvT' }}
+  # Custom domain (DNS: CNAME to <owner>.github.io). The site is served from
+  # the domain root, so every page uses base path /. Old
+  # <owner>.github.io/<repo>/ links redirect here (GitHub does that).
+  # Override with the PAGES_DOMAIN repository variable.
+  PAGES_DOMAIN: ${{ vars.PAGES_DOMAIN || 'cricket.fawadiqbal.dev' }}
 
 jobs:
   build:
@@ -46,7 +51,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/admin-web
-          key: admin-web-at-admin-${{ hashFiles('lib/**', 'web/**', 'pubspec.yaml', 'pubspec.lock') }}
+          key: admin-web-root-admin-${{ hashFiles('lib/**', 'web/**', 'pubspec.yaml', 'pubspec.lock') }}
 
       - if: steps.admin.outputs.cache-hit != 'true'
         uses: subosito/flutter-action@v2
@@ -62,7 +67,7 @@ jobs:
         run: |
           flutter pub get
           flutter build web --release -t lib/admin/admin_main.dart \
-            --base-href /${{ github.event.repository.name }}/admin/ \
+            --base-href /admin/ \
             --dart-define=SUPABASE_URL=$SUPABASE_URL \
             --dart-define=SUPABASE_ANON_KEY=$SUPABASE_KEY
           rm -rf build/admin-web && cp -r build/web build/admin-web
@@ -75,8 +80,8 @@ jobs:
 
       - name: Build marketing site, public pages and link previews
         env:
-          BASE: /${{ github.event.repository.name }}/
-          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          BASE: /
+          SITE_URL: https://${{ env.PAGES_DOMAIN }}/
           APK_URL: https://github.com/${{ github.repository }}/releases/latest/download/cricket-club-manager.apk
           OG_TZ: Asia/Karachi
           CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL }}
@@ -84,12 +89,13 @@ jobs:
           npm ci --prefix tool/public_site --no-audit --no-fund
           rm -rf site && mkdir site && cp -r build/admin-web site/admin
           node tool/public_site/build.mjs site
+          echo "$PAGES_DOMAIN" > site/CNAME
 
       # Scheduled runs deploy only when a public page changed.
       - name: Anything new?
         id: check
         env:
-          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          SITE_URL: https://${{ env.PAGES_DOMAIN }}/
         run: |
           if [ "${{ github.event_name }}" != "schedule" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           live=$(curl -fsS "${SITE_URL}pub/index.json?t=$(date +%s)" || echo '{}')

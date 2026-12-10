@@ -32,7 +32,7 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Check the page
         env:
-          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          SITE_URL: https://${{ vars.PAGES_DOMAIN || 'cricket.fawadiqbal.dev' }}/
           CODE: ${{ inputs.code }}
           KIND: ${{ inputs.kind }}
           WAIT: ${{ inputs.wait }}

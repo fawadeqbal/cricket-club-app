@@ -2,8 +2,8 @@
 
 Anyone with a link can follow a match or tournament without the app:
 
-- `https://fawadeqbal.github.io/cricket-club-app/m/<code>`: live score, full scorecard, commentary, result, or the countdown before the match.
-- `https://fawadeqbal.github.io/cricket-club-app/t/<code>`: fixtures, live scores, points table, leaders and awards.
+- `https://cricket.fawadiqbal.dev/m/<code>`: live score, full scorecard, commentary, result, or the countdown before the match.
+- `https://cricket.fawadiqbal.dev/t/<code>`: fixtures, live scores, points table, leaders and awards.
 
 `<code>` is the first 8 hex digits of the match or tournament id.
 
@@ -21,6 +21,6 @@ Database changes: `supabase/migrations/20261208040000_public_pages.sql`.
 ## Local preview
 
 ```
-node tool/public_site/build.mjs /tmp/site/cricket-club-app   # shell pages only without SUPABASE_URL
+node tool/public_site/build.mjs /tmp/site   # shell pages only without SUPABASE_URL
 ```
 Open `m/?m=<code>` on any static server; `window.PUBLIC_MOCK = (fn, args) => ({...})` set before `app.js` loads replaces the Supabase calls.
