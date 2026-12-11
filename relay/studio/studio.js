@@ -216,28 +216,36 @@ class Encoder {
       // do browsers over WebRTC on the club's live page.
       '-c:v', 'libx264', '-preset', X264_PRESET, '-tune', 'zerolatency', '-profile:v', 'main', '-level', '4.0',
       '-pix_fmt', 'yuv420p', '-b:v', `${VIDEO_KBPS}k`, '-maxrate', `${VIDEO_KBPS}k`, '-bufsize', `${VIDEO_KBPS}k`,
-      '-g', String(g), '-keyint_min', String(g), '-sc_threshold', '0', '-threads', '2',
-      '-c:a:0', 'aac', '-b:a:0', '128k', '-ar', '48000', '-ac', '2'];
-    const fmtOf = (url) => (/\.(mp4|mkv|flv)$/.test(url) ? (url.endsWith('.mp4') ? 'mp4' : url.endsWith('.mkv') ? 'matroska' : 'flv') : 'flv');
-    // One picture encode, one output per place (AAC sound), and the club
-    // page (Opus sound, which WebRTC needs). The first place keeps the
-    // encoder going: if it fails the encoder restarts, as with one place.
-    // Another place, or the club page, may fail without taking it down.
-    // (tee reads the quotes twice, hence the backslashes.)
-    const outs = targets.map((t, i) => {
-      const fmt = fmtOf(t.url);
-      return `[f=${fmt}:onfail=${i === 0 ? 'abort' : 'ignore'}:select=\\'v:0,a:0\\'` +
-        `${fmt === 'flv' ? ':flvflags=no_duration_filesize' : ''}]${t.url}`;
-    });
-    if (WATCH && this.studio.watchPath) {
-      args.push('-map', '1:a', '-c:a:1', 'libopus', '-b:a:1', '96k');
-      outs.push(`[f=rtsp:rtsp_transport=tcp:onfail=ignore:select=\\'v:0,a:1\\']${RTSP}/${this.studio.watchPath}`);
-    }
-    if (outs.length > 1) {
-      // tee doesn't ask the encoders for the headers its outputs need.
-      args.push('-flags', '+global_header', '-f', 'tee', outs.join('|'));
+      '-g', String(g), '-keyint_min', String(g), '-sc_threshold', '0', '-threads', '2'];
+    const watchUrl = WATCH && this.studio.watchPath ? `${RTSP}/${this.studio.watchPath}` : '';
+    if (!targets.length) {
+      // The club's live page only (the studio's Facebook places copy from
+      // it, see Pusher): Opus sound, which WebRTC needs.
+      args.push('-c:a', 'libopus', '-b:a', '96k', '-ar', '48000', '-ac', '2',
+        '-f', 'rtsp', '-rtsp_transport', 'tcp', watchUrl);
     } else {
-      args.push('-flvflags', 'no_duration_filesize', '-f', fmtOf(targets[0].url), targets[0].url);
+      args.push('-c:a:0', 'aac', '-b:a:0', '128k', '-ar', '48000', '-ac', '2');
+      const fmtOf = (url) => (/\.(mp4|mkv|flv)$/.test(url) ? (url.endsWith('.mp4') ? 'mp4' : url.endsWith('.mkv') ? 'matroska' : 'flv') : 'flv');
+      // One picture encode, one output per place (AAC sound), and the club
+      // page (Opus sound, which WebRTC needs). The first place keeps the
+      // encoder going: if it fails the encoder restarts, as with one place.
+      // Another place, or the club page, may fail without taking it down.
+      // (tee reads the quotes twice, hence the backslashes.)
+      const outs = targets.map((t, i) => {
+        const fmt = fmtOf(t.url);
+        return `[f=${fmt}:onfail=${i === 0 ? 'abort' : 'ignore'}:select=\\'v:0,a:0\\'` +
+          `${fmt === 'flv' ? ':flvflags=no_duration_filesize' : ''}]${t.url}`;
+      });
+      if (watchUrl) {
+        args.push('-map', '1:a', '-c:a:1', 'libopus', '-b:a:1', '96k');
+        outs.push(`[f=rtsp:rtsp_transport=tcp:onfail=ignore:select=\\'v:0,a:1\\']${watchUrl}`);
+      }
+      if (outs.length > 1) {
+        // tee doesn't ask the encoders for the headers its outputs need.
+        args.push('-flags', '+global_header', '-f', 'tee', outs.join('|'));
+      } else {
+        args.push('-flvflags', 'no_duration_filesize', '-f', fmtOf(targets[0].url), targets[0].url);
+      }
     }
     this.targets = targets;
     const p = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe', 'pipe'] });
@@ -267,7 +275,8 @@ class Encoder {
     // Straight away the first time, then every 2 s, up to 30 s apart.
     const wait = this.attempts <= 1 ? 0 : Math.min(2000 * (this.attempts - 1), 30000);
     this.nextTry = Date.now() + wait;
-    this.studio.setOutput('retrying', note);
+    if (this.studio.encoderFailed) this.studio.encoderFailed(note);
+    else this.studio.setOutput('retrying', note);
   }
 
   write(video, audio) {
@@ -287,6 +296,95 @@ class Encoder {
     this.stopped = p;
     try { p.stdin.end(); p.stdio[3].end(); } catch (e) { /* closed */ }
     setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) { /* gone */ } }, 4000);
+  }
+}
+
+// ------------------------------------------------------------------ Facebook
+
+/** Copies the club page's stream (watch_<id> on MediaMTX) to one Facebook
+ *  place: the picture as it is, the sound as AAC. One per place, each on its
+ *  own, so Facebook failing (rate limit, timeout, an ended video) never
+ *  touches the club page or the other places. Tried again on its own:
+ *  after 3 s, then 5, 10, 20, 30, up to a minute apart, or straight away
+ *  at the scorer's Retry. */
+class Pusher {
+  constructor(studio, target) {
+    this.studio = studio;
+    this.target = target; // {dest, url, main}
+    this.proc = null;
+    this.attempts = 0;
+    this.nextTry = 0;
+    this.startedAt = 0;
+    this.failedAt = 0;
+    this.note = '';
+    this.tail = [];
+  }
+
+  get up() { return !!this.proc; }
+
+  /** starting | sending | failed, as the scorer's phone shows it. */
+  get state() {
+    if (this.proc) return Date.now() - this.startedAt > 8000 ? 'sending' : 'starting';
+    return this.failedAt ? 'failed' : 'starting';
+  }
+
+  start() {
+    const url = this.target.url;
+    const fmt = /\.mkv$/.test(url) ? 'matroska' : /\.mp4$/.test(url) ? 'mp4' : 'flv';
+    const args = ['-hide_banner', '-nostdin', '-loglevel', 'warning',
+      '-rtsp_transport', 'tcp', '-i', `${RTSP}/${this.studio.watchPath}`,
+      '-map', '0:v:0', '-map', '0:a:0?',
+      '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2'];
+    if (fmt === 'flv') args.push('-flvflags', 'no_duration_filesize');
+    args.push('-f', fmt, url);
+    const p = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    this.proc = p; this.startedAt = Date.now(); this.tail = [];
+    p.stderr.on('data', (d) => {
+      for (const line of String(d).split('\n')) {
+        const s = this.studio.clean(line.trim());
+        if (s) { this.tail.push(s); if (this.tail.length > 8) this.tail.shift(); }
+      }
+    });
+    p.on('exit', (code) => {
+      if (this.proc !== p) return; // stopped on purpose
+      this.proc = null;
+      const ran = Date.now() - this.startedAt;
+      const last = this.tail[this.tail.length - 1] || `stopped (${code})`;
+      // A good long run starts the waits over.
+      if (ran > 60000) this.attempts = 0;
+      this.attempts += 1;
+      this.failedAt = Date.now();
+      this.note = last.slice(0, 200);
+      const wait = [3000, 5000, 10000, 20000, 30000][this.attempts - 1] || 60000;
+      this.nextTry = Date.now() + wait;
+      if (this.attempts <= 3 || this.attempts % 10 === 0) {
+        log(short(this.studio.token), `Facebook place ${this.label} stopped (${code}), again in ${wait / 1000}s |`, this.tail.slice(-2).join(' / '));
+      }
+      this.studio.placesChanged();
+    });
+    log(short(this.studio.token), `Facebook place ${this.label} starting, attempt ${this.attempts + 1}`);
+  }
+
+  get label() { return this.target.main ? 'main' : String(this.target.dest || '').slice(0, 8); }
+
+  /** The club page's stream must be up first: there's nothing to copy before. */
+  tick(now, webSince) {
+    if (this.proc || stopping || now < this.nextTry || !webSince || now - webSince < 2000) return;
+    this.start();
+  }
+
+  retryNow() {
+    if (this.proc) return;
+    this.attempts = 0;
+    this.nextTry = 0;
+  }
+
+  stop() {
+    const p = this.proc;
+    this.proc = null;
+    if (!p) return;
+    try { p.kill('SIGTERM'); } catch (e) { /* gone */ }
+    setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) { /* gone */ } }, 3000);
   }
 }
 
@@ -417,7 +515,15 @@ class Studio {
     this.backAt = 0; // when the camera picture came back
     this.drops = []; // times the camera dropped, for flapping
     this.cameraReady = false; // MediaMTX has the camera
-    this.output = { state: 'starting', note: '' };
+    this.output = { state: 'starting', note: '' }; // what Facebook gets
+    // Website first: the encoder sends only the club's live page, and each
+    // Facebook place copies from it on its own (Pusher). Facebook failing
+    // then never stops or hides the club page. WATCH=0: the encoder sends
+    // to Facebook itself, as before.
+    this.split = WATCH;
+    this.pushers = new Map(); // Facebook address → Pusher
+    this.web = 'starting'; // the club page's stream: starting | sending | retrying
+    this.webSince = 0;
     this.reported = '';
     this.frames = 0;
     this.lastFeedAt = 0;
@@ -441,8 +547,52 @@ class Studio {
     }
   }
 
+  /** The club page's stream stopped (split mode): tried again by the encoder. */
+  encoderFailed(note) {
+    if (!this.split) return this.setOutput('retrying', note);
+    this.webSince = 0;
+    if (this.web !== 'retrying') {
+      this.web = 'retrying';
+      log(short(this.token), 'club page stream stopped:', note || '');
+      this.report(true);
+    }
+  }
+
+  /** No Facebook address to send to (yet). */
+  noTargets(note) {
+    if (this.split) this.setOutput('retrying', note);
+    else this.encoder.fail(note);
+  }
+
+  /** Moves the Facebook places to this list: a place whose address is the
+   *  same keeps going, a new one starts, one no longer listed stops. */
+  setPushers(list) {
+    const keep = new Map();
+    for (const t of list) {
+      const p = this.pushers.get(t.url) || new Pusher(this, t);
+      p.target = t;
+      keep.set(t.url, p);
+    }
+    for (const [url, p] of this.pushers) if (!keep.has(url)) p.stop();
+    this.pushers = keep;
+    this.placesChanged();
+  }
+
+  /** A Facebook place started or stopped: says what Facebook gets. */
+  placesChanged() {
+    if (this.ended || !this.split) return;
+    const ps = [...this.pushers.values()];
+    if (ps.some((p) => p.state === 'sending')) this.setOutput('sending', '');
+    else if (ps.length && ps.every((p) => p.state === 'failed')) {
+      const main = ps.find((p) => p.target.main) || ps[0];
+      this.setOutput('retrying', main.note);
+    }
+    this.report(true);
+  }
+
   /** Every place's address: [{dest, url, main}], the main one first. */
   async getTargets() {
+    if (TARGET_OVERRIDE === 'none') return [];
     if (TARGET_OVERRIDE) return TARGET_OVERRIDE.split('|').map((url, i) => ({ dest: `t${i}`, url, main: i === 0 }));
     if (this.multi !== false) {
       try {
@@ -474,11 +624,12 @@ class Studio {
         this.targetKey = key;
         this.target = list[0].url;
         this.failed.clear();
-        if (this.encoder.up) { this.encoder.stop(); this.encoder.nextTry = 0; }
+        if (this.split) this.setPushers(list);
+        else if (this.encoder.up) { this.encoder.stop(); this.encoder.nextTry = 0; }
         this.report(true);
-      } else if (!list.length && !this.targets.length) this.encoder.fail('No Facebook destination for this link');
+      } else if (!list.length && !this.targets.length) this.noTargets('No Facebook destination for this link');
     } catch (e) {
-      if (!this.targets.length) this.encoder.fail(`Couldn't get the Facebook address (${e.message.slice(0, 120)})`);
+      if (!this.targets.length) this.noTargets(`Couldn't get the Facebook address (${e.message.slice(0, 120)})`);
     } finally {
       this.asking = false;
     }
@@ -522,7 +673,8 @@ class Studio {
       log(short(this.token), 'retry asked');
       this.targetAt = 0;
       this.rejoins = 0;
-      if (this.failed.size && this.encoder.up) { this.encoder.stop(); this.encoder.nextTry = 0; }
+      for (const p of this.pushers.values()) p.retryNow();
+      if (!this.split && this.failed.size && this.encoder.up) { this.encoder.stop(); this.encoder.nextTry = 0; }
     }
     this.retryAt = retry;
     if (typeof f.places === 'number') {
@@ -624,6 +776,23 @@ class Studio {
   /** Called FPS times a second. */
   tick(now) {
     if (this.ended) return;
+    if (this.split) {
+      // The club page's stream runs from Go live, whatever Facebook does.
+      if (!stopping && !this.encoder.up && now >= this.encoder.nextTry) this.encoder.start([]);
+      if (this.encoder.up && !this.webSince && now - this.encoder.startedAt > 3000) {
+        this.encoder.attempts = 0;
+        this.webSince = this.encoder.startedAt;
+        if (this.web !== 'sending') log(short(this.token), 'club page live');
+        this.web = 'sending';
+        this.report(true);
+      }
+      for (const p of this.pushers.values()) p.tick(now, this.webSince);
+      if (this.output.state !== 'sending' && [...this.pushers.values()].some((p) => p.state === 'sending')) this.placesChanged();
+      if (!this.encoder.up) return;
+      this.encoder.write(this.drawFrame(now), this.takeAudio());
+      this.frames += 1;
+      return;
+    }
     if (!stopping && !this.encoder.up && this.targets.length && now >= this.encoder.nextTry) {
       this.failed.clear();
       this.encoder.start(this.targets);
@@ -641,11 +810,14 @@ class Studio {
       this.setOutput('sending', '');
     }
     if (!this.encoder.up) return;
-    const video = this.drawFrame(now);
+    this.encoder.write(this.drawFrame(now), this.takeAudio());
+    this.frames += 1;
+  }
+
+  takeAudio() {
     const audio = (this.bg === 'camera' && this.camera.takeAudio()) || SILENCE;
     if (this.bg !== 'camera') this.camera.takeAudio(); // keep the queue short
-    this.encoder.write(video, audio);
-    this.frames += 1;
+    return audio;
   }
 
   /** Every couple of seconds: camera in or out, the feed, the report. */
@@ -660,8 +832,13 @@ class Studio {
     // The Facebook addresses: at the start, every 30 s (if Facebook ended a
     // live video itself, relay_targets makes a new one and the encoder
     // moves to it), and before retrying a failing encoder.
-    const due = !this.targets.length || Date.now() - this.targetAt > 30000
-      || (!this.encoder.up && this.encoder.attempts >= 2 && Date.now() - this.targetAt > 10000);
+    // With none yet (Facebook busy), every 10 s: the server waits longer
+    // itself before asking Facebook again.
+    const failing = this.split
+      ? [...this.pushers.values()].some((p) => !p.up && p.attempts >= 2)
+      : !this.encoder.up && this.encoder.attempts >= 2;
+    const since = Date.now() - this.targetAt;
+    const due = since > 30000 || ((!this.targets.length || failing) && since > 10000);
     if (due && !this.asking) this.refreshTargets();
     this.report();
     this.fans.tick().catch(() => {});
@@ -673,18 +850,22 @@ class Studio {
     if (TARGET_OVERRIDE) return;
     // Each place, by its destination id: sending, starting or failed.
     const targets = {};
-    this.targets.forEach((t, i) => {
+    if (this.split) {
+      for (const p of this.pushers.values()) if (p.target.dest) targets[p.target.dest] = p.state;
+    } else this.targets.forEach((t, i) => {
       if (!t.dest) return;
       targets[t.dest] = this.failed.has(i) ? 'failed'
         : this.encoder.up && this.output.state === 'sending' ? 'sending' : 'starting';
     });
-    const state = JSON.stringify({ bg: this.bg, mode: this.mode, out: this.output.state, targets });
+    const state = JSON.stringify({ bg: this.bg, mode: this.mode, out: this.output.state, web: this.web, targets });
     if (!force && state === this.reported && Date.now() - (this.reportedAt || 0) < 20000) return;
     this.reported = state;
     this.reportedAt = Date.now();
     rpc('studio_report', {
       p_token: this.token, p_secret: RELAY_SECRET,
+      // web: the club's live page (public_watch shows it while sending).
       p_state: { background: this.bg, mode: this.mode, output: this.output.state, note: this.output.note,
+        web: this.split ? this.web : this.output.state,
         lost_at: this.lostAt ? new Date(this.lostAt).toISOString() : null, targets },
     }).catch((e) => log(short(this.token), 'studio_report failed:', e.message));
   }
@@ -695,7 +876,9 @@ class Studio {
     log(short(this.token), 'studio ending:', why);
     this.camera.stop();
     this.encoder.stop();
+    for (const p of this.pushers.values()) p.stop();
     this.fans.stop();
+    this.web = 'idle';
     this.setOutput('idle', why);
     this.report(true);
   }
@@ -885,7 +1068,7 @@ function main() {
   sup();
   const bye = () => {
     stopping = true;
-    for (const s of studios.values()) { s.camera.stop(); s.encoder.stop(); }
+    for (const s of studios.values()) { s.camera.stop(); s.encoder.stop(); for (const p of s.pushers.values()) p.stop(); }
     for (const s of standIns.values()) s.encoder.stop();
     setTimeout(() => process.exit(0), 300);
   };
@@ -893,4 +1076,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { Studio, CameraIn, Encoder, StandIn };
+module.exports = { Studio, CameraIn, Encoder, Pusher, StandIn };
