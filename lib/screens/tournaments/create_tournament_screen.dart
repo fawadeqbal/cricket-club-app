@@ -9,6 +9,7 @@ import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../tournament/bracket.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import '../../widgets/pro_gate.dart';
 import '../../widgets/search_picker.dart';
 import '../../widgets/tap_guard.dart';
@@ -272,6 +273,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
     if (_planning) generateFixtures(t, DateTime(start.year, start.month, start.day), gs, newId: newId);
     await s.saveTournament(t);
     if (!mounted) return;
+    showSavedTick(context, label: translate(s.lang, 'mo_saved'), sub: t.name);
     Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => TournamentScreen(tournamentId: t.id)));
   }
 
@@ -350,14 +352,18 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
                     Expanded(child: Text(err!, style: T.inter(13, 500, C.danger))),
                   ]),
                 ),
-              FilledButton(
-                onPressed: step < 2 ? _next : _create,
-                child: Text(switch (step) {
-                  0 => context.tr('t_next_teams'),
-                  1 => context.tr('t_next_rules'),
-                  _ => context.tr(_planning ? 'generate_fixtures' : 't_create_start'),
-                }),
-              ),
+              // The last step saves: it spins while it does, so a second
+              // tap can't make two tournaments.
+              if (step < 2)
+                FilledButton(
+                  onPressed: _next,
+                  child: Text(context.tr(step == 0 ? 't_next_teams' : 't_next_rules')),
+                )
+              else
+                BusyButton(
+                  onPressed: _create,
+                  label: context.tr(_planning ? 'generate_fixtures' : 't_create_start'),
+                ),
             ]),
           ),
         ),

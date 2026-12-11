@@ -7,6 +7,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import '../../widgets/match_card.dart';
 import '../../widgets/pro_gate.dart';
 import '../players/player_screens.dart';
@@ -96,16 +97,19 @@ class _MatchesScreenState extends State<MatchesScreen> {
           )
         ]);
 
-    Widget list(List<MatchRecord> ms) => ms.isEmpty
-        ? empty()
-        : ListView.separated(
-            padding: Insets.fabList,
-            itemCount: ms.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (_, i) => MatchCard(match: ms[i]),
-          );
+    Widget list(List<MatchRecord> ms) => BallRefresh(
+          onRefresh: s.syncNow,
+          child: ms.isEmpty
+              ? empty()
+              : ListView.separated(
+                  padding: Insets.fabList,
+                  itemCount: ms.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 12),
+                  itemBuilder: (_, i) => MatchCard(match: ms[i]),
+                ),
+        );
 
-    return DefaultTabController(
+    return FabScroll(child: DefaultTabController(
       length: 3,
       initialIndex: live.isEmpty && upcoming.isNotEmpty ? 1 : 0,
       child: Scaffold(
@@ -129,14 +133,10 @@ class _MatchesScreenState extends State<MatchesScreen> {
             context.tr('completed'),
           ]),
         ),
-        floatingActionButton: FloatingActionButton(
-          heroTag: null,
-          tooltip: context.tr('new_match'),
-          backgroundColor: C.g700,
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        floatingActionButton: AutoFab(
+          icon: Icons.add,
+          label: context.tr('new_match'),
           onPressed: () => MatchesScreen.add(context),
-          child: const Icon(Icons.add),
         ),
         body: Column(children: [
           LimitMeter(
@@ -151,7 +151,7 @@ class _MatchesScreenState extends State<MatchesScreen> {
           Expanded(child: TabBarView(children: [list(live), _upcoming(context, s, upcoming), list(done)])),
         ]),
       ),
-    );
+    ));
   }
 
   /// Scheduled matches by week (no date last), with filters.
@@ -311,7 +311,7 @@ class MatchCard extends StatelessWidget {
         data: MatchCardData.ofMatch(context, s, m),
         onTap: () => Navigator.push(
           context,
-          MaterialPageRoute(
+          GrowRoute<void>(
             builder: (_) => m.status == MatchStatus.live ? ScoringScreen(matchId: m.id) : MatchResultScreen(matchId: m.id),
           ),
         ),

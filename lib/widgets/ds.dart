@@ -476,19 +476,35 @@ class AppChip extends StatelessWidget {
       child: Container(
         height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 14),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[icon!, const SizedBox(width: 6)],
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: T.inter(14, 500, selected ? Colors.white : C.ink),
+        // A chip that gains or loses its icon (the tick on "I'm in")
+        // grows into it instead of jumping.
+        child: AnimatedSize(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                TweenAnimationBuilder<double>(
+                  key: ValueKey(selected),
+                  tween: Tween(begin: .4, end: 1),
+                  duration: const Duration(milliseconds: 260),
+                  curve: Curves.easeOutBack,
+                  builder: (_, v, child) => Transform.scale(scale: v, child: child),
+                  child: icon,
+                ),
+                const SizedBox(width: 6),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: T.inter(14, 500, selected ? Colors.white : C.ink),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),

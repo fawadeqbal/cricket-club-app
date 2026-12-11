@@ -803,6 +803,7 @@ class NextMatchCard extends StatelessWidget {
           AppChip(
             label: context.tr('im_in'),
             selected: mine == 'yes',
+            icon: mine == 'yes' ? const Icon(Icons.check_rounded, size: 18, color: Colors.white) : null,
             onTap: me == null
                 ? null
                 : () {

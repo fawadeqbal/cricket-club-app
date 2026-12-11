@@ -11,6 +11,7 @@ import '../../live/overlay.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import 'live_destinations.dart';
 import '../../widgets/touch.dart' show withTick;
 
@@ -114,7 +115,7 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
         actions: const [Padding(padding: EdgeInsets.only(right: 12), child: Center(child: StatusBadge.pro()))],
       ),
       body: st == null
-          ? const Center(child: CircularProgressIndicator())
+          ? ListView(padding: const EdgeInsets.all(16), children: [Skeleton.card(height: 180), const SizedBox(height: 12), Skeleton.card()])
           : ListView(padding: const EdgeInsets.all(16), children: [
               StripPreview(match: m, innings: widget.innings, club: app.club.name),
               const SizedBox(height: 16),

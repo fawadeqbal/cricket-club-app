@@ -8,6 +8,7 @@ import '../models/models.dart';
 import '../services/weather.dart';
 import '../screens/links.dart';
 import '../theme/tokens.dart';
+import 'motion.dart';
 import 'touch.dart';
 
 /// Where a match is, as its card shows it.
@@ -439,7 +440,7 @@ class _PhaseBadge extends StatelessWidget {
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         if (d.phase == MatchPhase.live) ...[
-          Container(width: 6, height: 6, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
+          const LivePulse(),
           const SizedBox(width: 5),
         ],
         Text(text.toUpperCase(), style: T.inter(10.5, 700, fg).copyWith(letterSpacing: 0.5)),
@@ -473,7 +474,7 @@ class _SideRow extends StatelessWidget {
           ),
           if (sd.batting) ...[
             const SizedBox(width: 6),
-            Container(width: 6, height: 6, decoration: const BoxDecoration(color: C.danger, shape: BoxShape.circle)),
+            const LivePulse(color: C.danger),
           ],
           if (sd.won) ...[
             const SizedBox(width: 6),
@@ -484,7 +485,7 @@ class _SideRow extends StatelessWidget {
     ]);
     final score = Row(mainAxisSize: MainAxisSize.min, children: [
       if (sd.score.isNotEmpty) ...[
-        Text(sd.score,
+        ScoreCountUp(sd.score,
             style: T.grotesk(16, sd.dim ? 600 : 700, sd.dim ? C.muted : C.ink)
                 .copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
         if (sd.overs.isNotEmpty)

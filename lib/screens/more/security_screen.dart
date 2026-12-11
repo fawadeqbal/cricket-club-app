@@ -7,6 +7,7 @@ import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import '../../widgets/touch.dart' show withTick;
 
 // ------------------------------------------------------------------ words
@@ -182,7 +183,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
         onRefresh: _load,
         child: ListView(padding: const EdgeInsets.all(16), children: [
           if (l == null && !failed)
-            const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator()))
+            Column(children: [Skeleton.card(height: 92), SizedBox(height: 12), Skeleton.card(height: 92), SizedBox(height: 12), Skeleton.card(height: 92)])
           else if (l == null)
             EmptyState(
               icon: Icons.wifi_off,
@@ -555,7 +556,7 @@ class _SignInHistoryScreenState extends State<SignInHistoryScreen> {
               AppChip(label: context.tr(k), selected: filter == f, onTap: () => setState(() => filter = f)),
           ]),
           if (all == null && !failed)
-            const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator()))
+            Column(children: [Skeleton.card(height: 92), SizedBox(height: 12), Skeleton.card(height: 92), SizedBox(height: 12), Skeleton.card(height: 92)])
           else if (all == null)
             EmptyState(
               icon: Icons.wifi_off,

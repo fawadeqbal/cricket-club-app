@@ -13,6 +13,7 @@ import '../../live/fans.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import 'fan_note_card.dart';
 import '../../widgets/touch.dart' show withTick;
 
@@ -215,6 +216,13 @@ class _FansScreenState extends State<FansScreen> {
     );
   }
 
+  /// Double tap a fan's comment to like it on Facebook (again to unlike),
+  /// with a heart that pops over the bubble.
+  Widget _likeable(FanComment cm, bool busy, Widget bubble) {
+    if (cm.mine || cm.hidden || busy) return bubble;
+    return DoubleTapLike(liked: cm.liked, onLike: (v) => _act(v ? 'like' : 'unlike', cm: cm), child: bubble);
+  }
+
   /// One comment as Facebook shows it: a grey bubble with the name and the
   /// words, and under it the time and what the scorer can do.
   Widget _tile(FanComment cm, {bool reply = false, required List<FanComment> all}) {
@@ -277,7 +285,7 @@ class _FansScreenState extends State<FansScreen> {
           const SizedBox(width: 8),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Container(
+              _likeable(cm, busy, Container(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 9),
                 decoration: BoxDecoration(
                   color: cm.mine ? C.g50 : const Color(0xFFF0F2F5),
@@ -303,7 +311,7 @@ class _FansScreenState extends State<FansScreen> {
                   Text(cm.text,
                       textDirection: textDirectionOf(cm.text), style: T.inter(14, 400, C.ink).copyWith(height: 1.35)),
                 ]),
-              ),
+              )),
               Padding(
                 padding: const EdgeInsetsDirectional.only(start: 8),
                 child: Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: meta),

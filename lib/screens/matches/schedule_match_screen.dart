@@ -10,6 +10,7 @@ import '../../theme/tokens.dart';
 import '../../tournament/bracket.dart';
 import '../../tournament/stages.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import '../../widgets/search_picker.dart';
 import '../../widgets/tap_guard.dart';
 import '../teams/team_picker.dart';
@@ -361,6 +362,7 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
     final when = noDate && !widget.resultOnly
         ? context.tr('date_not_set')
         : '${DateFormat('EEE d MMM', s.lang).format(at)}, ${clockText(s.lang, at)}';
+    showSavedTick(context, label: context.tr('mo_saved'), sub: '${m.team('A')} ${context.tr('vs')} ${m.team('B')}');
     toast(context,
         context.tr(widget.resultOnly ? 'result_saved' : (e == null ? 'match_scheduled' : 'match_updated'), {'when': when}));
     Navigator.pop(context, m.id);

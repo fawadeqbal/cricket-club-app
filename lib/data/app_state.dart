@@ -618,6 +618,10 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Takes a match off every list while its Undo shows; nothing is
+  /// deleted until [deleteMatch]. Returns what puts it back.
+  VoidCallback hideMatch(String id) => _hide(data.matches, id, (x) => x.id);
+
   Future<void> deleteMatch(MatchRecord m) {
     data.matches.removeWhere((x) => x.id == m.id);
     notifyListeners();

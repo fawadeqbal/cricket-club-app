@@ -8,6 +8,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import '../../widgets/pro_gate.dart';
 import '../../public/share_sheet.dart' show showTournamentShare;
 import '../../widgets/swipe_row.dart';
@@ -46,28 +47,27 @@ class TournamentsScreen extends StatelessWidget {
               action: FilledButton(onPressed: () => create(context), child: Text(context.tr('create_tournament'))),
             )
           ])
-        : ListView.separated(
-            padding: Insets.fabList,
-            itemCount: ts.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (_, i) => _TournamentCard(t: ts[i]),
+        : BallRefresh(
+            onRefresh: s.syncNow,
+            child: ListView.separated(
+              padding: Insets.fabList,
+              itemCount: ts.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 12),
+              itemBuilder: (_, i) => _TournamentCard(t: ts[i]),
+            ),
           );
 
-    return DefaultTabController(
+    return FabScroll(child: DefaultTabController(
       length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: Text(context.tr('tournaments')),
           bottom: GreenTabs([context.tr('active_t'), context.tr('upcoming'), context.tr('past')]),
         ),
-        floatingActionButton: FloatingActionButton(
-        heroTag: null,
-          tooltip: context.tr('create_tournament'),
-          backgroundColor: C.g700,
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        floatingActionButton: AutoFab(
+          icon: Icons.add,
+          label: context.tr('create_tournament'),
           onPressed: () => create(context),
-          child: const Icon(Icons.add),
         ),
         body: Column(children: [
           LimitMeter(
@@ -79,7 +79,7 @@ class TournamentsScreen extends StatelessWidget {
           Expanded(child: TabBarView(children: [list(by('active')), list(by('upcoming')), list(by('past'))])),
         ]),
       ),
-    );
+    ));
   }
 }
 
@@ -169,8 +169,9 @@ Future<void> deleteTournament(BuildContext context, Tournament t) async {
       title: context.trr('sw_del_tour_t'), body: context.trr('sw_del_tour_b', {'name': t.name}));
   if (!ok || !context.mounted) return;
   final s = context.read<AppState>();
-  for (final m in s.data.matches.where((m) => m.tournamentId == t.id && m.status == MatchStatus.upcoming).toList()) {
-    await s.deleteMatch(m);
-  }
-  await s.commitDelete(DeleteKind.tournament, t.id);
+  deleteWithUndo(context, DeleteKind.tournament, t.id, t.name, before: () async {
+    for (final m in s.data.matches.where((m) => m.tournamentId == t.id && m.status == MatchStatus.upcoming).toList()) {
+      await s.deleteMatch(m);
+    }
+  });
 }

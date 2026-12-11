@@ -126,12 +126,18 @@ Future<void> deleteMatchAsking(BuildContext context, MatchRecord m) async {
           : context.trr('sw_del_match_plain', {'name': matchTitle(context, m)});
   final ok = await confirmDelete(context, title: title, body: body);
   if (!ok || !context.mounted) return;
-  await s.deleteMatch(m);
-  if (t != null && f != null && f.status == 'scheduled') {
-    deleteFixture(t, f);
-    await s.saveTournament(t);
-  }
-  if (context.mounted) toast(context, context.trr('fx_deleted'));
+  undoable(
+    context,
+    context.trr('sw_deleted', {'name': matchTitle(context, m)}),
+    hide: () => s.hideMatch(m.id),
+    commit: () async {
+      await s.deleteMatch(m);
+      if (t != null && f != null && f.status == 'scheduled') {
+        deleteFixture(t, f);
+        await s.saveTournament(t);
+      }
+    },
+  );
 }
 
 /// The swipe buttons for a match card: Edit before it starts (or a typed-in

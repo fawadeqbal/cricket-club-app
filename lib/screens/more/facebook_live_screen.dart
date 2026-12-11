@@ -16,6 +16,7 @@ import '../../public/share_sheet.dart' show QrPainter;
 import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import '../../widgets/swipe_row.dart';
 import '../../widgets/pro_gate.dart';
 import '../matches/live_destinations.dart'
@@ -330,7 +331,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
         action: OutlinedButton(onPressed: _load, child: Text(context.tr('retry'))),
       );
     } else if (s == null) {
-      body = const Center(child: CircularProgressIndicator());
+      body = ListView(padding: const EdgeInsets.all(16), children: [Skeleton.card(), const SizedBox(height: 12), Skeleton.card()]);
     } else if (_pages.isEmpty) {
       body = _intro();
     } else {

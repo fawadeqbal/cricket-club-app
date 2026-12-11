@@ -7,6 +7,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import '../../widgets/swipe_row.dart';
 import 'add_entry_screen.dart';
 import 'entry_detail_screen.dart';
@@ -33,7 +34,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    return DefaultTabController(
+    return FabScroll(child: DefaultTabController(
       length: 3,
       child: Scaffold(
         appBar: AppBar(
@@ -70,15 +71,10 @@ class _LedgerScreenState extends State<LedgerScreen> {
           ],
           bottom: GreenTabs([context.tr('all'), context.tr('in'), context.tr('out')]),
         ),
-        floatingActionButton: FloatingActionButton(
-        heroTag: null,
-          tooltip: context.tr('add_entry'),
-          backgroundColor: C.g700,
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          onPressed: () => Navigator.push(
-              context, MaterialPageRoute(builder: (_) => const AddEntryScreen())),
-          child: const Icon(Icons.add),
+        floatingActionButton: AutoFab(
+          icon: Icons.add,
+          label: context.tr('add_entry'),
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AddEntryScreen())),
         ),
         body: TabBarView(children: [
           _list(context, s, null),
@@ -86,7 +82,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
           _list(context, s, Direction.outflow),
         ]),
       ),
-    );
+    ));
   }
 
   Widget _list(BuildContext context, AppState s, Direction? dir) {
@@ -108,7 +104,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
       groups.putIfAbsent(k, () => []).add(e);
     }
 
-    return ListView(padding: Insets.fabList, children: [
+    return BallRefresh(onRefresh: s.syncNow, child: ListView(padding: Insets.fabList, children: [
       if (query.isEmpty)
         Row(children: [
           IconButton(
@@ -145,7 +141,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
         const SizedBox(height: 8),
         ListGroup(children: [for (final e in g.value) EntryRow(entry: e)]),
       ],
-    ]);
+    ]));
   }
 }
 

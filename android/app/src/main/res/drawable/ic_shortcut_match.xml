@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App icon shortcut: New match. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#0F5C46" android:pathData="M12,2A10,10 0,1 0,22 12,10 10,0 0,0 12,2Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M8,16.5l7.2,-7.2 -1.5,-1.5 -7.2,7.2zM15.5,15.5a1.5,1.5 0,1 0,3 0a1.5,1.5 0,1 0,-3 0z"/>
+</vector>

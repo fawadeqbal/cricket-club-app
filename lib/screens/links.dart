@@ -10,6 +10,7 @@ import '../services/weather.dart';
 import '../stats/stats.dart';
 import '../theme/tokens.dart';
 import '../widgets/ds.dart';
+import '../widgets/motion.dart';
 import '../widgets/touch.dart';
 import 'home/home_widgets.dart' show showForecastSheet;
 import 'matches/availability_screen.dart';
@@ -43,7 +44,7 @@ VoidCallback? scorecardLink(BuildContext context, String? matchId) {
   if (matchId == null) return null;
   final m = context.read<AppState>().data.matches.where((x) => x.id == matchId).firstOrNull;
   if (m == null || m.isManual || m.innings.isEmpty) return null;
-  return () => _push(context, ScorecardScreen(matchId: m.id));
+  return () => Navigator.push(context, GrowRoute<void>(builder: (_) => ScorecardScreen(matchId: m.id)));
 }
 
 /// The week's forecast, when there is one.
