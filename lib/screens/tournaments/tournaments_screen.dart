@@ -146,7 +146,7 @@ Future<void> renameTournament(BuildContext context, Tournament t) async {
   final ok = await showAppSheet<bool>(
     context,
     Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(context.trr('sw_rename'), style: T.h2),
         const SizedBox(height: 12),

@@ -137,7 +137,7 @@ Future<void> editTeamSheet(BuildContext context, Team t) async {
     context,
     StatefulBuilder(
       builder: (context, set) => Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(context.tr('edit_team'), style: T.h2),
           const SizedBox(height: 12),
