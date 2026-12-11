@@ -557,19 +557,31 @@ class _QuickAddPlayersScreenState extends State<QuickAddPlayersScreen> {
           ),
         FieldBlock(
           label: context.tr('player_name'),
-          child: TextField(
-            controller: name,
-            focusNode: focus,
-            autofocus: true,
-            textCapitalization: TextCapitalization.words,
-            textInputAction: TextInputAction.next,
-            onChanged: (_) => setState(() => hint = null),
-            onSubmitted: (_) => _add(),
-            decoration: InputDecoration(
-              helperText: context.tr('enter_to_add'),
-              suffixIcon: IconButton(icon: const Icon(Icons.add_circle, color: C.g700), onPressed: _add),
+          // Same name field and Add button as the playing XI and the
+          // scoring "pick a player" sheet.
+          child: Row(children: [
+            Expanded(
+              child: TextField(
+                controller: name,
+                focusNode: focus,
+                autofocus: true,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.next,
+                onChanged: (_) => setState(() => hint = null),
+                onSubmitted: (_) => _add(),
+              ),
             ),
-          ),
+            const SizedBox(width: 8),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(72, 48)),
+              onPressed: name.text.trim().isEmpty ? null : _add,
+              child: Text(context.tr('add')),
+            ),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(context.tr('enter_to_add'), style: T.help),
         ),
         if (hint != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(hint!, style: T.err)),
         if (similar.isNotEmpty && hint == null)
