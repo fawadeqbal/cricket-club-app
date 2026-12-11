@@ -850,6 +850,8 @@ class ClubFormCard extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(child: SectionLabel(context.tr('club_form'))),
+            const ProTag(feature: 'player_stats'),
+            const SizedBox(width: 6),
             if (streak >= 2) ...[
               const Icon(Icons.local_fire_department, size: 16, color: Color(0xFFE2641C)),
               const SizedBox(width: 2),

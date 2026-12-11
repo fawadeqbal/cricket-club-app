@@ -200,7 +200,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
   /// to send, while this phone waits for Facebook to be done there.
   Future<void> _connectElsewhere() async {
     final r = repo;
-    if (r == null || _busy || !await requirePro(context)) return;
+    if (r == null || _busy || !await requirePro(context, 'live_stream')) return;
     if (!await _tipFirst()) return;
     setState(() => _busy = true);
     try {

@@ -16,6 +16,9 @@ import type {
   Payment,
   PayInfo,
   Plan,
+  PromoCode,
+  Referral,
+  ReferralSettings,
   Player,
   SiteSettings,
   Stream,
@@ -36,6 +39,9 @@ export type TournamentInput = Pick<
   Tournament,
   "clubId" | "name" | "format" | "overs" | "ballType" | "startDate" | "entryFee" | "isPublic" | "organiserName"
 > & { id?: string };
+export type PromoInput = Pick<PromoCode, "code" | "kind" | "value" | "appliesTo" | "firstPaymentOnly" | "maxUses" | "expiresAt" | "active" | "note"> & {
+  id?: string;
+};
 export type AnnouncementInput = Pick<Announcement, "title" | "body" | "audience" | "published"> & { id?: string };
 
 /**
@@ -89,6 +95,12 @@ export interface Backend {
   savePlan(p: Plan): Promise<void>;
   payInfo(): Promise<PayInfo>;
   savePayInfo(p: PayInfo): Promise<void>;
+  promoCodes(): Promise<PromoCode[]>;
+  savePromo(p: PromoInput): Promise<void>;
+  deletePromo(id: string): Promise<void>;
+  referrals(): Promise<Referral[]>;
+  referralSettings(): Promise<ReferralSettings>;
+  saveReferralSettings(r: ReferralSettings): Promise<void>;
   transactions(): Promise<Transaction[]>;
   voidTransaction(id: string, reason: string): Promise<void>;
   fundGoals(): Promise<FundGoal[]>;

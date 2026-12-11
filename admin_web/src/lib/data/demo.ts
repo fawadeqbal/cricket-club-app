@@ -1,4 +1,7 @@
 import type {
+  PromoCode,
+  Referral,
+  ReferralSettings,
   AdminAction,
   Admin,
   Announcement,
@@ -146,8 +149,133 @@ export const demoPayments: Payment[] = demoClubs.slice(0, 14).map((c, i) => {
     createdAt: ago(i < 4 ? i * 0.15 + 0.05 : i * 2.5),
     decidedAt: status === "pending" ? null : ago(i * 2.4),
     receiptPath: "",
+    listPrice: period === "year" ? 9999 : 999,
+    discount: 0,
+    code: "",
+    referrerName: "",
+    reviewNotes: [],
   };
 });
+// A few paid with a code: WINTER20 (20% off yearly) and an invite code (10% off).
+for (const [i, code, pct] of [
+  [1, "WINTER20", 20],
+  [4, "LAHOR7KQ", 10],
+  [10, "WINTER20", 20],
+] as const) {
+  const p = demoPayments[i];
+  p.code = code;
+  p.discount = Math.round((p.listPrice * pct) / 100);
+  p.amount = p.listPrice - p.discount;
+  if (code === "LAHOR7KQ") {
+    p.referrerName = demoClubs[0].name;
+    p.reviewNotes = ["Payer number is a member of the club that invited them"];
+  }
+}
+
+export const demoPromos: PromoCode[] = [
+  {
+    id: "promo_1",
+    code: "WINTER20",
+    kind: "percent",
+    value: 20,
+    appliesTo: "year",
+    firstPaymentOnly: false,
+    maxUses: 50,
+    expiresAt: ahead(45),
+    active: true,
+    note: "Winter season offer on WhatsApp groups",
+    createdAt: ago(20),
+    used: 2,
+    pending: 0,
+    given: 4000,
+  },
+  {
+    id: "promo_2",
+    code: "RAMZAN1000",
+    kind: "amount",
+    value: 1000,
+    appliesTo: "both",
+    firstPaymentOnly: true,
+    maxUses: null,
+    expiresAt: ago(3),
+    active: true,
+    note: "",
+    createdAt: ago(60),
+    used: 7,
+    pending: 0,
+    given: 7000,
+  },
+  {
+    id: "promo_3",
+    code: "TRY30",
+    kind: "days",
+    value: 30,
+    appliesTo: "both",
+    firstPaymentOnly: false,
+    maxUses: 20,
+    expiresAt: null,
+    active: true,
+    note: "For clubs at the Lahore tape-ball league",
+    createdAt: ago(8),
+    used: 4,
+    pending: 0,
+    given: 0,
+  },
+  {
+    id: "promo_4",
+    code: "OLDCODE",
+    kind: "percent",
+    value: 10,
+    appliesTo: "month",
+    firstPaymentOnly: false,
+    maxUses: null,
+    expiresAt: null,
+    active: false,
+    note: "",
+    createdAt: ago(120),
+    used: 12,
+    pending: 0,
+    given: 1200,
+  },
+];
+
+export const demoReferrals: Referral[] = [
+  {
+    id: "ref_1",
+    referrerId: demoClubs[0].id,
+    referrerName: demoClubs[0].name,
+    referredId: demoClubs[4].id,
+    referredName: demoClubs[4].name,
+    status: "rewarded",
+    discount: 100,
+    rewardDays: 30,
+    at: ago(9),
+  },
+  {
+    id: "ref_2",
+    referrerId: demoClubs[0].id,
+    referrerName: demoClubs[0].name,
+    referredId: demoClubs[2].id,
+    referredName: demoClubs[2].name,
+    status: "pending",
+    discount: 1000,
+    rewardDays: null,
+    at: ago(0.3),
+  },
+  {
+    id: "ref_3",
+    referrerId: demoClubs[6].id,
+    referrerName: demoClubs[6].name,
+    referredId: demoClubs[11].id,
+    referredName: demoClubs[11].name,
+    status: "rewarded",
+    discount: 100,
+    rewardDays: 30,
+    at: ago(21),
+  },
+];
+
+export const demoReferralSettings: ReferralSettings = { on: true, rewardDays: 30, discountPct: 10, maxPerYear: 12 };
 for (const p of demoPayments) if (p.status === "pending") demoClubs.find((c) => c.id === p.clubId)!.pendingPayments++;
 
 const SIDES = ["Lions", "Tigers", "Eagles", "Falcons", "Strikers", "Warriors", "Royals", "Titans", "Blasters", "Hawks", "Stallions", "Kings"] as const;

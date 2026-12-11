@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/app_state.dart';
@@ -24,7 +25,7 @@ class MatchesScreen extends StatefulWidget {
     final s = context.read<AppState>();
     // Free: a few scored matches a month (the plan's limit).
     final lim = s.plan.maxMatchesMonth;
-    if (lim != null && s.scoredThisMonth() >= lim && !await requirePro(context)) return;
+    if (lim != null && s.scoredThisMonth() >= lim && !await requirePro(context, null, 'matches')) return;
     if (context.mounted) {
       Navigator.push(context, MaterialPageRoute(builder: (_) => const NewMatchScreen()));
     }
@@ -137,7 +138,18 @@ class _MatchesScreenState extends State<MatchesScreen> {
           onPressed: () => MatchesScreen.add(context),
           child: const Icon(Icons.add),
         ),
-        body: TabBarView(children: [list(live), _upcoming(context, s, upcoming), list(done)]),
+        body: Column(children: [
+          LimitMeter(
+            used: s.scoredThisMonth(),
+            limit: s.plan.maxMatchesMonth,
+            label: 'lim_matches',
+            resets: context.tr('lim_resets', {
+              'd': DateFormat('d MMM').format(DateTime(DateTime.now().year, DateTime.now().month + 1, 1)),
+            }),
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          ),
+          Expanded(child: TabBarView(children: [list(live), _upcoming(context, s, upcoming), list(done)])),
+        ]),
       ),
     );
   }

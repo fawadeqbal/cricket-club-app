@@ -24,7 +24,7 @@ class TournamentsScreen extends StatelessWidget {
     final active = s.data.tournaments.where((t) => t.organiser && t.status(now) != 'past').length;
     // Free: the plan's number of active tournaments.
     final lim = s.plan.maxActiveTournaments;
-    if (lim != null && active >= lim && !await requirePro(context)) return;
+    if (lim != null && active >= lim && !await requirePro(context, null, 'tournaments')) return;
     if (context.mounted) {
       Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateTournamentScreen()));
     }
@@ -68,7 +68,15 @@ class TournamentsScreen extends StatelessWidget {
           onPressed: () => create(context),
           child: const Icon(Icons.add),
         ),
-        body: TabBarView(children: [list(by('active')), list(by('upcoming')), list(by('past'))]),
+        body: Column(children: [
+          LimitMeter(
+            used: s.data.tournaments.where((t) => t.organiser && t.status(now) != 'past').length,
+            limit: s.plan.maxActiveTournaments,
+            label: 'lim_tours',
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          ),
+          Expanded(child: TabBarView(children: [list(by('active')), list(by('upcoming')), list(by('past'))])),
+        ]),
       ),
     );
   }

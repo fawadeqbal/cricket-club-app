@@ -89,7 +89,7 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
         actions: [
           IconButton(
             tooltip: context.tr('compare_players'),
-            icon: const Icon(Icons.compare_arrows),
+            icon: const ProIcon(Icons.compare_arrows, feature: 'player_stats'),
             onPressed: () async {
               if (!await requirePro(context, 'player_stats') || !context.mounted) return;
               Navigator.push(context, MaterialPageRoute(builder: (_) => ComparePlayersScreen(a: id)));
@@ -180,8 +180,11 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
           if (s.can('player_stats'))
             PlayerBattingTab(st: st, byCompetition: _byCompetition(context, s, st))
           else
-            const ProLocked(),
-          if (s.can('player_stats')) PlayerBowlingTab(st: st, spells: _spells(context, st)) else const ProLocked(),
+            ProLockedPanel(feature: 'player_stats', title: context.tr('pfs_stats_t'), body: context.tr('pfs_stats_b')),
+          if (s.can('player_stats'))
+            PlayerBowlingTab(st: st, spells: _spells(context, st))
+          else
+            ProLockedPanel(feature: 'player_stats', title: context.tr('pfs_stats_t'), body: context.tr('pfs_stats_b')),
           _matches(context, st),
         ]),
       ),

@@ -11,6 +11,7 @@ import '../../live/sponsors.dart';
 import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/pro_gate.dart';
 import '../../widgets/picture_sheet.dart';
 import '../money/dues_screen.dart';
 import '../money/fees_screen.dart';
@@ -23,9 +24,11 @@ import '../teams/teams_screens.dart';
 import 'backend_screen.dart';
 import 'exports_screen.dart';
 import 'facebook_live_screen.dart';
+import 'invite_screen.dart';
 import 'notifications_screen.dart';
 import 'pro_screen.dart';
 import 'security_screen.dart';
+import 'subscription_screen.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -83,7 +86,7 @@ class MoreScreen extends StatelessWidget {
           ListRow(
               leading: const IconCircle(Icons.flag_outlined),
               title: context.tr('fund_goals'),
-              trailing: const StatusBadge.pro(),
+              trailing: const ProTag(feature: 'fund_goals'),
               onTap: () => open(const FundGoalsScreen())),
           ListRow(
               leading: const IconCircle(Icons.campaign_outlined),
@@ -188,6 +191,19 @@ class MoreScreen extends StatelessWidget {
             const Icon(Icons.chevron_right, color: Colors.white),
           ]),
         ),
+        const SizedBox(height: 12),
+        ListGroup(children: [
+          ListRow(
+              leading: const IconCircle(Icons.receipt_long_outlined),
+              title: context.tr('sub_title'),
+              subtitle: context.tr('sub_more_sub'),
+              onTap: () => open(const SubscriptionScreen())),
+          ListRow(
+              leading: const IconCircle(Icons.card_giftcard_rounded, bg: C.dueBg, fg: C.dueFg),
+              title: context.tr('inv_title'),
+              subtitle: context.tr('inv_more_sub'),
+              onTap: () => open(const InviteScreen())),
+        ]),
         const SizedBox(height: 12),
         if (!s.connected)
           TextButton(

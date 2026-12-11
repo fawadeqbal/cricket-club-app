@@ -3,6 +3,7 @@ import { format } from "@/lib/format";
 import type { Backend } from "./backend";
 import * as D from "./demo";
 import * as S from "./demo-site";
+import { promoSummary } from "./promo";
 import type { AdminAction, UserDevices } from "./types";
 
 /** A little latency so loading states are real in the demo. */
@@ -252,6 +253,28 @@ export const demoBackend: Backend = {
   savePayInfo: async (p) => {
     Object.assign(D.demoPayInfo, p);
     log("settings.pay_accounts", "settings", "pay", "Payment accounts", format.count(p.methods.length, "account"));
+    return done();
+  },
+  promoCodes: () => later(D.demoPromos),
+  savePromo: async (p) => {
+    const code = p.code.trim().toUpperCase();
+    if (D.demoPromos.some((x) => x.code === code && x.id !== p.id)) throw Object.assign(new Error(`There is already a code ${code}.`), { status: 409 });
+    const existing = D.demoPromos.find((x) => x.id === p.id);
+    upsert(D.demoPromos, { used: 0, pending: 0, given: 0, createdAt: now(), ...existing, ...p, code, id: p.id ?? newId("promo") });
+    log(p.id ? "promo.update" : "promo.add", "promo", p.id ?? "", code, promoSummary(p));
+    return done();
+  },
+  deletePromo: async (id) => {
+    const i = D.demoPromos.findIndex((x) => x.id === id);
+    log("promo.delete", "promo", id, D.demoPromos[i].code, "");
+    D.demoPromos.splice(i, 1);
+    return done();
+  },
+  referrals: () => later(D.demoReferrals),
+  referralSettings: () => later(D.demoReferralSettings),
+  saveReferralSettings: async (v) => {
+    Object.assign(D.demoReferralSettings, v);
+    log("settings.referrals", "settings", "referrals", "Invite rewards", v.on ? `${v.rewardDays} days · ${v.discountPct}% off` : "Switched off");
     return done();
   },
   transactions: () => later(D.demoTransactions),

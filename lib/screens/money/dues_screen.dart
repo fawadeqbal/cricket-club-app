@@ -149,7 +149,7 @@ class _DuesScreenState extends State<DuesScreen> {
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             Flexible(child: Text(context.tr('auto_reminders'), style: T.sub, textAlign: TextAlign.center)),
             const SizedBox(width: 6),
-            const StatusBadge.pro(),
+            const ProTag(feature: 'auto_reminders'),
           ]),
         ),
       ]),

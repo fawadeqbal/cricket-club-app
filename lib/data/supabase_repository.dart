@@ -632,7 +632,8 @@ class SupabaseRepository extends Repository {
   Future<List<PaymentRequest>> loadPayments() async {
     final rows = await db
         .from('payment_requests')
-        .select('id, period, status, amount_pkr, method, payer_name, reject_reason, created_at, pro_until')
+        .select('id, period, status, amount_pkr, list_price_pkr, discount_pkr, code, method, payer_name, reject_reason, '
+            'created_at, pro_until')
         .eq('club_id', clubId)
         .order('created_at', ascending: false)
         .limit(20);
@@ -682,6 +683,7 @@ class SupabaseRepository extends Repository {
     required String payerNumber,
     required List<int> receipt,
     required String receiptExt,
+    String code = '',
   }) async {
     final ext = receiptExt.toLowerCase().replaceAll('.', '');
     final path = '$clubId/${const Uuid().v4()}.${ext.isEmpty ? 'jpg' : ext}';
@@ -697,7 +699,36 @@ class SupabaseRepository extends Repository {
       'p_payer_name': payerName,
       'p_payer_number': payerNumber,
       'p_receipt_path': path,
+      if (code.trim().isNotEmpty) 'p_code': code.trim(),
     });
+  }
+
+  @override
+  Future<ProQuote> quotePro(String period, String code, PlanLimits pro) async {
+    final r = await db.rpc('quote_pro', params: {'p_club': clubId, 'p_period': period, 'p_code': code.trim()});
+    final j = Map<String, dynamic>.from(r as Map);
+    // A code that can't be used comes back as a message (the server counts
+    // wrong codes, so it doesn't raise).
+    if (j['error'] != null) throw CodeError('${j['error']}');
+    return ProQuote.fromJson(j);
+  }
+
+  @override
+  Future<Club?> redeemPromoDays(String code) async {
+    await db.rpc('redeem_promo_days', params: {'p_club': clubId, 'p_code': code.trim()});
+    return reloadClub();
+  }
+
+  @override
+  Future<List<BillingEvent>> loadBillingHistory() async {
+    final rows = await db.rpc('club_billing_history', params: {'p_club': clubId}) as List;
+    return [for (final r in rows) BillingEvent.fromJson(Map<String, dynamic>.from(r as Map))];
+  }
+
+  @override
+  Future<ReferralInfo?> loadReferrals() async {
+    final r = await db.rpc('club_referrals', params: {'p_club': clubId});
+    return r == null ? null : ReferralInfo.fromJson(Map<String, dynamic>.from(r as Map));
   }
 
   @override

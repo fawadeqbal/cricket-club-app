@@ -1004,6 +1004,11 @@ class AppState extends ChangeNotifier {
 
   PaymentRequest? get pendingPayment => payments.where((p) => p.pending).firstOrNull;
 
+  /// Trial, free days, rewards and admin changes (payments are in
+  /// [payments]); loaded with [refreshBilling].
+  List<BillingEvent> billingHistory = const [];
+  ReferralInfo? referrals;
+
   Future<void> _loadCachedPlans() async {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString('plans.v1');
@@ -1031,6 +1036,14 @@ class AppState extends ChangeNotifier {
       if (pl != null && pl.containsKey('free') && pl.containsKey('pro')) plans = pl;
       if (pay != null) payInfo = pay;
       payments = pays;
+      try {
+        final (h, ref) = await (r.loadBillingHistory(), r.loadReferrals()).wait;
+        billingHistory = h;
+        referrals = ref ?? referrals;
+      } catch (e) {
+        // Older servers have no history yet; the payments still show.
+        debugPrint('billing history: $e');
+      }
       if (c != null && _snap != null) _snap!.club = c;
       final p = await SharedPreferences.getInstance();
       await p.setString(
@@ -1060,6 +1073,7 @@ class AppState extends ChangeNotifier {
     required String payerNumber,
     required List<int> receipt,
     required String receiptExt,
+    String code = '',
   }) async {
     await repo!.submitPayment(
       period: period,
@@ -1068,8 +1082,21 @@ class AppState extends ChangeNotifier {
       payerNumber: payerNumber,
       receipt: receipt,
       receiptExt: receiptExt,
+      code: code,
     );
     payments = await repo!.loadPayments();
+    notifyListeners();
+  }
+
+  /// What Pro costs for [period] with [code]; throws with the reason when
+  /// the code can't be used.
+  Future<ProQuote> quotePro(String period, [String code = '']) => repo!.quotePro(period, code, proPlan);
+
+  /// Uses a free-days code: Pro turns on straight away.
+  Future<void> redeemPromoDays(String code) async {
+    final c = await repo!.redeemPromoDays(code);
+    if (c != null && _snap != null) _snap!.club = c;
+    await refreshBilling();
     notifyListeners();
   }
 

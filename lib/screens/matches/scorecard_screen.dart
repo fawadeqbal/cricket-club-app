@@ -129,7 +129,7 @@ Future<void> shareScorecard(BuildContext context, MatchRecord m) async {
           ListRow(
             leading: const IconCircle(Icons.picture_as_pdf_outlined),
             title: context.tr('pdf_doc'),
-            trailing: context.read<AppState>().can('exports') ? null : const StatusBadge.pro(),
+            trailing: context.read<AppState>().can('exports') ? null : const ProTag(feature: 'exports'),
             onTap: () => Navigator.pop(context, 'pdf'),
           ),
         ]),

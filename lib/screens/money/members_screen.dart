@@ -43,21 +43,29 @@ class _MembersScreenState extends State<MembersScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('members'))),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: _lockIfFull(
+        s.plan.maxMembers != null && active.length >= s.plan.maxMembers!,
+        FloatingActionButton(
         heroTag: null,
         tooltip: context.tr('add_member'),
         backgroundColor: C.g700,
         foregroundColor: Colors.white,
         onPressed: () async {
           final lim = s.plan.maxMembers;
-          if (lim != null && active.length >= lim && !await requirePro(context)) return;
+          if (lim != null && active.length >= lim && !await requirePro(context, null, 'members')) return;
           if (context.mounted) {
             Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberEditScreen()));
           }
         },
         child: const Icon(Icons.person_add_alt_1),
       ),
+      ),
       body: ListView(padding: Insets.fabList, children: [
+        LimitMeter(
+            used: active.length,
+            limit: s.plan.maxMembers,
+            label: 'lim_members',
+            margin: const EdgeInsets.only(bottom: 12)),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(children: [
@@ -478,3 +486,5 @@ Future<void> deleteMember(BuildContext context, Member m) async {
       title: context.trr('sw_del_member_t'), body: context.trr('sw_del_member_b', {'name': m.name}));
   if (ok && context.mounted) await context.read<AppState>().commitDelete(DeleteKind.member, m.id);
 }
+
+Widget _lockIfFull(bool full, Widget fab) => full ? ProLocked.button(child: fab) : fab;

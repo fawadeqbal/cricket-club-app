@@ -334,7 +334,7 @@ class _LiveSetupCardState extends State<LiveSetupCard> {
               _header(
                 p.canStream ? sub : context.tr('gl_free_sub'),
                 Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (!p.canStream) const StatusBadge.pro(),
+                  if (!p.canStream) const ProTag(feature: 'live_stream'),
                   Switch(value: p.on && p.canStream, onChanged: _toggle),
                 ]),
               ),
