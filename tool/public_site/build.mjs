@@ -24,7 +24,8 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fillPlans, renderPage } from './site_layout.mjs';
+import { BOTH, fillPlans, renderPage, WORDS } from './site_layout.mjs';
+import { LANDING, landingSource } from './landing_pages.mjs';
 
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -135,6 +136,12 @@ const SITE_VER = createHash('sha1')
     __FREE_TEAMS__: n(p.free?.max_tournament_teams),
     __PRO_MONTH__: n(p.pro?.price_month_pkr),
     __PRO_YEAR__: n(p.pro?.price_year_pkr),
+    // Search Console / Bing Webmaster verification codes (repository
+    // variables GOOGLE_SITE_VERIFICATION and BING_SITE_VERIFICATION).
+    __VERIFY__: [
+      env.GOOGLE_SITE_VERIFICATION && `<meta name="google-site-verification" content="${esc(env.GOOGLE_SITE_VERIFICATION)}">\n`,
+      env.BING_SITE_VERIFICATION && `<meta name="msvalidate.01" content="${esc(env.BING_SITE_VERIFICATION)}">\n`,
+    ].filter(Boolean).join(''),
     __CFG__: JSON.stringify({ url: SUPABASE_URL, key: SUPABASE_KEY }).replace(/</g, '\\u003c'),
     // Privacy and data deletion pages (Meta needs both before the Facebook
     // app can go Live). CONTACT_EMAIL is a repository variable.
@@ -159,25 +166,62 @@ const SITE_VER = createHash('sha1')
     }
   };
   walk('');
-  const have = (path) => existsSync(join(siteSrc, path, 'index.html'));
+  // Search landing pages (landing_pages.mjs), in English and Urdu.
+  const landing = new Map();
+  for (const p of LANDING) for (const lang of ['en', 'ur']) landing.set(`${lang === 'en' ? '' : 'ur/'}${p.slug}`, landingSource(p, lang, esc));
+  const have = (path) => landing.has(path.replace(/\/$/, '')) || existsSync(join(siteSrc, path, 'index.html'));
   const urls = [];
-  for (const dir of pages.sort()) {
-    const src = readFileSync(join(siteSrc, dir, 'index.html'), 'utf8');
+  const render = (dir, src) => {
     let html = src;
     if (src.startsWith('<!--page ')) {
       const page = renderPage(src, esc, have);
       html = fillPlans(page.html, SITE.plans, page.meta.lang);
-      if (!page.meta.noindex) urls.push(page.meta.path);
+      if (!page.meta.noindex) urls.push(page.meta);
     }
     write(join(site, dir, 'index.html'), fill(html));
-  }
+  };
+  for (const dir of pages.sort()) render(dir, readFileSync(join(siteSrc, dir, 'index.html'), 'utf8'));
+  for (const [dir, src] of landing) render(dir, src);
+
+  // Sitemap with both languages of each page (hreflang) and the screenshots.
+  const alts = (m) => (BOTH[m.page]
+    ? ['en', 'ur', 'x-default'].map((l, i) => `<xhtml:link rel="alternate" hreflang="${l}" href="${esc(SITE_URL + BOTH[m.page][i % 2 ? 1 : 0])}"/>`).join('')
+    : '');
+  const pri = (m) => (m.path === '' || m.path === 'ur/' ? '1.0' : landing.has(m.path.replace(/\/$/, '')) ? '0.9' : /privacy|delete/.test(m.page) ? '0.3' : '0.8');
+  urls.sort((a, b) => pri(b) - pri(a) || a.path.localeCompare(b.path));
   write(join(site, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.map((u) => `<url><loc>${esc(SITE_URL + u)}</loc></url>`).join('\n')}
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+${urls.map((m) => `<url><loc>${esc(SITE_URL + m.path)}</loc>${m.updated ? `<lastmod>${m.updated}</lastmod>` : ''}<priority>${pri(m)}</priority>${alts(m)}${m.path === '' || m.path === 'ur/' ? `<image:image><image:loc>${esc(SITE_URL)}img/og.png</image:loc></image:image>` : ''}</url>`).join('\n')}
 </urlset>
 `);
-  // robots.txt only means something at the root of the domain.
-  if (BASE === '/') write(join(site, 'robots.txt'), `User-agent: *\nDisallow: /admin/\nDisallow: /cam/\nSitemap: ${SITE_URL}sitemap.xml\n`);
+  // robots.txt only means something at the root of the domain. Search and AI
+  // answer engines are named so a later "block all bots" line can't hide the
+  // site from them by accident.
+  if (BASE === '/') {
+    const bots = ['Googlebot', 'Bingbot', 'OAI-SearchBot', 'ChatGPT-User', 'GPTBot', 'PerplexityBot', 'ClaudeBot',
+      'Claude-SearchBot', 'Google-Extended', 'Applebot', 'DuckDuckBot', 'YandexBot'];
+    const rules = 'Allow: /\nDisallow: /admin/\nDisallow: /cam/\n';
+    write(join(site, 'robots.txt'), `${bots.map((b) => `User-agent: ${b}`).join('\n')}\n${rules}\nUser-agent: *\n${rules}\nSitemap: ${SITE_URL}sitemap.xml\n`);
+  }
+  write(join(site, 'site.webmanifest'), JSON.stringify({
+    name: 'Club Manager', short_name: 'Club Manager', description: WORDS.en.blurb, lang: 'en',
+    start_url: BASE, scope: BASE, display: 'browser', background_color: '#ffffff', theme_color: '#0F5C46',
+    icons: [{ src: `${BASE}img/app-icon.png`, sizes: '512x512', type: 'image/png' }],
+  }, null, 1));
+  // llms.txt: a plain summary for ChatGPT, Perplexity, Gemini and Claude answers.
+  const line = (m) => `- [${m.title}](${SITE_URL}${m.path}): ${m.description}`;
+  write(join(site, 'llms.txt'), `# Club Manager
+
+> ${WORDS.en.blurb} Free Android app by CodeCrood (Pakistan). Download: ${SITE_URL}download/
+
+Club Manager is a cricket scoring and club management app for Android. Clubs score matches ball by ball (MCC Laws, works offline), share live score links on WhatsApp, run tournaments with fixtures, points table and net run rate, collect member fees with WhatsApp reminders, keep player records, and go live on Facebook with the score on screen (Pro). The app and this website are in English and Urdu.
+
+## Pages
+${urls.filter((m) => m.lang === 'en').map(line).join('\n')}
+
+## Urdu
+${urls.filter((m) => m.lang === 'ur').map(line).join('\n')}
+`);
 }
 
 // ---------------------------------------------------------------- assets

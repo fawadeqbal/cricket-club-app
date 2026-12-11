@@ -17,6 +17,8 @@
 // site.js repeats the last five on load with the live values, so a change in the
 // admin panel shows without a rebuild.
 
+import { LANDING, LANDING_BOTH } from './landing_pages.mjs';
+
 export const ICONS = {
   download: ['M12 4v11', 'M7 10l5 5 5-5', 'M5 20h14'],
   check: ['M5 12.5l4.5 4.5L19 7.5'],
@@ -67,7 +69,7 @@ export const WORDS = {
     privacy: 'Privacy policy', del: 'Delete your data', admin: 'Admin sign in', language: 'Language',
     blurb: 'Live cricket scoring, club money and tournaments for cricket clubs in Pakistan. In English and Urdu.',
     copy: '© 2026 CodeCrood. Club Manager is an app by CodeCrood, run by Fawad Iqbal, Totalai, District Buner, Pakistan.',
-    unlimited: 'Unlimited', yes: 'Included', no: 'Not included',
+    unlimited: 'Unlimited', yes: 'Included', no: 'Not included', apps: 'Cricket apps', home: 'Home',
   },
   ur: {
     how: 'کیسے کام کرتی ہے', features: 'فیچرز', pricing: 'قیمتیں', help: 'مدد', download: 'ڈاؤن لوڈ', dlLong: 'اینڈرائیڈ کے لیے ڈاؤن لوڈ کریں',
@@ -76,15 +78,17 @@ export const WORDS = {
     privacy: 'پرائیویسی پالیسی', del: 'اپنا ڈیٹا ڈیلیٹ کریں', admin: 'ایڈمن سائن اِن', language: 'زبان',
     blurb: 'پاکستان کے کرکٹ کلبوں کے لیے لائیو اسکورنگ، کلب کا حساب اور ٹورنامنٹ۔ اردو اور انگریزی میں۔',
     copy: '<span class="ltr">Club Manager</span>، <span class="ltr">CodeCrood</span> کی ایپ ہے، جسے فواد اقبال ٹوٹالئی، ضلع بونیر، پاکستان سے چلاتے ہیں۔ <span class="ltr">© 2026 CodeCrood</span>',
-    unlimited: 'لامحدود', yes: 'شامل', no: 'شامل نہیں',
+    unlimited: 'لامحدود', yes: 'شامل', no: 'شامل نہیں', apps: 'کرکٹ ایپس', home: 'ہوم',
   },
 };
 
 // Pages that exist in both languages: the header's language link and the
-// hreflang tags point at the same page in the other language.
-const BOTH = {
+// hreflang tags point at the same page in the other language. The search
+// landing pages (landing_pages.mjs) are added from there.
+export const BOTH = {
   home: ['', 'ur/'], how: ['how-it-works/', 'ur/how-it-works/'], features: ['features/', 'ur/features/'],
   pricing: ['pricing/', 'ur/pricing/'], help: ['help/', 'ur/help/'],
+  ...LANDING_BOTH,
 };
 const NAV = ['how', 'features', 'pricing', 'help'];
 
@@ -128,6 +132,7 @@ function footer(lang, have) {
 <div class="foot-grid">
 <div class="foot-brand"><a class="brand" href="${p || './'}">${LOGO}<span class="ltr">Club Manager</span></a><p>${t.blurb}</p></div>
 <div><h2 class="foot-h">${t.product}</h2><ul><li><a href="${h('how')}">${t.how}</a></li><li><a href="${h('features')}">${t.features}</a></li><li><a href="${h('pricing')}">${t.pricing}</a></li><li><a href="download/" data-b="footer">${t.download}</a></li></ul></div>
+<div><h2 class="foot-h">${t.apps}</h2><ul>${LANDING.map((l) => `<li><a href="${p}${l.slug}/">${l[lang].nav}</a></li>`).join('')}</ul></div>
 <div><h2 class="foot-h">${t.helpH}</h2><ul><li><a href="${h('help')}">${t.help}</a></li><li><a href="${h('help')}#install">${t.install}</a></li><li><a href="${h('help')}#contact">${t.contact}</a></li></ul></div>
 <div><h2 class="foot-h">${t.legal}</h2><ul><li><a href="privacy/">${t.privacy}</a></li><li><a href="delete-data/">${t.del}</a></li><li><a href="admin/">${t.admin}</a></li></ul></div>
 </div>
@@ -136,13 +141,97 @@ function footer(lang, have) {
 </footer>`;
 }
 
-function head(meta, esc) {
+// ---------------------------------------------------------------- structured data
+// One schema.org graph per page. The Organization, WebSite and app nodes have
+// fixed ids so every page points at the same things. No ratings or reviews:
+// add them only once they are real (Google penalises made-up review markup).
+const ID = { org: '__SITE__#organization', site: '__SITE__#website', app: '__SITE__#app' };
+const APP_FEATURES = {
+  en: ['Ball-by-ball cricket scoring with MCC Laws', 'Works offline at the ground', 'Live score links for WhatsApp',
+    'Tournaments with fixtures, points table and net run rate', 'Club fees with WhatsApp reminders',
+    'Facebook Live with the score on screen', 'Player records and stats', 'English and Urdu'],
+  ur: ['ایم سی سی قوانین کے مطابق گیند بہ گیند اسکورنگ', 'گراؤنڈ پر انٹرنیٹ کے بغیر', 'واٹس ایپ کے لیے لائیو اسکور لنک',
+    'فکسچر، پوائنٹس ٹیبل اور نیٹ رن ریٹ کے ساتھ ٹورنامنٹ', 'واٹس ایپ یاد دہانی کے ساتھ کلب فیس',
+    'اسکرین پر اسکور کے ساتھ فیس بک لائیو', 'کھلاڑیوں کا ریکارڈ', 'اردو اور انگریزی'],
+};
+
+// Questions and answers from the page's FAQ blocks:
+// <details><summary>Q<span class="pm">…</span></summary><div>A</div></details>
+export function faqsIn(body) {
+  const ent = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' };
+  const text = (h) => h.replace(/<[^>]+>/g, '').replace(/\{\{[^}]+\}\}/g, '').replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, e) => ent[e])
+    .replace(/\s+/g, ' ').trim();
+  const out = [];
+  for (const m of body.matchAll(/<details[^>]*>\s*<summary>([\s\S]*?)<\/summary>\s*<div>([\s\S]*?)<\/div>\s*<\/details>/g)) {
+    const q = text(m[1].replace(/<span class="pm">[\s\S]*?<\/span>/, ''));
+    const a = text(m[2]);
+    if (q && a) out.push({ q, a });
+  }
+  return out;
+}
+
+export function structuredData(meta, faqs = []) {
+  const { lang, title, description, path = '', page } = meta;
+  const t = WORDS[lang];
+  const url = `__SITE__${path}`;
+  const homePath = lang === 'en' ? '' : 'ur/';
+  const nodes = [
+    {
+      '@type': 'Organization', '@id': ID.org, name: 'CodeCrood', url: '__SITE__',
+      logo: { '@type': 'ImageObject', url: '__SITE__img/app-icon.png' },
+      founder: { '@type': 'Person', name: 'Fawad Iqbal' },
+      address: { '@type': 'PostalAddress', addressLocality: 'Totalai, District Buner', addressRegion: 'Khyber Pakhtunkhwa', addressCountry: 'PK' },
+    },
+    {
+      '@type': 'WebSite', '@id': ID.site, name: 'Club Manager', alternateName: 'Club Manager cricket app',
+      url: '__SITE__', inLanguage: ['en', 'ur'], publisher: { '@id': ID.org },
+    },
+    {
+      '@type': 'MobileApplication', '@id': ID.app, name: 'Club Manager',
+      alternateName: 'Club Manager: cricket scoring and club app',
+      description: WORDS[lang].blurb.replace(/<[^>]+>/g, ''),
+      applicationCategory: 'SportsApplication', applicationSubCategory: 'Cricket scoring',
+      operatingSystem: 'Android', inLanguage: ['en', 'ur'], countriesSupported: 'PK',
+      downloadUrl: '__SITE__download/', installUrl: '__SITE__download/',
+      image: '__SITE__img/app-icon.png', screenshot: ['__SITE__img/s-scoring.jpg', '__SITE__img/s-tournament.jpg', '__SITE__img/s-dues.jpg'],
+      featureList: APP_FEATURES[lang],
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'PKR', category: 'free' },
+      publisher: { '@id': ID.org }, author: { '@id': ID.org },
+    },
+    {
+      '@type': page === 'help' ? ['WebPage', 'FAQPage'] : 'WebPage', '@id': `${url}#webpage`, url, name: title, description,
+      inLanguage: lang, isPartOf: { '@id': ID.site }, about: { '@id': ID.app },
+      dateModified: meta.updated, primaryImageOfPage: { '@type': 'ImageObject', url: '__SITE__img/og.png' },
+      ...(path && path !== homePath ? {
+        breadcrumb: {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: t.home, item: `__SITE__${homePath}` },
+            { '@type': 'ListItem', position: 2, name: meta.crumb || title.split(' · ')[0], item: url },
+          ],
+        },
+      } : {}),
+    },
+  ];
+  if (faqs.length) {
+    const qa = faqs.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } }));
+    if (page === 'help') nodes[3].mainEntity = qa;
+    else nodes.push({ '@type': 'FAQPage', '@id': `${url}#faq`, url, inLanguage: lang, isPartOf: { '@id': `${url}#webpage` }, mainEntity: qa });
+  }
+  // Dropping undefined keys, and "<" so the JSON can't close the script tag.
+  return JSON.stringify({ '@context': 'https://schema.org', '@graph': nodes }).replace(/</g, '\\u003c');
+}
+
+function head(meta, esc, faqs) {
   const { lang, page, title, description, path = '', noindex } = meta;
   const alt = BOTH[page]
     ? [`<link rel="alternate" hreflang="en" href="__SITE__${BOTH[page][0]}">`,
        `<link rel="alternate" hreflang="ur" href="__SITE__${BOTH[page][1]}">`,
        `<link rel="alternate" hreflang="x-default" href="__SITE__${BOTH[page][0]}">`].join('\n')
     : '';
+  const locale = lang === 'ur' ? 'ur_PK' : 'en_PK';
+  const otherLocale = lang === 'ur' ? 'en_PK' : 'ur_PK';
+  const ogTitle = meta.ogTitle || title;
   // English pages only need the four letters of the Urdu language link.
   const urdu = lang === 'ur'
     ? 'https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap'
@@ -156,24 +245,34 @@ function head(meta, esc) {
 <meta name="theme-color" content="#0F5C46">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
-${noindex ? '<meta name="robots" content="noindex">\n' : ''}<meta property="og:type" content="website">
+${meta.keywords ? `<meta name="keywords" content="${esc(meta.keywords)}">\n` : ''}<meta name="robots" content="${noindex ? 'noindex, follow' : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'}">
+<meta name="author" content="CodeCrood">
+<meta name="application-name" content="Club Manager">
+__VERIFY__<meta property="og:type" content="website">
 <meta property="og:site_name" content="Club Manager">
-<meta property="og:title" content="${esc(meta.ogTitle || title)}">
+<meta property="og:locale" content="${locale}">
+${BOTH[page] ? `<meta property="og:locale:alternate" content="${otherLocale}">\n` : ''}<meta property="og:title" content="${esc(ogTitle)}">
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:url" content="__SITE__${path}">
 <meta property="og:image" content="__SITE__img/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="${esc(ogTitle)}">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${esc(ogTitle)}">
+<meta name="twitter:description" content="${esc(description)}">
+<meta name="twitter:image" content="__SITE__img/og.png">
 <link rel="canonical" href="__SITE__${path}">
 ${alt}
 <link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="img/app-icon.png">
+<link rel="manifest" href="site.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="${urdu}">
 <link rel="stylesheet" href="site.css?v=__VER__">
-</head>
+${noindex ? '' : `<script type="application/ld+json">${structuredData(meta, faqs)}</script>\n`}</head>
 <body>`;
 }
 
@@ -191,7 +290,7 @@ export function renderPage(src, esc, have = () => true) {
   body = body.replaceAll('{{no}}', `<span class="dash">—<span class="sr">${t.no}</span></span>`);
   body = body.replace(/\{\{i:([a-z]+)(?::([a-z -]+))?\}\}/g, (_, n, c) => icon(n, c || ''));
   body = body.replace(/\{\{href:([a-z]+)\}\}/g, (_, k) => pageHref(meta.lang, k, have));
-  const html = `${head(meta, esc)}
+  const html = `${head(meta, esc, faqsIn(body))}
 ${header(meta.lang, meta.page, have)}
 ${body.trim()}
 ${footer(meta.lang, have)}
