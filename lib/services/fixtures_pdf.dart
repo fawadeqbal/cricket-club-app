@@ -105,7 +105,7 @@ Future<Uint8List> buildFixturesPdf(Tournament t, {required String organiser, Dat
                 if (organiser.isNotEmpty) 'Organised by $organiser',
                 _formatName(t.format),
                 '${t.teams.length} teams',
-                '${t.overs} overs, ${t.ballType == 'tape' ? 'tape ball' : 'hard ball'}',
+                '${t.overs} overs',
               ].join('  ·  '),
               size: 9.5,
               color: PdfColor.fromInt(0xFFCFE3DA)),

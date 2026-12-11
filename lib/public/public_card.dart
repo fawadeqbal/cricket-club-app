@@ -465,7 +465,6 @@ Map<String, dynamic> buildMatchCard(
     'format': m.format,
     'overs': m.overs,
     'bpo': m.ballsPerOver,
-    'ball': m.ballType,
     'teams': {'A': teamJson('A', teamA), 'B': teamJson('B', teamB)},
     if (m.tossWinner != null)
       'toss': '${m.team(m.tossWinner!)} won the toss and chose to ${m.tossDecision ?? 'bat'}',
@@ -628,7 +627,7 @@ Map<String, dynamic> buildTournamentCard(
     'generated_at': (now ?? DateTime.now()).toUtc().toIso8601String(),
     'club': {'name': clubName, 'initials': initialsOf(clubName)},
     'name': t.name,
-    'format': 'T${t.overs} ${t.ballType == 'hard' ? 'hard ball' : 'tape ball'}',
+    'format': '${t.overs} overs',
     'teams_count': t.teams.length,
     'dates': dates,
     'organiser': t.organiserName.isEmpty ? clubName : t.organiserName,

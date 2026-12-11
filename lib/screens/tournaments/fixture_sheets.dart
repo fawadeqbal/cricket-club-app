@@ -609,7 +609,6 @@ class _FixtureEditSheetState extends State<FixtureEditSheet> {
     d.ground = ground.text.trim();
     final issues = scheduleIssues(t, d);
     final lock = played;
-    final grounds = {for (final x in t.fixtures) if (x.ground.isNotEmpty) x.ground}.toList()..sort();
     final teamsCard = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       for (final side in ['A', 'B']) ...[
         SectionLabel(context.tr(side == 'A' ? 'team_a' : 'team_b')),
@@ -641,19 +640,9 @@ class _FixtureEditSheetState extends State<FixtureEditSheet> {
       ),
       TextField(
         controller: ground,
-        decoration: InputDecoration(labelText: context.tr('ground'), prefixIcon: const Icon(Icons.place_outlined)),
+        decoration: InputDecoration(labelText: context.tr('ground_optional'), prefixIcon: const Icon(Icons.place_outlined)),
         onChanged: (_) => setState(() {}),
       ),
-      if (grounds.isNotEmpty) ...[
-        const SizedBox(height: 6),
-        Wrap(spacing: 6, runSpacing: 4, children: [
-          for (final g in grounds.take(6))
-            ActionChip(
-              label: Text(g),
-              onPressed: () => setState(() => ground.text = g),
-            ),
-        ]),
-      ],
     ]);
     final sts = stagesOf(t);
     final keys = {for (final x in sts) x.key};

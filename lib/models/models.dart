@@ -225,6 +225,10 @@ class PaymentRequest {
       );
 }
 
+/// The format name for a number of overs: 10 is T10, 20 is T20, 50 is
+/// ODI 50, anything else is Custom.
+String formatForOvers(int overs) => switch (overs) { 10 => 'T10', 20 => 'T20', 50 => 'ODI 50', _ => 'Custom' };
+
 String initialsOf(String name) {
   final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty);
   if (parts.isEmpty) return '?';

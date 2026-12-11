@@ -128,6 +128,7 @@ void main() {
   testWidgets('match setup walks from teams to scoring', (t) async {
     final s = await boot(t);
     final before = s.data.matches.length;
+    final oldIds = {for (final x in s.data.matches) x.id};
     nav(t).push(MaterialPageRoute(builder: (_) => const NewMatchScreen(teamB: 'Eagles Gulberg')));
     await t.pumpAndSettle();
     // No team is picked for side A by default: open the picker and pick
@@ -143,8 +144,10 @@ void main() {
     await tapText(t, 'Next: players');
     check(t, 'players step');
     expect(find.textContaining('/11'), findsWidgets);
-    await tapText(t, 'Next: captain and order');
-    check(t, 'roles step');
+    // No separate roles step: the captain is a tap on C in the list.
+    expect(find.text('Wicketkeeper'), findsNothing);
+    await t.tap(find.byTooltip('Captain').at(1));
+    await t.pumpAndSettle();
     await tapText(t, 'Next: toss');
     check(t, 'toss step');
     await tapText(t, 'Start scoring');
@@ -154,6 +157,9 @@ void main() {
     expect(m.teamAId, 'team_lions');
     expect(m.squadA.length, 11);
     expect(m.squadB.length, 11);
+    final made = s.data.matches.firstWhere((x) => !oldIds.contains(x.id));
+    expect(made.captainA, isNotNull);
+    expect([made.keeperA, made.keeperB], [null, null], reason: 'no keeper is asked for');
   });
 
   testWidgets('quick add saves players to the squad', (t) async {

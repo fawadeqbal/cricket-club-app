@@ -96,7 +96,7 @@ class _TournamentCard extends StatelessWidget {
         ]),
         const SizedBox(height: 4),
         Text(
-            '${t.teams.length} ${context.tr('teams').toLowerCase()} · $fmt · ${context.tr('n_overs', {'n': t.overs})} ${t.ballType == 'tape' ? 'tape ball' : 'hard ball'}',
+            '${t.teams.length} ${context.tr('teams').toLowerCase()} · $fmt · ${context.tr('n_overs', {'n': t.overs})}',
             style: T.sub),
         Text(t.organiser ? context.tr('organiser') : 'Organised by ${t.organiserName}', style: T.sub),
         if (ourPos != null) ...[const SizedBox(height: 6), Text(ourPos, style: T.inter(13, 600, C.g700))],

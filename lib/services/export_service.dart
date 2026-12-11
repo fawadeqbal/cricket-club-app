@@ -565,7 +565,7 @@ class ExportService {
         ),
     ];
     doc.addPage(_page(t.name,
-        '${t.teams.length} teams · ${t.overs} overs · ${t.ballType == 'tape' ? 'tape ball' : 'hard ball'} · report ${DateFormat.yMMMd().format(DateTime.now())}',
+        '${t.teams.length} teams · ${t.overs} overs · report ${DateFormat.yMMMd().format(DateTime.now())}',
         body));
     return doc.save();
   }

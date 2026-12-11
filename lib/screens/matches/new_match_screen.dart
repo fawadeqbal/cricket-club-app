@@ -18,7 +18,11 @@ import '../teams/teams_screens.dart';
 import 'live_setup_card.dart';
 import 'scoring_screen.dart';
 
-/// Four steps: teams and format, playing XIs, captain/keeper/order, toss and openers.
+/// Three steps: teams and overs, playing XIs with the captain, toss and openers.
+///
+/// Balls per over and ball type are no longer asked: a new match uses 6 and
+/// tape, a scheduled match keeps what it already has. The wicketkeeper is not
+/// asked either; one saved on a scheduled match is kept as it is.
 class NewMatchScreen extends StatefulWidget {
   final MatchRecord? existing;
   final String? tournamentId, fixtureId;
@@ -42,10 +46,9 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
   Team? teamA, teamB;
   // Step 1: teams and match rules. A scheduled match brings its own.
   late final ground = TextEditingController(text: widget.existing?.ground ?? '');
-  late String format = widget.existing?.format ?? (widget.overs == 10 ? 'T10' : 'T20');
   late final overs = TextEditingController(text: '${widget.existing?.overs ?? widget.overs ?? 20}');
   late final bpo = TextEditingController(text: '${widget.existing?.ballsPerOver ?? 6}');
-  late String ballType = widget.existing?.ballType ?? 'tape';
+  late final String ballType = widget.existing?.ballType ?? 'tape';
   late bool freeHit = widget.existing?.freeHit ?? true, lastMan = widget.existing?.lastManBats ?? false;
 
   // Step 2: picked player ids per side, in batting order.
@@ -54,12 +57,12 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
   String xiSide = 'A';
   final xiSearch = TextEditingController();
 
-  // Step 3
+  // Captain, set by tapping C in the player list. Keeper is only carried
+  // over from a scheduled match that already had one.
   final captain = <String, String?>{'A': null, 'B': null};
   final keeper = <String, String?>{'A': null, 'B': null};
-  String roleSide = 'A';
 
-  // Step 4
+  // Step 3
   String tossWinner = 'A', decision = 'bat';
   String? striker, nonStriker, bowler;
   final newNames = <String, String>{}; // temp id -> name typed at the toss
@@ -108,7 +111,7 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
     for (final side in ['A', 'B']) {
       if (picked[side]!.length < 11 && planned[side] == null) planned[side] = 11;
     }
-    setState(() => step = 3);
+    setState(() => step = 2);
   }
 
   Team? _team(String side) => side == 'A' ? teamA : teamB;
@@ -144,9 +147,6 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
     final ids = picked[side]!;
     final lastM = _lastMatchOf(t.id);
     captain[side] = lastM?.$1 != null && ids.contains(lastM!.$1) ? lastM.$1 : null;
-    keeper[side] = lastM?.$2 != null && ids.contains(lastM!.$2)
-        ? lastM.$2
-        : squad.where((p) => p.role == PlayerRole.keeper && ids.contains(p.id)).firstOrNull?.id;
   }
 
   (String?, String?)? _lastMatchOf(String teamId) {
@@ -183,10 +183,8 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
     super.dispose();
   }
 
-  void _setFormat(String f) => setState(() {
-        format = f;
-        overs.text = switch (f) { 'T10' => '10', 'T20' => '20', 'ODI 50' => '50', _ => overs.text };
-      });
+  /// The format name follows the overs: 10 is T10, 20 is T20, 50 is ODI 50.
+  String get _format => formatForOvers(int.tryParse(overs.text.trim()) ?? 0);
 
   // ------------------------------------------------------------------ start
 
@@ -218,7 +216,7 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
       teamBId: teamB!.id,
       teamA: teamA!.name,
       teamB: teamB!.name,
-      format: format,
+      format: _format,
       overs: int.tryParse(overs.text) ?? 20,
       ballsPerOver: int.tryParse(bpo.text) ?? 6,
       ballType: ballType,
@@ -292,7 +290,7 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
   @override
   Widget build(BuildContext context) {
     context.watch<AppState>();
-    final titles = [context.tr('teams'), context.tr('players'), context.tr('roles'), context.tr('toss_openers')];
+    final titles = [context.tr('teams'), context.tr('players'), context.tr('toss_openers')];
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr(widget.existing != null ? 'start_match' : 'new_match')),
@@ -303,13 +301,13 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
           color: Colors.white,
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${context.tr('step_of', {'a': step + 1, 'b': 4})} · ${titles[step]}', style: T.sub),
+            Text('${context.tr('step_of', {'a': step + 1, 'b': 3})} · ${titles[step]}', style: T.sub),
             const SizedBox(height: 8),
-            StepBar(steps: 4, current: step),
+            StepBar(steps: 3, current: step),
           ]),
         ),
         // A fresh subtree per step, so each step opens scrolled to the top.
-        Expanded(child: KeyedSubtree(key: ValueKey(step), child: [_teams, _xi, _roles, _toss][step](context))),
+        Expanded(child: KeyedSubtree(key: ValueKey(step), child: [_teams, _xi, _toss][step](context))),
       ]),
     );
   }
@@ -349,43 +347,11 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
       ],
       const SizedBox(height: 20),
       FieldBlock(
-        label: context.tr('format'),
-        child: ChoiceChips<String>(
-          value: format,
-          onChanged: _setFormat,
-          options: const [('T10', 'T10'), ('T20', 'T20'), ('ODI 50', 'ODI 50'), ('Custom', 'Custom')],
-        ),
+        label: context.tr('overs_per_side'),
+        child: TextField(controller: overs, keyboardType: TextInputType.number, onChanged: (_) => setState(() {})),
       ),
       const SizedBox(height: 16),
-      Row(children: [
-        Expanded(
-          child: FieldBlock(
-            label: context.tr('overs'),
-            child: TextField(
-                controller: overs,
-                keyboardType: TextInputType.number,
-                onChanged: (_) => setState(() => format = 'Custom')),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: FieldBlock(
-            label: context.tr('balls_per_over'),
-            child: TextField(controller: bpo, keyboardType: TextInputType.number),
-          ),
-        ),
-      ]),
-      const SizedBox(height: 16),
-      FieldBlock(
-        label: context.tr('ball'),
-        child: ChoiceChips<String>(
-          value: ballType,
-          onChanged: (v) => setState(() => ballType = v),
-          options: [('tape', context.tr('tape_ball')), ('hard', context.tr('hard_ball'))],
-        ),
-      ),
-      const SizedBox(height: 16),
-      FieldBlock(label: context.tr('ground'), child: TextField(controller: ground)),
+      FieldBlock(label: context.tr('ground_optional'), child: TextField(controller: ground)),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: Text(context.tr('free_hit'), style: T.body),
@@ -403,7 +369,7 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
           teamA == null || teamB == null || (int.tryParse(overs.text) ?? 0) <= 0
               ? null
               : () => setState(() => step = 1)),
-      // Playing XI, captain and keeper are optional: skip straight to the
+      // Playing XI and captain are optional: skip straight to the
       // toss and add players as they come in to bat or bowl.
       TextButton.icon(
         icon: const Icon(Icons.fast_forward_outlined, size: 20),
@@ -507,7 +473,6 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
                 if (!ids.contains(p.id)) ids.add(p.id);
               }
               captain[xiSide] = r.captainId ?? captain[xiSide];
-              keeper[xiSide] = r.keeperId ?? keeper[xiSide];
             });
           },
         ),
@@ -530,7 +495,6 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
               title: Row(children: [
                 Flexible(child: Text(p.name, style: T.title, overflow: TextOverflow.ellipsis)),
                 if (captain[xiSide] == p.id) const Tag('C'),
-                if (keeper[xiSide] == p.id) const Tag('WK'),
                 if (DateTime.now().difference(p.createdAt).inHours < 12 && p.isGuest) const Tag('NEW'),
               ]),
               subtitle: Text(
@@ -540,10 +504,16 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
                 ].join(' · '),
                 style: T.sub,
               ),
-              onChanged: (v) => setState(() => v == true ? ids.add(p.id) : ids.remove(p.id)),
+              secondary: _captainButton(p.id, ids),
+              onChanged: (v) => setState(() {
+                v == true ? ids.add(p.id) : ids.remove(p.id);
+                if (!ids.contains(captain[xiSide])) captain[xiSide] = null;
+              }),
             ),
         ]),
-      _bottom(context.tr('next_roles'), () => _checkShort()),
+      const SizedBox(height: 8),
+      Text(context.tr('tap_c_captain'), style: T.help),
+      _bottom(context.tr('next_toss'), () => _checkShort()),
     ]);
   }
 
@@ -594,78 +564,34 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
     setState(() => step = 2);
   }
 
-  // ---------------------------------------------------------------- step 3
-
-  Widget _roles(BuildContext context) {
-    final s = context.watch<AppState>();
-    final ids = picked[roleSide]!;
-    String nm(String id) => s.clubPlayer(id)?.name ?? id;
-    DropdownButtonFormField<String?> pick(String label, Map<String, String?> map) => DropdownButtonFormField<String?>(
-          initialValue: ids.contains(map[roleSide]) ? map[roleSide] : null,
-          decoration: InputDecoration(labelText: label),
-          items: [
-            DropdownMenuItem(value: null, child: Text(context.tr('not_set'))),
-            for (final id in ids) DropdownMenuItem(value: id, child: Text(nm(id))),
-          ],
-          onChanged: (v) => setState(() => map[roleSide] = v),
-        );
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      Segmented(
-        options: [teamA!.name, teamB!.name],
-        index: roleSide == 'A' ? 0 : 1,
-        onChanged: (i) => setState(() => roleSide = i == 0 ? 'A' : 'B'),
-      ),
-      const SizedBox(height: 16),
-      SectionLabel(context.tr('captain_keeper')),
-      KeyedSubtree(key: ValueKey('c$roleSide'), child: pick(context.tr('captain'), captain)),
-      const SizedBox(height: 12),
-      KeyedSubtree(key: ValueKey('k$roleSide'), child: pick(context.tr('wicketkeeper'), keeper)),
-      const SizedBox(height: 20),
-      Row(children: [
-        Expanded(child: SectionLabel(context.tr('batting_order_opt'))),
-        Text(context.tr('drag_to_reorder'), style: T.help),
-      ]),
-      if (ids.isEmpty)
-        Text(context.tr('no_xi_yet'), style: T.sub)
-      else
-        ClipRRect(
-          borderRadius: BorderRadius.circular(R.card),
-          child: ReorderableListView(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            buildDefaultDragHandles: false,
-            onReorder: (a, b) => setState(() {
-              if (b > a) b--;
-              ids.insert(b, ids.removeAt(a));
-            }),
-            children: [
-              for (var i = 0; i < ids.length; i++)
-                Material(
-                  key: ValueKey(ids[i]),
-                  color: Colors.white,
-                  child: ListTile(
-                    leading: Avatar('${i + 1}', size: 32),
-                    title: Row(children: [
-                      Flexible(child: Text(nm(ids[i]), style: T.title)),
-                      if (keeper[roleSide] == ids[i]) const Tag('WK'),
-                      if (captain[roleSide] == ids[i]) const Tag('C'),
-                      if ((s.clubPlayer(ids[i])?.isGuest ?? false) &&
-                          DateTime.now().difference(s.clubPlayer(ids[i])!.createdAt).inHours < 12)
-                        const Tag('NEW'),
-                    ]),
-                    trailing: ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
-                  ),
-                ),
-            ],
+  /// The round C beside a player: tap to make them captain, tap again to
+  /// clear. Picking a captain also ticks them into the XI.
+  Widget _captainButton(String id, List<String> ids) {
+    final on = captain[xiSide] == id;
+    return Tooltip(
+      message: context.tr('captain'),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: () => setState(() {
+          captain[xiSide] = on ? null : id;
+          if (!on && !ids.contains(id)) ids.add(id);
+        }),
+        child: Container(
+          width: 32,
+          height: 32,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: on ? C.g700 : Colors.transparent,
+            border: Border.all(color: on ? C.g700 : C.inputBorder, width: 1.5),
           ),
+          child: Text('C', style: T.inter(13, 700, on ? Colors.white : C.muted)),
         ),
-      const SizedBox(height: 8),
-      Text(context.tr('any_batter_ok'), style: T.help),
-      _bottom(context.tr('next_toss'), () => setState(() => step = 3)),
-    ]);
+      ),
+    );
   }
 
-  // ---------------------------------------------------------------- step 4
+  // ---------------------------------------------------------------- step 3
 
   Future<void> _pickOpener(String which) async {
     final s = context.read<AppState>();
@@ -743,7 +669,7 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
     final info = LivePostInfo(
       teamA: teamA!.name,
       teamB: teamB!.name,
-      format: format,
+      format: _format,
       ground: ground.text.trim(),
       tournament: tour,
       toss: context.tr(decision == 'bat' ? 'gl_toss_bat' : 'gl_toss_bowl', {'team': _team(tossWinner)!.name}),

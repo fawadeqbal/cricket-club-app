@@ -328,7 +328,6 @@ class _MatchChangeSheetState extends State<MatchChangeSheet> {
     final s = context.watch<AppState>();
     final m = widget.m;
     final clashes = _clashes(s);
-    final grounds = {for (final x in s.data.matches) if (x.ground.isNotEmpty) x.ground}.toList()..sort();
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .9),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -427,16 +426,10 @@ class _MatchChangeSheetState extends State<MatchChangeSheet> {
                 Expanded(
                   child: TextField(
                     controller: ground,
-                    decoration: InputDecoration(labelText: context.tr('ground'), prefixIcon: const Icon(Icons.place_outlined)),
+                    decoration: InputDecoration(labelText: context.tr('ground_optional'), prefixIcon: const Icon(Icons.place_outlined)),
                   ),
                 ),
               ]),
-              if (grounds.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Wrap(spacing: 6, runSpacing: 4, children: [
-                  for (final g in grounds.take(5)) ActionChip(label: Text(g), onPressed: () => setState(() => ground.text = g)),
-                ]),
-              ],
               for (final c in clashes) ...[
                 const SizedBox(height: 8),
                 Container(
