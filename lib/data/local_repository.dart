@@ -173,4 +173,22 @@ class LocalRepository extends Repository {
     }
     _persist();
   }
+
+  @override
+  Future<void> deleteRow(DeleteKind kind, String id) async {
+    final s = _snap!;
+    switch (kind) {
+      case DeleteKind.member:
+        s.members.removeWhere((x) => x.id == id);
+      case DeleteKind.goal:
+        s.goals.removeWhere((x) => x.id == id);
+      case DeleteKind.tournament:
+        s.tournaments.removeWhere((x) => x.id == id);
+      case DeleteKind.team:
+        s.teams.removeWhere((x) => x.id == id);
+      case DeleteKind.player:
+        s.players.removeWhere((x) => x.id == id);
+    }
+    _persist();
+  }
 }

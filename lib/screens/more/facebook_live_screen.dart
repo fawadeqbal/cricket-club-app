@@ -16,6 +16,7 @@ import '../../public/share_sheet.dart' show QrPainter;
 import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/swipe_row.dart';
 import '../../widgets/pro_gate.dart';
 import '../matches/live_destinations.dart'
     show FbAccountGroup, FbAvatar, audienceLabel, destinationTitle, groupByAccount, pickAudience;
@@ -252,6 +253,11 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
     final isDefault = d.id == _default?.id;
     final act = await showAppSheet<String>(context, FbPageSheet(dest: d, isDefault: isDefault));
     if (!mounted || act == null) return;
+    await _pageAct(d, act);
+  }
+
+  /// Does one thing from a page's sheet, or from swiping its row.
+  Future<void> _pageAct(LiveDestination d, String act) async {
     switch (act) {
       case 'audience':
         if (await pickAudience(context, s!, d) && mounted) setState(() {});
@@ -431,25 +437,29 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
         const Divider(height: 1, color: C.line),
         for (final (i, x) in g.items.indexed) ...[
           if (i > 0) const Divider(height: 1, indent: 66, color: C.line),
-          InkWell(
-            onTap: () => _page(x),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-              child: Row(children: [
-                FbAvatar(destinationTitle(context, x), profile: x.kind == 'profile', size: 40),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(destinationTitle(context, x), style: T.inter(15, 600, C.ink), overflow: TextOverflow.ellipsis),
-                    Text(
-                        '${context.tr(x.kind == 'profile' ? 'fbl_kind_profile' : 'fbl_kind_page')} · ${audienceLabel(context, x)}',
-                        style: T.sub),
-                  ]),
-                ),
-                if (x.id == def?.id) StatusBadge(context.tr('fbl_default'), BadgeKind.paid),
-                const SizedBox(width: 2),
-                const Icon(Icons.chevron_right, color: C.muted),
-              ]),
+          SwipeRow(
+            start: SwipeAction.edit(context, () => _pageAct(x, 'rename'), label: context.tr('sw_rename')),
+            end: [SwipeAction.delete(context, () => _pageAct(x, 'remove'))],
+            child: InkWell(
+              onTap: () => _page(x),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+                child: Row(children: [
+                  FbAvatar(destinationTitle(context, x), profile: x.kind == 'profile', size: 40),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(destinationTitle(context, x), style: T.inter(15, 600, C.ink), overflow: TextOverflow.ellipsis),
+                      Text(
+                          '${context.tr(x.kind == 'profile' ? 'fbl_kind_profile' : 'fbl_kind_page')} · ${audienceLabel(context, x)}',
+                          style: T.sub),
+                    ]),
+                  ),
+                  if (x.id == def?.id) StatusBadge(context.tr('fbl_default'), BadgeKind.paid),
+                  const SizedBox(width: 2),
+                  const Icon(Icons.chevron_right, color: C.muted),
+                ]),
+              ),
             ),
           ),
         ],

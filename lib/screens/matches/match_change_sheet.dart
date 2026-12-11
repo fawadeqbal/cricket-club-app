@@ -9,6 +9,7 @@ import '../../public/share_sheet.dart';
 import '../../theme/tokens.dart';
 import '../../tournament/stages.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/swipe_row.dart';
 import '../teams/team_picker.dart';
 import '../tournaments/fixture_sheets.dart';
 import 'availability_screen.dart';
@@ -102,19 +103,57 @@ Future<void> openMatchActions(BuildContext context, MatchRecord m) async {
     case 'share':
       await showMatchShare(context, m);
     case 'delete':
-      final ok = await confirmDialog(context,
-          title: context.trr('fx_delete_q'),
-          body: context.trr(t != null && f != null ? 'delete_t_match_body' : 'delete_match_body'),
-          yes: context.trr('fx_delete'),
-          danger: true);
-      if (!ok || !context.mounted) return;
-      await s.deleteMatch(m);
-      if (t != null && f != null && f.status == 'scheduled') {
-        deleteFixture(t, f);
-        await s.saveTournament(t);
-      }
-      if (context.mounted) toast(context, context.trr('fx_deleted'));
+      await deleteMatchAsking(context, m);
   }
+}
+
+/// Asks, then deletes a match. A scheduled tournament match takes its
+/// fixture with it; a scored one says how many balls go.
+Future<void> deleteMatchAsking(BuildContext context, MatchRecord m) async {
+  final s = context.read<AppState>();
+  if (m.status == MatchStatus.live) {
+    toast(context, context.trr('sw_live_no_delete'));
+    return;
+  }
+  final t = s.tournament(m.tournamentId);
+  final f = t?.fixtures.where((x) => x.id == m.fixtureId).firstOrNull;
+  final balls = m.innings.fold<int>(0, (n, i) => n + i.length);
+  final title = context.trr(m.status == MatchStatus.upcoming ? 'fx_delete_q' : 'sw_del_match_t');
+  final body = m.status == MatchStatus.upcoming
+      ? context.trr(t != null && f != null ? 'delete_t_match_body' : 'delete_match_body')
+      : balls > 0
+          ? context.trr('sw_del_match_b', {'name': matchTitle(context, m), 'balls': balls})
+          : context.trr('sw_del_match_plain', {'name': matchTitle(context, m)});
+  final ok = await confirmDelete(context, title: title, body: body);
+  if (!ok || !context.mounted) return;
+  await s.deleteMatch(m);
+  if (t != null && f != null && f.status == 'scheduled') {
+    deleteFixture(t, f);
+    await s.saveTournament(t);
+  }
+  if (context.mounted) toast(context, context.trr('fx_deleted'));
+}
+
+/// The swipe buttons for a match card: Edit before it starts (or a typed-in
+/// result), Delete unless it is live or a scored tournament match.
+Widget matchSwipe(BuildContext context, MatchRecord m, {required Widget child}) {
+  final s = context.read<AppState>();
+  final upcoming = m.status == MatchStatus.upcoming;
+  final scoredInTournament = m.tournamentId != null && m.status == MatchStatus.completed;
+  return SwipeRow(
+    borderRadius: BorderRadius.circular(R.card + 2),
+    start: upcoming
+        ? SwipeAction.edit(context, () => changeMatch(context, m))
+        : m.status == MatchStatus.completed && m.isManual
+            ? SwipeAction.edit(context, () => Navigator.push(
+                context, MaterialPageRoute(builder: (_) => ScheduleMatchScreen(existing: m, resultOnly: true))))
+            : null,
+    end: [
+      if (m.status != MatchStatus.live && !scoredInTournament && s.canDeleteMatches)
+        SwipeAction.delete(context, () => deleteMatchAsking(context, m)),
+    ],
+    child: child,
+  );
 }
 
 Widget _row(BuildContext context, String id, IconData icon, String title, String? sub,

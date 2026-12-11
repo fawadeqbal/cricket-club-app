@@ -17,22 +17,26 @@ class AddEntryScreen extends StatefulWidget {
   final String? memberId;
   final String? category;
   final int? amount;
-  const AddEntryScreen({super.key, this.direction, this.memberId, this.category, this.amount});
+
+  /// An entry to change instead of a new one.
+  final MoneyEntry? existing;
+  const AddEntryScreen({super.key, this.direction, this.memberId, this.category, this.amount, this.existing});
   @override
   State<AddEntryScreen> createState() => _AddEntryScreenState();
 }
 
 class _AddEntryScreenState extends State<AddEntryScreen> {
-  late Direction dir = widget.direction ?? Direction.inflow;
-  late PartyType party = widget.memberId != null ? PartyType.member : PartyType.member;
-  late String? memberId = widget.memberId;
-  late String category = widget.category ?? _feeCategoryFor(widget.memberId) ?? kMonthlyFee;
+  late Direction dir = widget.existing?.direction ?? widget.direction ?? Direction.inflow;
+  late PartyType party = widget.existing?.partyType ?? PartyType.member;
+  late String? memberId = widget.existing?.memberId ?? widget.memberId;
+  late String category =
+      widget.existing?.category ?? widget.category ?? _feeCategoryFor(widget.memberId) ?? kMonthlyFee;
 
   /// Picked by hand (or given): don't change it when the member changes.
-  late bool categoryChosen = widget.category != null;
-  String method = 'Cash';
-  DateTime date = DateTime.now();
-  String? goalId;
+  late bool categoryChosen = widget.category != null || widget.existing != null;
+  late String method = widget.existing?.method ?? 'Cash';
+  late DateTime date = widget.existing?.date ?? DateTime.now();
+  late String? goalId = widget.existing?.fundGoalId;
   final amount = TextEditingController();
   final name = TextEditingController();
   final note = TextEditingController();
@@ -41,7 +45,12 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.amount != null) {
+    final e = widget.existing;
+    if (e != null) {
+      amount.text = '${e.amount}';
+      if (e.partyType != PartyType.member) name.text = e.partyName;
+      note.text = e.note;
+    } else if (widget.amount != null) {
       amount.text = '${widget.amount}';
     } else if (widget.memberId != null && dir == Direction.inflow) {
       final s = context.read<AppState>();
@@ -135,7 +144,7 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
       });
 
   /// Made once per screen, so saving twice can only update the same entry.
-  late final String _id = newId();
+  late final String _id = widget.existing?.id ?? newId();
 
   Future<void> _save() => once(this, _doSave);
 
@@ -160,6 +169,10 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
     );
     await s.saveEntry(e);
     if (!mounted) return;
+    if (widget.existing != null) {
+      Navigator.pop(context);
+      return;
+    }
     final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
     messenger.showSnackBar(SnackBar(
@@ -183,7 +196,7 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
             (party != PartyType.member && name.text.trim().isEmpty));
 
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('new_entry'))),
+      appBar: AppBar(title: Text(context.tr(widget.existing == null ? 'new_entry' : 'edit'))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Segmented(
           options: ['+ ${context.tr('money_in')}', '− ${context.tr('money_out')}'],

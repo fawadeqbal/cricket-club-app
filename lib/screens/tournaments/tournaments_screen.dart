@@ -3,11 +3,13 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/app_state.dart';
+import '../../data/repository.dart' show DeleteKind;
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
+import '../../widgets/swipe_row.dart';
 import 'create_tournament_screen.dart';
 import 'tournament_screen.dart';
 
@@ -87,27 +89,69 @@ class _TournamentCard extends StatelessWidget {
       final idx = rows.indexWhere((r) => r.team.name == ourName);
       if (idx >= 0) ourPos = '$ourName: #${idx + 1} ${context.tr('group')} $g';
     }
-    return AppCard(
-      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TournamentScreen(tournamentId: t.id))),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: Text(t.name, style: T.h2)),
-          if (!t.organiser && t.entryFee > 0) StatusBadge('ENTRY DUE', BadgeKind.due),
-        ]),
-        const SizedBox(height: 4),
-        Text(
-            '${t.teams.length} ${context.tr('teams').toLowerCase()} · $fmt · ${context.tr('n_overs', {'n': t.overs})}',
-            style: T.sub),
-        Text(t.organiser ? context.tr('organiser') : 'Organised by ${t.organiserName}', style: T.sub),
-        if (ourPos != null) ...[const SizedBox(height: 6), Text(ourPos, style: T.inter(13, 600, C.g700))],
-        if (t.fixtures.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          ProgressBar(played / t.fixtures.length),
+    return SwipeRow(
+      borderRadius: BorderRadius.circular(R.card),
+      start: t.organiser ? SwipeAction.edit(context, () => renameTournament(context, t), label: context.tr('sw_rename')) : null,
+      end: [
+        if (s.canDelete(DeleteKind.tournament)) SwipeAction.delete(context, () => deleteTournament(context, t)),
+      ],
+      child: AppCard(
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TournamentScreen(tournamentId: t.id))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text(t.name, style: T.h2)),
+            if (!t.organiser && t.entryFee > 0) StatusBadge('ENTRY DUE', BadgeKind.due),
+          ]),
           const SizedBox(height: 4),
-          Text('$played ${context.tr('of')} ${t.fixtures.length} ${context.tr('matches').toLowerCase()}', style: T.sub),
-        ] else if (t.entryFee > 0)
-          Text('Entry fee PKR ${pkr(t.entryFee)} · ${DateFormat.yMMMd(s.lang).format(t.startsOn)}', style: T.sub),
-      ]),
+          Text(
+              '${t.teams.length} ${context.tr('teams').toLowerCase()} · $fmt · ${context.tr('n_overs', {'n': t.overs})}',
+              style: T.sub),
+          Text(t.organiser ? context.tr('organiser') : 'Organised by ${t.organiserName}', style: T.sub),
+          if (ourPos != null) ...[const SizedBox(height: 6), Text(ourPos, style: T.inter(13, 600, C.g700))],
+          if (t.fixtures.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            ProgressBar(played / t.fixtures.length),
+            const SizedBox(height: 4),
+            Text('$played ${context.tr('of')} ${t.fixtures.length} ${context.tr('matches').toLowerCase()}', style: T.sub),
+          ] else if (t.entryFee > 0)
+            Text('Entry fee PKR ${pkr(t.entryFee)} · ${DateFormat.yMMMd(s.lang).format(t.startsOn)}', style: T.sub),
+        ]),
+      ),
     );
   }
+}
+
+/// Changes a tournament's name.
+Future<void> renameTournament(BuildContext context, Tournament t) async {
+  final name = TextEditingController(text: t.name);
+  final ok = await showAppSheet<bool>(
+    context,
+    Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(context.trr('sw_rename'), style: T.h2),
+        const SizedBox(height: 12),
+        TextField(controller: name, autofocus: true, textCapitalization: TextCapitalization.words),
+        const SizedBox(height: 16),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.trr('save'))),
+      ]),
+    ),
+  );
+  if (ok == true && name.text.trim().isNotEmpty && context.mounted) {
+    t.name = name.text.trim();
+    await context.read<AppState>().saveTournament(t);
+  }
+}
+
+/// Asks, then deletes a tournament with its fixtures and the matches not
+/// yet played. Played matches stay, as friendlies.
+Future<void> deleteTournament(BuildContext context, Tournament t) async {
+  final ok = await confirmDelete(context,
+      title: context.trr('sw_del_tour_t'), body: context.trr('sw_del_tour_b', {'name': t.name}));
+  if (!ok || !context.mounted) return;
+  final s = context.read<AppState>();
+  for (final m in s.data.matches.where((m) => m.tournamentId == t.id && m.status == MatchStatus.upcoming).toList()) {
+    await s.deleteMatch(m);
+  }
+  await s.commitDelete(DeleteKind.tournament, t.id);
 }

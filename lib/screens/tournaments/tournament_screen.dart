@@ -471,7 +471,13 @@ class _TournamentScreenState extends State<TournamentScreen> {
         tags: tags,
       );
     }
-    return StandardMatchCard(data: data, onTap: () => openFixture(context, t, f));
+    return fixtureSwipe(
+      context,
+      t,
+      f,
+      borderRadius: BorderRadius.circular(R.card + 2),
+      child: StandardMatchCard(data: data, onTap: () => openFixture(context, t, f)),
+    );
   }
 
   // ------------------------------------------------------------------ table

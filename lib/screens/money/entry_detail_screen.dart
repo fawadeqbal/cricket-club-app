@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
+import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 
@@ -52,23 +53,25 @@ class EntryDetailScreen extends StatelessWidget {
                 foregroundColor: C.danger, side: const BorderSide(color: C.danger, width: 1.5)),
             icon: const Icon(Icons.block),
             label: Text(context.tr('void')),
-            onPressed: () async {
-              final reason = TextEditingController();
-              final ok = await confirmDialog(
-                context,
-                icon: Icons.block,
-                danger: true,
-                title: context.tr('void_entry'),
-                body: context.tr('void_body'),
-                content: TextField(
-                    controller: reason,
-                    decoration: InputDecoration(hintText: context.tr('void_reason'))),
-                yes: context.tr('void'),
-              );
-              if (ok) await s.voidEntry(e, reason.text.trim());
-            },
+            onPressed: () => voidEntryAsking(context, e),
           ),
       ]),
     );
   }
+}
+
+/// Asks for a reason, then voids [e]. The entry stays, crossed out, so the
+/// club's totals can always be checked.
+Future<void> voidEntryAsking(BuildContext context, MoneyEntry e) async {
+  final reason = TextEditingController();
+  final ok = await confirmDialog(
+    context,
+    icon: Icons.block,
+    danger: true,
+    title: context.trr('void_entry'),
+    body: context.trr('void_body'),
+    content: TextField(controller: reason, decoration: InputDecoration(hintText: context.trr('void_reason'))),
+    yes: context.trr('void'),
+  );
+  if (ok && context.mounted) await context.read<AppState>().voidEntry(e, reason.text.trim());
 }
