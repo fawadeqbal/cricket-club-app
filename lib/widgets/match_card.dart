@@ -297,7 +297,7 @@ class StandardMatchCard extends StatelessWidget {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
               Expanded(
@@ -306,9 +306,9 @@ class StandardMatchCard extends StatelessWidget {
               const SizedBox(width: 8),
               _PhaseBadge(d, now: now),
             ]),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             for (final (i, sd) in d.sides.indexed) ...[
-              if (i > 0) const SizedBox(height: 7),
+              if (i > 0) const SizedBox(height: 6),
               _SideRow(sd),
             ],
             if (d.tags.isNotEmpty) ...[
@@ -316,12 +316,12 @@ class StandardMatchCard extends StatelessWidget {
               Wrap(spacing: 6, runSpacing: 4, children: [for (final t in d.tags) _Tag(t)]),
             ],
             if (d.phase == MatchPhase.upcoming)
-              Padding(padding: const EdgeInsets.only(top: 10, bottom: 10), child: _When(d, lang: lang, now: now))
+              Padding(padding: const EdgeInsets.only(top: 8, bottom: 10), child: _When(d, lang: lang, now: now))
             else if (d.status.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 8, bottom: 10),
+                padding: const EdgeInsets.only(top: 6, bottom: 10),
                 child: Text(d.status,
-                    style: T.inter(13.5, 600, _statusColor(d.phase)), maxLines: 2, overflow: TextOverflow.ellipsis),
+                    style: T.inter(13, 600, _statusColor(d.phase)), maxLines: 2, overflow: TextOverflow.ellipsis),
               )
             else
               const SizedBox(height: 10),
@@ -368,14 +368,14 @@ class _PhaseBadge extends StatelessWidget {
       MatchPhase.abandoned => (context.tr('mc_abandoned'), _blueBg, _blueFg),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         if (d.phase == MatchPhase.live) ...[
           Container(width: 6, height: 6, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
           const SizedBox(width: 5),
         ],
-        Text(text.toUpperCase(), style: T.inter(11, 700, fg).copyWith(letterSpacing: 0.5)),
+        Text(text.toUpperCase(), style: T.inter(10.5, 700, fg).copyWith(letterSpacing: 0.5)),
       ]),
     );
   }
@@ -389,19 +389,19 @@ class _SideRow extends StatelessWidget {
     final nameColor = sd.unknown || sd.dim ? C.muted : C.ink;
     return Row(children: [
       Container(
-        width: 30,
-        height: 30,
+        width: 26,
+        height: 26,
         alignment: Alignment.center,
         decoration: BoxDecoration(color: sd.color, shape: BoxShape.circle),
         child: Text(sd.unknown ? '?' : sd.short.characters.take(3).toString(),
-            style: T.inter(11, 800, Colors.white), maxLines: 1),
+            style: T.inter(sd.short.length > 2 ? 9 : 10, 800, Colors.white), maxLines: 1),
       ),
       const SizedBox(width: 10),
       Expanded(
         child: Row(children: [
           Flexible(
             child: Text(sd.name,
-                style: T.inter(15, sd.dim || sd.unknown ? 500 : 600, nameColor), maxLines: 1, overflow: TextOverflow.ellipsis),
+                style: T.inter(14.5, sd.dim || sd.unknown ? 500 : 600, nameColor), maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
           if (sd.batting) ...[
             const SizedBox(width: 6),
@@ -416,12 +416,12 @@ class _SideRow extends StatelessWidget {
       const SizedBox(width: 8),
       if (sd.score.isNotEmpty) ...[
         Text(sd.score,
-            style: T.grotesk(17, sd.dim ? 600 : 700, sd.dim ? C.muted : C.ink)
+            style: T.grotesk(16, sd.dim ? 600 : 700, sd.dim ? C.muted : C.ink)
                 .copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
         if (sd.overs.isNotEmpty)
           SizedBox(
-            width: 60,
-            child: Text(sd.overs, textAlign: TextAlign.end, style: T.inter(12.5, 500, C.muted), maxLines: 1),
+            width: 56,
+            child: Text(sd.overs, textAlign: TextAlign.end, style: T.inter(12, 500, C.muted), maxLines: 1),
           ),
       ] else if (sd.note.isNotEmpty)
         Flexible(child: Text(sd.note, style: T.inter(13, 500, C.muted), maxLines: 1, overflow: TextOverflow.ellipsis)),
@@ -451,7 +451,7 @@ class _When extends StatelessWidget {
   const _When(this.d, {required this.lang, this.now});
   @override
   Widget build(BuildContext context) {
-    if (d.noDate) return Text(context.tr('date_not_set'), style: T.inter(17, 700, C.muted));
+    if (d.noDate) return Text(context.tr('date_not_set'), style: T.inter(15, 700, C.muted));
     final at = now ?? DateTime.now();
     final today = DateUtils.isSameDay(d.startsAt, at);
     final day = today ? context.tr('today') : DateFormat('EEE d MMM', lang).format(d.startsAt);
@@ -469,12 +469,12 @@ class _When extends StatelessWidget {
                         ? context.tr('mc_in_day')
                         : context.tr('mc_in_days', {'n': days});
     return Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, runSpacing: 4, children: [
-      Text('$day · ${clockText(lang, d.startsAt)}', style: T.inter(18, 700, C.ink)),
+      Text('$day · ${clockText(lang, d.startsAt)}', style: T.inter(15.5, 700, C.ink)),
       if (cd != null)
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
           decoration: BoxDecoration(color: C.g50, borderRadius: BorderRadius.circular(12)),
-          child: Text(cd, style: T.inter(12, 600, C.g700)),
+          child: Text(cd, style: T.inter(11.5, 600, C.g700)),
         ),
     ]);
   }
@@ -495,8 +495,8 @@ class _Footer extends StatelessWidget {
     ].join(' · ');
     return Container(
       decoration: const BoxDecoration(border: Border(top: BorderSide(color: C.line))),
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-      constraints: const BoxConstraints(minHeight: 40),
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+      constraints: const BoxConstraints(minHeight: 36),
       child: Row(children: [
         if (place.isNotEmpty) ...[
           const Icon(Icons.place_outlined, size: 15, color: C.muted),
@@ -548,7 +548,7 @@ class WeatherCueChip extends StatelessWidget {
       CueKind.rainedOff => (Icons.umbrella, const Color(0xFF2F8FD8), context.tr('cue_rained_off'), _blueBg, _blueFg),
     };
     return Container(
-      padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 9, 4),
+      padding: const EdgeInsetsDirectional.fromSTEB(6, 3, 9, 3),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(icon, size: 15, color: iconColor),

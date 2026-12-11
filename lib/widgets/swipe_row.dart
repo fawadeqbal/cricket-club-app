@@ -169,12 +169,14 @@ class _SwipeRowState extends State<SwipeRow> with SingleTickerProviderStateMixin
                 opacity: ((width - 48) / 28).clamp(0.0, 1.0),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Text(a.label,
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: T.inter(12, 600, Colors.white)),
+                  child: Text(
+                    a.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: T.inter(12, 600, Colors.white),
+                  ),
                 ),
               ),
             ],
@@ -188,6 +190,11 @@ class _SwipeRowState extends State<SwipeRow> with SingleTickerProviderStateMixin
   Widget build(BuildContext context) {
     if (widget.start == null && widget.end.isEmpty) return widget.child;
     final br = widget.borderRadius;
+    // On a card the whole row is clipped to the card's rounded shape, and
+    // the buttons reach a corner's width under the card, so no gap or
+    // notch shows where the card's corner meets the button.
+    final card = br != BorderRadius.zero;
+    final tuck = card ? br.topRight.x : 0.0;
     return LayoutBuilder(
       builder: (context, box) {
         _width = box.maxWidth;
@@ -197,10 +204,12 @@ class _SwipeRowState extends State<SwipeRow> with SingleTickerProviderStateMixin
           // The start button grows with the swipe, so a long swipe fills the row.
           behind = Align(
             alignment: AlignmentDirectional.centerStart,
-            child: _button(
-              widget.start!,
-              open,
-              BorderRadiusDirectional.horizontal(start: br.topLeft).resolve(Directionality.of(context)),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _button(widget.start!, open, BorderRadius.zero),
+                if (tuck > 0) Container(width: tuck, color: widget.start!.color),
+              ],
             ),
           );
         } else if (_dx < 0) {
@@ -211,15 +220,12 @@ class _SwipeRowState extends State<SwipeRow> with SingleTickerProviderStateMixin
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (tuck > 0) Container(width: tuck, color: (_passed ? widget.end.last : widget.end.first).color),
                 for (var i = 0; i < widget.end.length; i++)
                   if (i < widget.end.length - 1)
                     if (!_passed) _button(widget.end[i], each, BorderRadius.zero) else const SizedBox.shrink()
                   else
-                    _button(
-                      widget.end[i],
-                      outer,
-                      BorderRadiusDirectional.horizontal(end: br.topRight).resolve(Directionality.of(context)),
-                    ),
+                    _button(widget.end[i], outer, BorderRadius.zero),
               ],
             ),
           );
@@ -230,25 +236,31 @@ class _SwipeRowState extends State<SwipeRow> with SingleTickerProviderStateMixin
           behavior: HitTestBehavior.translucent,
           onHorizontalDragUpdate: _drag,
           onHorizontalDragEnd: _release,
-          child: Stack(
-            children: [
-              Positioned.fill(child: behind),
-              Transform.translate(
-                offset: Offset(_rtl ? -_dx : _dx, 0),
-                child: _dx == 0
-                    ? widget.child
-                    : GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => _to(0),
-                        child: AbsorbPointer(child: widget.child),
-                      ),
-              ),
-            ],
+          child: _clip(
+            br,
+            Stack(
+              children: [
+                Positioned.fill(child: behind),
+                Transform.translate(
+                  offset: Offset(_rtl ? -_dx : _dx, 0),
+                  child: _dx == 0
+                      ? widget.child
+                      : GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _to(0),
+                          child: AbsorbPointer(child: widget.child),
+                        ),
+                ),
+              ],
+            ),
           ),
         );
       },
     );
   }
+
+  static Widget _clip(BorderRadius r, Widget child) =>
+      r == BorderRadius.zero ? child : ClipRRect(borderRadius: r, child: child);
 }
 
 /// Deletes a row at once and shows Undo for five seconds. The delete is

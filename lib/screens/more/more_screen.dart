@@ -50,30 +50,46 @@ class MoreScreen extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(s.connected ? (SupabaseAuth.user?.email ?? '') : (owner?.name ?? ''), style: T.title),
-                Text('${s.club.name}${s.club.city.isEmpty ? '' : ' · ${s.club.city}'}', style: T.sub),
+                Text(s.connected ? (SupabaseAuth.user?.email ?? '') : (owner?.name ?? ''),
+                    style: T.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text('${s.club.name}${s.club.city.isEmpty ? '' : ' · ${s.club.city}'}',
+                    style: T.sub, maxLines: 1, overflow: TextOverflow.ellipsis),
               ]),
             ),
             if (s.connected)
               TextButton(onPressed: s.switchClub, child: Text(context.tr('switch_club'))),
           ]),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 20),
+        _Section(context.tr('more_sec_club')),
         ListGroup(children: [
           ListRow(
               leading: const IconCircle(Icons.shield_outlined),
               title: context.tr('teams_players'),
               subtitle: context.tr('teams_count', {'n': '${s.teams.length}'}),
               onTap: () => open(const TeamsScreen())),
+          ListRow(leading: const IconCircle(Icons.groups_outlined), title: context.tr('members'),
+              onTap: () => open(const MembersScreen())),
+          if (s.connected)
+            ListRow(
+              leading: const IconCircle(Icons.person_add_alt),
+              title: context.tr('invite'),
+              onTap: () async {
+                final code = await SupabaseAuth.inviteCode(s.club.id);
+                if (code != null) {
+                  await ExportService.whatsapp(
+                      translate(s.lang, 'invite_text', {'club': s.club.name, 'code': code}));
+                }
+              },
+            ),
           ListRow(
               leading: const IconCircle(Icons.leaderboard_outlined),
               title: context.tr('stats_leaderboards'),
               onTap: () => open(const LeaderboardsScreen())),
         ]),
-        const SizedBox(height: 12),
+        const SizedBox(height: 20),
+        _Section(context.tr('more_sec_money')),
         ListGroup(children: [
-          ListRow(leading: const IconCircle(Icons.groups_outlined), title: context.tr('members'),
-              onTap: () => open(const MembersScreen())),
           ListRow(
               leading: const IconCircle(Icons.tune),
               title: context.tr('fees'),
@@ -88,6 +104,12 @@ class MoreScreen extends StatelessWidget {
               title: context.tr('fund_goals'),
               trailing: const ProTag(feature: 'fund_goals'),
               onTap: () => open(const FundGoalsScreen())),
+        ]),
+        const SizedBox(height: 20),
+        _Section(context.tr('more_sec_live')),
+        ListGroup(children: [
+          ListRow(leading: const IconCircle(Icons.facebook), title: context.tr('fbl_title'),
+              subtitle: context.tr('fbl_more_sub'), onTap: () => open(const FacebookLiveScreen())),
           ListRow(
               leading: const IconCircle(Icons.campaign_outlined),
               title: context.tr('sponsors'),
@@ -95,75 +117,9 @@ class MoreScreen extends StatelessWidget {
                   ? null
                   : context.tr('sp_count', {'n': '${Sponsors.instance.onStream.length}'}),
               onTap: () => open(const SponsorsScreen())),
-          if (s.connected)
-            ListRow(
-              leading: const IconCircle(Icons.person_add_alt),
-              title: context.tr('invite'),
-              onTap: () async {
-                final code = await SupabaseAuth.inviteCode(s.club.id);
-                if (code != null) {
-                  await ExportService.whatsapp(
-                      translate(s.lang, 'invite_text', {'club': s.club.name, 'code': code}));
-                }
-              },
-            ),
         ]),
-        const SizedBox(height: 12),
-        ListGroup(children: [
-          if (s.connected && s.security != null)
-            ListRow(
-              leading: IconCircle(Icons.verified_user_outlined,
-                  bg: s.signInAlerts.isEmpty ? C.g100 : C.dueBg, fg: s.signInAlerts.isEmpty ? C.g700 : C.dueFg),
-              title: context.tr('sec_title'),
-              subtitle: s.signInAlerts.isEmpty
-                  ? context.tr('sec_row_sub')
-                  : context.tr('sec_row_new', {'d': deviceTitle(context, s.signInAlerts.first)}),
-              trailing: const Icon(Icons.chevron_right, color: C.muted),
-              onTap: () => open(const SecurityScreen()),
-            ),
-          ListRow(
-            leading: const IconCircle(Icons.translate),
-            title: context.tr('language'),
-            trailing: Text(s.isUrdu ? 'اردو' : 'English', style: T.sub),
-            onTap: () => showAppSheet(
-              context,
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  for (final (code, label) in [('en', 'English'), ('ur', 'اردو')])
-                    ListTile(
-                      title: Text(label, style: T.title),
-                      trailing: s.lang == code ? const Icon(Icons.check, color: C.g700) : null,
-                      onTap: () {
-                        s.setLang(code);
-                        Navigator.pop(context);
-                      },
-                    ),
-                ]),
-              ),
-            ),
-          ),
-          ListRow(leading: const IconCircle(Icons.download_outlined), title: context.tr('exports'),
-              onTap: () => open(const ExportsScreen())),
-          ListRow(leading: const IconCircle(Icons.notifications_outlined), title: context.tr('notifications'),
-              onTap: () => open(const NotificationsScreen())),
-          ListRow(leading: const IconCircle(Icons.facebook), title: context.tr('fbl_title'),
-              subtitle: context.tr('fbl_more_sub'), onTap: () => open(const FacebookLiveScreen())),
-          if (!Env.fromBuild)
-          ListRow(
-            leading: const IconCircle(Icons.cloud_outlined),
-            title: context.tr('backend'),
-            subtitle: Env.hasSupabase ? Env.supabaseUrl : context.tr('backend_local'),
-            onTap: () => open(const BackendScreen()),
-          ),
-          if (s.repo != null && s.repo!.isRemote)
-            ListRow(
-              leading: const IconCircle(Icons.sync),
-              title: s.offline ? context.tr('offline') : context.tr('synced'),
-              onTap: s.syncNow,
-            ),
-        ]),
-        const SizedBox(height: 12),
+        const SizedBox(height: 20),
+        _Section(context.tr('more_sec_pro')),
         AppCard(
           color: C.ink,
           borderColor: C.ink,
@@ -191,7 +147,7 @@ class MoreScreen extends StatelessWidget {
             const Icon(Icons.chevron_right, color: Colors.white),
           ]),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         ListGroup(children: [
           ListRow(
               leading: const IconCircle(Icons.receipt_long_outlined),
@@ -203,6 +159,60 @@ class MoreScreen extends StatelessWidget {
               title: context.tr('inv_title'),
               subtitle: context.tr('inv_more_sub'),
               onTap: () => open(const InviteScreen())),
+        ]),
+        const SizedBox(height: 20),
+        _Section(context.tr('more_sec_settings')),
+        ListGroup(children: [
+          ListRow(
+            leading: const IconCircle(Icons.translate),
+            title: context.tr('language'),
+            trailing: Text(s.isUrdu ? 'اردو' : 'English', style: T.sub),
+            onTap: () => showAppSheet(
+              context,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  for (final (code, label) in [('en', 'English'), ('ur', 'اردو')])
+                    ListTile(
+                      title: Text(label, style: T.title),
+                      trailing: s.lang == code ? const Icon(Icons.check, color: C.g700) : null,
+                      onTap: () {
+                        s.setLang(code);
+                        Navigator.pop(context);
+                      },
+                    ),
+                ]),
+              ),
+            ),
+          ),
+          ListRow(leading: const IconCircle(Icons.notifications_outlined), title: context.tr('notifications'),
+              onTap: () => open(const NotificationsScreen())),
+          if (s.connected && s.security != null)
+            ListRow(
+              leading: IconCircle(Icons.verified_user_outlined,
+                  bg: s.signInAlerts.isEmpty ? C.g100 : C.dueBg, fg: s.signInAlerts.isEmpty ? C.g700 : C.dueFg),
+              title: context.tr('sec_title'),
+              subtitle: s.signInAlerts.isEmpty
+                  ? context.tr('sec_row_sub')
+                  : context.tr('sec_row_new', {'d': deviceTitle(context, s.signInAlerts.first)}),
+              trailing: const Icon(Icons.chevron_right, color: C.muted),
+              onTap: () => open(const SecurityScreen()),
+            ),
+          ListRow(leading: const IconCircle(Icons.download_outlined), title: context.tr('exports'),
+              onTap: () => open(const ExportsScreen())),
+          if (!Env.fromBuild)
+          ListRow(
+            leading: const IconCircle(Icons.cloud_outlined),
+            title: context.tr('backend'),
+            subtitle: Env.hasSupabase ? Env.supabaseUrl : context.tr('backend_local'),
+            onTap: () => open(const BackendScreen()),
+          ),
+          if (s.repo != null && s.repo!.isRemote)
+            ListRow(
+              leading: const IconCircle(Icons.sync),
+              title: s.offline ? context.tr('offline') : context.tr('synced'),
+              onTap: s.syncNow,
+            ),
         ]),
         const SizedBox(height: 12),
         if (!s.connected)
@@ -235,6 +245,15 @@ class MoreScreen extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// A small grey heading over a group of rows.
+class _Section extends StatelessWidget {
+  final String text;
+  const _Section(this.text);
+  @override
+  Widget build(BuildContext context) =>
+      Padding(padding: const EdgeInsetsDirectional.only(start: 4, bottom: 8), child: SectionLabel(text));
 }
 
 /// Asks once, then deletes the account (a Google Play requirement for apps
