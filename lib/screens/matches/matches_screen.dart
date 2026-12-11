@@ -252,10 +252,7 @@ class UpcomingMatchCard extends StatelessWidget {
       if (noDate) MatchTag(context.tr('needs_a_date'), C.dueBg, C.dueFg),
       if (!noDate && m.startsAt.isBefore(DateTime.now().subtract(const Duration(hours: 6))))
         MatchTag(context.tr('overdue_tag'), C.overBg, C.overFg),
-      ...[
-        '${m.overs} ${context.tr('ov')}',
-        context.tr(m.ballType == 'hard' ? 'hard' : 'tape'),
-      ].map((x) => MatchTag(x, C.voidBg, C.muted)),
+      MatchTag('${m.overs} ${context.tr('ov')}', C.voidBg, C.muted),
     ];
     return StandardMatchCard(
       data: data.copyWith(tags: [...data.tags, ...tags]),

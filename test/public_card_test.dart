@@ -132,7 +132,8 @@ void main() {
     expect((card['teams'] as Map)['B']['name'], 'TBD');
     expect(card['details'], {'report_at': '08:30', 'umpires': 'Asif, Kamran', 'scorer': 'Bilal'});
     expect(jsonEncode(card).contains('Bring whites'), isFalse, reason: 'notes stay in the app');
-    expect([card['overs'], card['bpo'], card['ball'], card['free_hit']], [12, 8, 'hard', false]);
+    expect([card['overs'], card['bpo'], card['free_hit']], [12, 8, false]);
+    expect(card.containsKey('ball'), isFalse, reason: 'ball type is no longer shown');
     expect((card['summary'] as Map)['no_date'], isTrue);
     save('m_undated', card);
 

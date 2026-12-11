@@ -58,7 +58,8 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
   int perGroup = 2;
   int leagueTop = 4;
   int superSize = 4;
-  String ball = 'tape';
+  // Ball type is no longer asked; kept for the saved field.
+  final String ball = 'tape';
   DateTime start = DateTime.now().add(const Duration(days: 7));
   String? err;
 
@@ -742,15 +743,6 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
     final s = context.watch<AppState>();
     return [
       OversPicker(value: overs, onChanged: (v) => setState(() => overs = v)),
-      const SizedBox(height: 16),
-      FieldBlock(
-        label: context.tr('ball'),
-        child: ChoiceChips<String>(
-          value: ball,
-          onChanged: (v) => setState(() => ball = v),
-          options: [('tape', context.tr('tape_ball')), ('hard', context.tr('hard_ball'))],
-        ),
-      ),
       const SizedBox(height: 16),
       FieldBlock(
         label: context.tr(_planning ? 'start_date' : 't_starts_on'),

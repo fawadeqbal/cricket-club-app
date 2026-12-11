@@ -15,15 +15,16 @@ import '../../widgets/tap_guard.dart';
 import '../teams/team_picker.dart';
 import '../tournaments/fixture_sheets.dart' show sourceLabel;
 import '../tournaments/stage_name_dialog.dart';
-import '../teams/teams_screens.dart';
 
 /// Schedule a match before it is played, change a scheduled one, or type in
 /// the result of a match played somewhere else ([resultOnly]).
 ///
-/// It has every setting a real match has (teams, date, ground, overs,
-/// balls per over, ball, free hit, last man), so starting it on the day only
-/// needs the toss. Playing XI, captain, keeper, umpires, scorer and notes
-/// are all optional. A match can stand alone or sit in a tournament stage.
+/// Kept short on purpose: teams, date, an optional ground and the overs.
+/// Players, captain and the free hit / last man rules are set on match day
+/// in Start match. A match edited here keeps anything it already had saved
+/// (XI, captain, keeper, umpires, scorer, notes, reporting time, balls per
+/// over, ball type), it just isn't asked for any more. A match can stand
+/// alone or sit in a tournament stage.
 class ScheduleMatchScreen extends StatefulWidget {
   final MatchRecord? existing;
   final String? tournamentId, fixtureId;
@@ -51,7 +52,6 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
   TimeOfDay? reportAt;
   final ground = TextEditingController();
 
-  String format = 'T20';
   final overs = TextEditingController(text: '20');
   final bpo = TextEditingController(text: '6');
   String ballType = 'tape';
@@ -96,8 +96,6 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
       time = TimeOfDay.fromDateTime(now);
     }
     ground.text = e?.ground ?? f?.ground ?? '';
-    format = e?.format ?? (t == null ? 'T20' : (t.overs == 10 ? 'T10' : t.overs == 20 ? 'T20' : 'Custom'));
-    if (format.isEmpty) format = 'Custom';
     overs.text = '${e?.overs ?? t?.overs ?? 20}';
     bpo.text = '${e?.ballsPerOver ?? 6}';
     ballType = e?.ballType ?? t?.ballType ?? 'tape';
@@ -184,19 +182,6 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
     return (side == 'A' ? teamA : teamB)?.name ?? '';
   }
 
-  /// The club team behind a side, for picking its players. In a tournament
-  /// the club team of the same name is used, made when it doesn't exist.
-  Future<Team?> _clubTeam(AppState s, String side) async {
-    if (!inTournament) return side == 'A' ? teamA : teamB;
-    final name = _teamName(s, side);
-    if (name.isEmpty) return null;
-    final same = s.teams.where((x) => x.name.toLowerCase() == name.toLowerCase()).firstOrNull;
-    if (same != null) return same;
-    final t = Team(id: newId(), name: name, color: teamColors[s.teams.length % teamColors.length]);
-    await s.saveTeam(t);
-    return t;
-  }
-
   int _balls(String text, int per) {
     final p = text.trim().split('.');
     return (int.tryParse(p[0]) ?? 0) * per + (p.length > 1 ? (int.tryParse(p[1]) ?? 0).clamp(0, per - 1) : 0);
@@ -251,7 +236,7 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
       ..teamB = nameB
       ..teamAId = clubA?.id
       ..teamBId = clubB?.id
-      ..format = format
+      ..format = formatForOvers(o)
       ..overs = o
       ..ballsPerOver = per
       ..ballType = ballType
@@ -470,33 +455,9 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
     if (d != null) setState(() => day = d);
   }
 
-  Future<void> _pickTime({bool report = false}) async {
-    final v = await showTimePicker(context: context, initialTime: report ? (reportAt ?? time) : time);
-    if (v != null) setState(() => report ? reportAt = v : time = v);
-  }
-
-  Future<void> _pickXI(AppState s, String side) async {
-    final team = await _clubTeam(s, side);
-    if (team == null || !mounted) return;
-    final r = await showAppSheet<_XiResult>(
-      context,
-      _XiSheet(team: team, picked: xi[side]!, captain: captain[side], keeper: keeper[side]),
-    );
-    if (r == null || !mounted) return;
-    setState(() {
-      xi[side]!
-        ..clear()
-        ..addAll(r.ids);
-      captain[side] = r.captain;
-      keeper[side] = r.keeper;
-      if (!inTournament) {
-        if (side == 'A') {
-          teamA = team;
-        } else {
-          teamB = team;
-        }
-      }
-    });
+  Future<void> _pickTime() async {
+    final v = await showTimePicker(context: context, initialTime: time);
+    if (v != null) setState(() => time = v);
   }
 
   // ------------------------------------------------------------------ build
@@ -687,10 +648,6 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
     );
 
     // 3. When and where.
-    final grounds = <String>{
-      for (final m in s.data.matches.reversed) if (m.ground.trim().isNotEmpty) m.ground.trim(),
-      for (final x in s.data.tournaments) for (final fx in x.fixtures) if (fx.ground.trim().isNotEmpty) fx.ground.trim(),
-    }.where((g) => g != ground.text.trim()).take(5).toList();
     Widget dateBtn(String label, String value, VoidCallback? onTap, {IconData icon = Icons.calendar_today}) => Expanded(
           child: OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
@@ -736,92 +693,29 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
           controller: ground,
           textCapitalization: TextCapitalization.words,
           onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(labelText: context.tr('ground'), prefixIcon: const Icon(Icons.place_outlined)),
+          decoration: InputDecoration(labelText: context.tr('ground_optional'), prefixIcon: const Icon(Icons.place_outlined)),
         ),
-        if (grounds.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final g in grounds)
-              ActionChip(
-                label: Text(g, style: T.inter(13, 500, C.ink)),
-                onPressed: () => setState(() => ground.text = g),
-              ),
-          ]),
-        ],
-        if (!widget.resultOnly && !noDate) ...[
-          const SizedBox(height: 10),
-          Row(children: [
-            dateBtn(context.tr('reporting_time'), reportAt == null ? context.tr('optional_tag') : '\u200E${reportAt!.format(context)}\u200E',
-                () => _pickTime(report: true),
-                icon: Icons.alarm),
-            if (reportAt != null)
-              IconButton(
-                tooltip: context.tr('clear'),
-                onPressed: () => setState(() => reportAt = null),
-                icon: const Icon(Icons.close),
-              ),
-          ]),
-        ],
       ]),
       state: noDate
           ? _pill(context.tr('later_tag'), BadgeKind.voided)
           : _pill(context.tr('done_tag'), BadgeKind.paid),
     );
 
-    // 4. Rules.
+    // 4. Overs. Free hit and last man are set in Start match; balls per
+    // over and ball type are no longer asked (a match keeps what it has).
     final rulesCard = _section(
       ++n,
-      context.tr('match_rules'),
+      context.tr('overs'),
       sub: t != null ? context.tr('rules_from_tournament') : null,
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        ChoiceChips<String>(
-          value: format,
-          onChanged: (v) => setState(() {
-            format = v;
-            overs.text = switch (v) { 'T10' => '10', 'T20' => '20', 'ODI 50' => '50', _ => overs.text };
-          }),
-          options: const [('T10', 'T10'), ('T20', 'T20'), ('ODI 50', 'ODI 50'), ('Custom', 'Custom')],
-        ),
-        const SizedBox(height: 12),
-        Row(children: [
-          Expanded(
-            child: TextField(
-              controller: overs,
-              keyboardType: TextInputType.number,
-              onChanged: (_) => setState(() => format = 'Custom'),
-              decoration: InputDecoration(labelText: context.tr('overs')),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: TextField(
-              controller: bpo,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(labelText: context.tr('balls_per_over')),
-            ),
-          ),
-        ]),
-        const SizedBox(height: 12),
-        ChoiceChips<String>(
-          value: ballType,
-          onChanged: (v) => setState(() => ballType = v),
-          options: [('tape', context.tr('tape_ball')), ('hard', context.tr('hard_ball'))],
+        TextField(
+          controller: overs,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(labelText: context.tr('overs_per_side')),
         ),
         if (!widget.resultOnly) ...[
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: Text(context.tr('free_hit'), style: T.body),
-            value: freeHit,
-            onChanged: (v) => setState(() => freeHit = v),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: Text(context.tr('last_man'), style: T.body),
-            value: lastMan,
-            onChanged: (v) => setState(() => lastMan = v),
-          ),
+          const SizedBox(height: 8),
+          Text(context.tr('rules_at_start_note'), style: T.help),
         ],
       ]),
       state: _pill(context.tr('done_tag'), BadgeKind.paid),
@@ -900,64 +794,6 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
       state: _pill(context.tr('needed_tag'), BadgeKind.due),
     );
 
-    // 5b. Players (optional).
-    Widget xiRow(String side) {
-      final name = _teamName(s, side);
-      final ids = xi[side]!;
-      String nm(String id) => s.clubPlayer(id)?.name ?? ex?.playerName(id) ?? id;
-      final roles = [
-        if (captain[side] != null) '${context.tr('captain')} ${nm(captain[side]!)}',
-        if (keeper[side] != null) '${context.tr('wicketkeeper')} ${nm(keeper[side]!)}',
-      ].join(' · ');
-      return ListRow(
-        leading: IconCircle(ids.isEmpty ? Icons.group_add_outlined : Icons.groups_outlined),
-        title: name.isEmpty ? context.tr(side == 'A' ? 'team_a' : 'team_b') : name,
-        subtitle: name.isEmpty
-            ? context.tr('pick_team_first')
-            : ids.isEmpty
-                ? context.tr('xi_not_picked')
-                : [context.tr('xi_n_picked', {'n': ids.length}), if (roles.isNotEmpty) roles].join(' · '),
-        trailing: Text(ids.isEmpty ? context.tr('add') : context.tr('edit'), style: T.inter(14, 600, name.isEmpty ? C.disabledFg : C.g700)),
-        onTap: name.isEmpty ? null : () => _pickXI(s, side),
-      );
-    }
-
-    final playersCard = _section(
-      ++n,
-      context.tr('players_roles'),
-      sub: context.tr('players_optional_sub'),
-      ListGroup(children: [xiRow('A'), xiRow('B')]),
-      state: _pill(context.tr('optional_tag'), BadgeKind.voided),
-    );
-
-    // 6. Extra details (optional).
-    final detailsCard = _section(
-      ++n,
-      context.tr('match_officials'),
-      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        TextField(
-          controller: umpires,
-          textCapitalization: TextCapitalization.words,
-          decoration: InputDecoration(labelText: context.tr('umpires'), hintText: context.tr('umpires_hint')),
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: scorer,
-          textCapitalization: TextCapitalization.words,
-          decoration: InputDecoration(labelText: context.tr('scorer')),
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: notes,
-          minLines: 1,
-          maxLines: 4,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: InputDecoration(labelText: context.tr('notes'), hintText: context.tr('notes_hint')),
-        ),
-      ]),
-      state: _pill(context.tr('optional_tag'), BadgeKind.voided),
-    );
-
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: LayoutBuilder(builder: (context, box) {
@@ -967,8 +803,7 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
           teamsCard,
           whenCard,
           rulesCard,
-          if (widget.resultOnly) resultCard else playersCard,
-          detailsCard,
+          if (widget.resultOnly) resultCard,
         ];
         final save = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (err != null) ...[
@@ -1003,151 +838,6 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
           save,
         ]);
       }),
-    );
-  }
-}
-
-// ---------------------------------------------------------------- playing XI
-
-class _XiResult {
-  final List<String> ids;
-  final String? captain, keeper;
-  const _XiResult(this.ids, this.captain, this.keeper);
-}
-
-/// Pick a playing XI (optional): tick squad players, type a new name to add
-/// one, and set captain and keeper if known.
-class _XiSheet extends StatefulWidget {
-  final Team team;
-  final List<String> picked;
-  final String? captain, keeper;
-  const _XiSheet({required this.team, required this.picked, this.captain, this.keeper});
-  @override
-  State<_XiSheet> createState() => _XiSheetState();
-}
-
-class _XiSheetState extends State<_XiSheet> {
-  late final ids = List.of(widget.picked);
-  late String? captain = widget.captain, keeper = widget.keeper;
-  final q = TextEditingController();
-
-  @override
-  void dispose() {
-    q.dispose();
-    super.dispose();
-  }
-
-  Future<void> _add(AppState s) async {
-    final name = q.text.trim();
-    if (name.isEmpty) return;
-    final same = s.squadOf(widget.team.id).where((p) => p.name.toLowerCase() == name.toLowerCase()).firstOrNull;
-    final p = same ?? await s.addPlayer(widget.team.id, name);
-    if (!mounted) return;
-    setState(() {
-      if (!ids.contains(p.id)) ids.add(p.id);
-      q.clear();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.watch<AppState>();
-    final squad = s.squadOf(widget.team.id);
-    final text = q.text.trim().toLowerCase();
-    final shown = text.isEmpty ? squad : squad.where((p) => p.name.toLowerCase().contains(text)).toList();
-    String nm(String id) => s.clubPlayer(id)?.name ?? id;
-    final h = MediaQuery.of(context).size.height;
-    return SizedBox(
-      height: h * .85,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: Row(children: [
-            Expanded(child: Text(widget.team.name, style: T.h2, overflow: TextOverflow.ellipsis)),
-            Text(context.tr('xi_count', {'n': ids.length}), style: T.inter(14, 600, ids.length > 11 ? C.warn : C.g700)),
-          ]),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(children: [
-            Expanded(
-              child: TextField(
-                controller: q,
-                textCapitalization: TextCapitalization.words,
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) => _add(s),
-                decoration: InputDecoration(
-                  hintText: context.tr('search_squad_n', {'n': squad.length}),
-                  prefixIcon: const Icon(Icons.search),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            FilledButton(
-              style: FilledButton.styleFrom(minimumSize: const Size(72, 48)),
-              onPressed: q.text.trim().isEmpty ? null : () => _add(s),
-              child: Text(context.tr('add')),
-            ),
-          ]),
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [
-            if (squad.isEmpty)
-              EmptyState(
-                icon: Icons.person_add_alt,
-                title: context.tr('no_players_in', {'team': widget.team.name}),
-                subtitle: context.tr('type_names_above'),
-              )
-            else
-              ListGroup(children: [
-                for (final p in shown)
-                  CheckboxListTile(
-                    value: ids.contains(p.id),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    title: Text(p.name, style: T.title, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(roleLabel(context, p.role), style: T.sub),
-                    onChanged: (v) => setState(() {
-                      v == true ? ids.add(p.id) : ids.remove(p.id);
-                      if (!ids.contains(captain)) captain = null;
-                      if (!ids.contains(keeper)) keeper = null;
-                    }),
-                  ),
-              ]),
-            if (ids.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              SectionLabel(context.tr('captain_keeper')),
-              DropdownButtonFormField<String?>(
-                initialValue: ids.contains(captain) ? captain : null,
-                decoration: InputDecoration(labelText: context.tr('captain')),
-                items: [
-                  DropdownMenuItem(value: null, child: Text(context.tr('not_set'))),
-                  for (final id in ids) DropdownMenuItem(value: id, child: Text(nm(id))),
-                ],
-                onChanged: (v) => setState(() => captain = v),
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String?>(
-                initialValue: ids.contains(keeper) ? keeper : null,
-                decoration: InputDecoration(labelText: context.tr('wicketkeeper')),
-                items: [
-                  DropdownMenuItem(value: null, child: Text(context.tr('not_set'))),
-                  for (final id in ids) DropdownMenuItem(value: id, child: Text(nm(id))),
-                ],
-                onChanged: (v) => setState(() => keeper = v),
-              ),
-            ],
-            const SizedBox(height: 12),
-          ]),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: FilledButton(
-            onPressed: () => Navigator.pop(context, _XiResult(ids, captain, keeper)),
-            child: Text(context.tr('done')),
-          ),
-        ),
-      ]),
     );
   }
 }

@@ -425,7 +425,7 @@ class _EditPlayerSheetState extends State<EditPlayerSheet> {
             value: role,
             onChanged: (r) => setState(() => role = r),
             options: [
-              for (final r in [PlayerRole.batter, PlayerRole.bowler, PlayerRole.allrounder, PlayerRole.keeper])
+              for (final r in [PlayerRole.batter, PlayerRole.bowler, PlayerRole.allrounder])
                 (r, roleLabel(context, r)),
             ],
           ),

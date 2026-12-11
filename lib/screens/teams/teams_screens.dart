@@ -37,8 +37,8 @@ String roleLabel(BuildContext context, PlayerRole r) => switch (r) {
       PlayerRole.batter => context.tr('role_batter'),
       PlayerRole.bowler => context.tr('role_bowler'),
       PlayerRole.allrounder => context.tr('role_allrounder'),
-      PlayerRole.keeper => context.tr('role_keeper'),
-      PlayerRole.none => context.tr('player'),
+      // The keeper role is no longer offered; old keepers read as players.
+      PlayerRole.keeper || PlayerRole.none => context.tr('player'),
     };
 
 /// Small square tag such as C, WK, NEW.
@@ -444,11 +444,11 @@ class _TeamSquadScreenState extends State<TeamSquadScreen> {
 // -------------------------------------------------------------- quick add
 
 /// Players added by [QuickAddPlayersScreen] or [PastePlayersScreen], with the
-/// captain and keeper picked there.
+/// captain picked there.
 class AddedPlayers {
   final List<ClubPlayer> players;
-  final String? captainId, keeperId;
-  const AddedPlayers(this.players, {this.captainId, this.keeperId});
+  final String? captainId;
+  const AddedPlayers(this.players, {this.captainId});
 }
 
 /// Type a name, press Enter, type the next. Pops with [AddedPlayers].
@@ -465,7 +465,7 @@ class _QuickAddPlayersScreenState extends State<QuickAddPlayersScreen> {
   final focus = FocusNode();
   PlayerRole role = PlayerRole.none;
   final added = <ClubPlayer>[];
-  String? captain, keeper;
+  String? captain;
   String? hint;
 
   Future<void> _add() => once(this, _doAdd);
@@ -480,7 +480,6 @@ class _QuickAddPlayersScreenState extends State<QuickAddPlayersScreen> {
       return;
     }
     final p = await s.addPlayer(widget.teamId, n, role: role, matchId: widget.matchId);
-    if (role == PlayerRole.keeper && keeper == null) keeper = p.id;
     setState(() {
       added.add(p);
       name.clear();
@@ -535,7 +534,7 @@ class _QuickAddPlayersScreenState extends State<QuickAddPlayersScreen> {
               value: role,
               onChanged: (r) => setState(() => role = role == r ? PlayerRole.none : r),
               options: [
-                for (final r in [PlayerRole.batter, PlayerRole.bowler, PlayerRole.allrounder, PlayerRole.keeper])
+                for (final r in [PlayerRole.batter, PlayerRole.bowler, PlayerRole.allrounder])
                   (r, roleLabel(context, r)),
               ],
             ),
@@ -548,34 +547,21 @@ class _QuickAddPlayersScreenState extends State<QuickAddPlayersScreen> {
         const SizedBox(height: 16),
         if (added.isNotEmpty) ...[
           SectionLabel('${context.tr('added')} · ${added.length}'),
-          Text(context.tr('tap_for_c_wk'), style: T.help),
+          Text(context.tr('tap_for_c'), style: T.help),
           const SizedBox(height: 8),
           ListGroup(children: [
             for (var i = 0; i < added.length; i++)
               ListRow(
                 leading: Avatar('${i + 1}', size: 32),
                 title: added[i].name,
-                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (captain == added[i].id) const Tag('C'),
-                  if (keeper == added[i].id) const Tag('WK'),
-                ]),
-                onTap: () => setState(() {
-                  final id = added[i].id;
-                  if (captain != id && keeper != id) {
-                    captain = id;
-                  } else if (captain == id) {
-                    captain = null;
-                    keeper = id;
-                  } else {
-                    keeper = null;
-                  }
-                }),
+                trailing: captain == added[i].id ? const Tag('C') : null,
+                onTap: () => setState(() => captain = captain == added[i].id ? null : added[i].id),
               ),
           ]),
         ],
         const SizedBox(height: 16),
         FilledButton(
-          onPressed: () => Navigator.pop(context, AddedPlayers(added, captainId: captain, keeperId: keeper)),
+          onPressed: () => Navigator.pop(context, AddedPlayers(added, captainId: captain)),
           child: Text(added.isEmpty ? context.tr('done') : context.tr('done_n_players', {'n': added.length})),
         ),
         const SizedBox(height: 8),
@@ -604,7 +590,7 @@ class _PastePlayersScreenState extends State<PastePlayersScreen> {
     setState(() => busy = true);
     final squad = s.squadOf(widget.teamId);
     final out = <ClubPlayer>[];
-    String? captain, keeper;
+    String? captain;
     final fresh = <ClubPlayer>[];
     for (final p in list) {
       var cp = squad.where((x) => x.name.toLowerCase() == p.name.toLowerCase()).firstOrNull;
@@ -613,17 +599,16 @@ class _PastePlayersScreenState extends State<PastePlayersScreen> {
           id: newId(),
           teamId: widget.teamId,
           name: p.name,
-          role: p.keeper ? PlayerRole.keeper : PlayerRole.none,
+          role: PlayerRole.none,
           addedInMatch: widget.matchId,
         );
         fresh.add(cp);
       }
       out.add(cp);
       if (p.captain) captain ??= cp.id;
-      if (p.keeper) keeper ??= cp.id;
     }
     await s.savePlayers(fresh);
-    if (mounted) Navigator.pop(context, AddedPlayers(out, captainId: captain, keeperId: keeper));
+    if (mounted) Navigator.pop(context, AddedPlayers(out, captainId: captain));
   }
 
   @override
@@ -643,7 +628,7 @@ class _PastePlayersScreenState extends State<PastePlayersScreen> {
             minLines: 5,
             maxLines: 10,
             onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(hintText: '1. Usman Tariq (c)\n2. Waqar Ali\n3. Hamza Butt wk'),
+            decoration: const InputDecoration(hintText: '1. Usman Tariq (c)\n2. Waqar Ali\n3. Hamza Butt'),
           ),
         ),
         const SizedBox(height: 16),
@@ -656,13 +641,9 @@ class _PastePlayersScreenState extends State<PastePlayersScreen> {
                 title: p.name,
                 subtitle: [
                   if (p.captain) context.tr('captain_from_c'),
-                  if (p.keeper) context.tr('keeper_from_wk'),
                   if (inSquad(p.name)) context.tr('already_in_squad_short'),
                 ].join(' · '),
-                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (p.captain) const Tag('C'),
-                  if (p.keeper) const Tag('WK'),
-                ]),
+                trailing: p.captain ? const Tag('C') : null,
               ),
           ]),
           for (final rep in r.repeats.toSet())
