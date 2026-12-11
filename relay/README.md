@@ -56,22 +56,31 @@ camera page ─WebRTC─▶ MediaMTX ─RTSP─▶ camera decoder ─raw frames�
   allowed (paired by the app's QR, or approved by the scorer). Every 10 s the
   worker checks each camera on air again and kicks one whose link ended or
   whose device the scorer removed.
-* The club's live page: the encoder also publishes the finished picture (with
-  Opus sound) to MediaMTX as `watch_<first 16 hex of sha256(token)>`, which
-  anyone may play over WebRTC (WHEP) through the same Caddy address. The
-  public match page asks `public_watch(code)` every 15 s and plays it, about
-  a second behind the ground. `WATCH=0` in `.env` turns this off.
-* Several places at once: a link may go live on up to three pages and
-  profiles (`live_cameras.destination_id` and `extra_destinations`). The
-  studio asks `relay_targets(token, secret)` for every Facebook address
-  (main first; the server makes each place's live video and leaves out one
-  Facebook won't let go live yet) and the encoder sends the one picture to
-  all of them through ffmpeg's tee muxer. The main place stops the encoder
-  if it fails; another place that drops out is left out and brought back
-  after a minute (then 2, 4 ... up to 10 minutes), or straight away when the
-  scorer taps Retry (`live_cameras.retry_at`). Each place's state goes back
-  in `live_cameras.studio.targets` (sending, starting, failed). A server
-  without `relay_targets` gets the main place only, from `relay_target`.
+* Website first: the encoder publishes the finished picture (with Opus
+  sound) only to MediaMTX as `watch_<first 16 hex of sha256(token)>`, from
+  Go live on, whether or not Facebook has given an address. Anyone may play
+  it over WebRTC (WHEP) through the same Caddy address. The public match
+  page asks `public_watch(code)` every 15 s and plays it while
+  `live_cameras.studio.web` is `sending`, about a second behind the ground.
+* Facebook copies from it: one small ffmpeg per place (page or profile)
+  reads `watch_<id>` back over RTSP and sends it to Facebook (picture as it
+  is, sound as AAC). The studio asks `relay_targets(token, secret)` for
+  every Facebook address (main first; the server makes each place's live
+  video and leaves out one Facebook won't let go live yet or that is busy).
+  A place that fails (rate limit, timeout, ended video) is tried again on
+  its own after 3 s, then 5, 10, 20, 30, then every minute, or straight
+  away when the scorer taps Retry (`live_cameras.retry_at`). It never stops
+  the website stream or the other places. Each place's state goes back in
+  `live_cameras.studio.targets` (sending, starting, failed).
+* Facebook's request limits ((#4) and friends): the server waits 2, 4, 8,
+  then 15 minutes before asking Facebook for a new live video again, checks
+  a running one at most every 90 s, and pauses viewer and comment reading
+  for 5 minutes. The website live is not affected.
+* `WATCH=0` in `.env` turns the website stream off; the encoder then sends
+  to Facebook itself through ffmpeg's tee muxer, as before (the main place
+  stops the encoder if it fails; another is brought back after a minute,
+  then 2, 4 ... up to 10 minutes). A server without `relay_targets` gets
+  the main place only, from `relay_target`.
 * One scorer's phone at a time writes the strip, through `camera_direct()`.
   Another scorer's phone is view only until it takes over, or until the
   director's phone has been quiet for a minute.
@@ -102,7 +111,9 @@ test camera to `cam_ABCDEFGHJK` over RTSP, and start the studio with
 (feed.json = a `studio_feed()` answer). Stop and start the test camera and
 look at /tmp/out.mkv. Several places: separate them with `|`, as in
 `TARGET_OVERRIDE="/tmp/a.mkv|/tmp/b.mkv|rtmp://127.0.0.1:9/x"` (the last
-one fails, and is brought back after a minute).
+one fails and is tried again on its own while the others and the website
+stream go on). `TARGET_OVERRIDE=none` tests a live with no Facebook at all:
+`watch_<id>` must still be published.
 
 ## Install or update (on the server)
 
