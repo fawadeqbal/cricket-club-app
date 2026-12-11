@@ -14,6 +14,7 @@ import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import 'fan_note_card.dart';
+import '../../widgets/touch.dart' show withTick;
 
 /// Facebook's blue, for the page's round picture.
 const _fbBlue = Color(0xFF1877F2);
@@ -899,7 +900,7 @@ class _VideoSheet extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 title: Text(label),
                 value: value,
-                onChanged: onChanged,
+                onChanged: withTick(onChanged),
               );
           return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -980,7 +981,7 @@ class _CommentarySheet extends StatelessWidget {
                 title: Text(context.tr('fans_short_names')),
                 subtitle: Text(context.tr('fans_short_names_help')),
                 value: c.fanSettings.shortNames,
-                onChanged: (v) => c.setFans(shortNames: v),
+                onChanged: withTick((v) => c.setFans(shortNames: v)),
               ),
               const SizedBox(height: 6),
               Text(context.tr('fans_comm_count', {'n': count}), style: T.help),

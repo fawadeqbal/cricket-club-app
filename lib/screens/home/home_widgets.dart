@@ -5,6 +5,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../links.dart' show showPlayerPeek, showNextMatchQuickActions;
 import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
@@ -791,6 +792,7 @@ class NextMatchCard extends StatelessWidget {
         data: MatchCardData.ofMatch(context, s, match),
         now: now,
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AvailabilityScreen(matchId: match.id))),
+        onLongPress: () => showNextMatchQuickActions(context, match),
         action: Row(children: [
           Expanded(
             child: Text.rich(TextSpan(children: [
@@ -999,6 +1001,7 @@ class _Star extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerProfileScreen(playerId: id))),
+        onLongPress: () => showPlayerPeek(context, id),
         child: Padding(
           padding: const EdgeInsets.all(10),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1094,6 +1097,7 @@ class MilestoneCard extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(R.card),
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerProfileScreen(playerId: m.playerId))),
+          onLongPress: () => showPlayerPeek(context, m.playerId),
           child: Ink(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
             decoration: BoxDecoration(

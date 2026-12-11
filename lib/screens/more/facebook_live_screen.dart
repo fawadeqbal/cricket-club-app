@@ -21,6 +21,7 @@ import '../../widgets/pro_gate.dart';
 import '../matches/live_destinations.dart'
     show FbAccountGroup, FbAvatar, audienceLabel, destinationTitle, groupByAccount, pickAudience;
 import '../matches/live_setup_card.dart' show FbPublicTipSheet;
+import '../../widgets/touch.dart' show withTick;
 
 const fbBlue = Color(0xFF1877F2);
 
@@ -438,6 +439,9 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
         for (final (i, x) in g.items.indexed) ...[
           if (i > 0) const Divider(height: 1, indent: 66, color: C.line),
           SwipeRow(
+            title: destinationTitle(context, x),
+            leading: FbAvatar(destinationTitle(context, x), profile: x.kind == 'profile', size: 40),
+            quick: [QuickAction.open(context, () => _page(x))],
             start: SwipeAction.edit(context, () => _pageAct(x, 'rename'), label: context.tr('sw_rename')),
             end: [SwipeAction.delete(context, () => _pageAct(x, 'remove'))],
             child: InkWell(
@@ -524,7 +528,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
 
   Widget _switch(String title, String? sub, bool on, ValueChanged<bool> onChanged) => SwitchListTile(
         value: on,
-        onChanged: onChanged,
+        onChanged: withTick(onChanged),
         title: Text(title, style: T.inter(14, 600, C.ink)),
         subtitle: sub == null ? null : Text(sub, style: T.inter(12, 400, C.muted)),
       );
@@ -712,7 +716,7 @@ class _FbChooseSheetState extends State<FbChooseSheet> {
     final profile = i['kind'] == 'profile';
     return CheckboxListTile(
       value: on.contains(id),
-      onChanged: (v) => setState(() => v == true ? on.add(id) : on.remove(id)),
+      onChanged: withTick((v) => setState(() => v == true ? on.add(id) : on.remove(id))),
       controlAffinity: ListTileControlAffinity.trailing,
       contentPadding: const EdgeInsets.symmetric(horizontal: 12),
       secondary: FbAvatar(name, profile: profile, size: 40),

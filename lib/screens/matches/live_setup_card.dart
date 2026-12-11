@@ -18,6 +18,7 @@ import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
 import '../more/facebook_live_screen.dart' show FacebookLiveScreen, fbBlue;
 import 'live_destinations.dart';
+import '../../widgets/touch.dart' show withTick;
 
 /// Where Facebook keeps the setting that caps a profile's posts from apps.
 const fbAppSettingsUrl = 'https://www.facebook.com/settings?tab=applications';
@@ -335,7 +336,7 @@ class _LiveSetupCardState extends State<LiveSetupCard> {
                 p.canStream ? sub : context.tr('gl_free_sub'),
                 Row(mainAxisSize: MainAxisSize.min, children: [
                   if (!p.canStream) const ProTag(feature: 'live_stream'),
-                  Switch(value: p.on && p.canStream, onChanged: _toggle),
+                  Switch(value: p.on && p.canStream, onChanged: withTick(_toggle)),
                 ]),
               ),
               if (p.on && p.canStream) ...[
@@ -463,7 +464,7 @@ class _LivePlacesSheetState extends State<LivePlacesSheet> {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 4, 16, 4),
         child: Row(children: [
-          Checkbox(value: on, onChanged: canTick ? (_) => _tap(d) : null),
+          Checkbox(value: on, onChanged: withTick(canTick ? (_) => _tap(d) : null)),
           Opacity(opacity: blocked ? .5 : 1, child: FbAvatar(name, profile: d.kind == 'profile', size: 36)),
           const SizedBox(width: 10),
           Expanded(
@@ -804,14 +805,14 @@ class _LivePostSheetState extends State<LivePostSheet> {
             title: Text(context.tr('gl_sw_link'), style: T.title),
             subtitle: Text(context.tr(p.link == null ? 'gl_sw_link_private' : 'gl_sw_link_sub'), style: T.sub),
             value: _link && p.link != null,
-            onChanged: p.link == null ? null : (v) => setState(() => _link = v),
+            onChanged: withTick(p.link == null ? null : (v) => setState(() => _link = v)),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(context.tr('gl_sw_comment'), style: T.title),
             subtitle: Text(context.tr('gl_sw_comment_sub'), style: T.sub),
             value: _comment && p.link != null && _hasPage,
-            onChanged: p.link == null || !_hasPage ? null : (v) => setState(() => _comment = v),
+            onChanged: withTick(p.link == null || !_hasPage ? null : (v) => setState(() => _comment = v)),
           ),
           const SizedBox(height: 10),
           Row(children: [
@@ -1011,12 +1012,12 @@ class _LiveCameraSheetState extends State<LiveCameraSheet> {
               title: Text(context.tr('gl_strip'), style: T.title),
               subtitle: Text(context.tr('gl_strip_sub'), style: T.sub),
               value: p.strip,
-              onChanged: (v) {
+              onChanged: withTick((v) {
                 setState(() => p
                   ..strip = v
                   ..popups = v);
                 p.changed();
-              },
+              }),
             ),
           const SizedBox(height: 10),
           FilledButton(onPressed: _done, child: Text(context.tr('done'))),

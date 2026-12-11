@@ -7,6 +7,7 @@ import '../l10n/strings.dart';
 import '../live/ball_fit.dart';
 import '../services/pictures.dart';
 import '../theme/tokens.dart';
+import 'touch.dart';
 
 // Part of [Avatar]'s interface, so every screen can name a picture.
 export '../services/pictures.dart' show PicRef, PicKind, PicKindX;
@@ -22,6 +23,9 @@ class AppCard extends StatelessWidget {
   final Color color;
   final Color borderColor;
   final VoidCallback? onTap;
+
+  /// Quick actions or a preview, with a light bump (see [showQuickActions]).
+  final VoidCallback? onLongPress;
   const AppCard({
     super.key,
     required this.child,
@@ -29,6 +33,7 @@ class AppCard extends StatelessWidget {
     this.color = Colors.white,
     this.borderColor = C.line,
     this.onTap,
+    this.onLongPress,
   });
   @override
   Widget build(BuildContext context) {
@@ -41,13 +46,21 @@ class AppCard extends StatelessWidget {
       ),
       child: child,
     );
-    if (onTap == null) return box;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(R.card),
-        onTap: onTap,
-        child: box,
+    if (onTap == null && onLongPress == null) return box;
+    return PressScale(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(R.card),
+          onTap: onTap,
+          onLongPress: onLongPress == null
+              ? null
+              : () {
+                  Haptic.hold();
+                  onLongPress!();
+                },
+          child: box,
+        ),
       ),
     );
   }
@@ -206,6 +219,9 @@ class ListRow extends StatelessWidget {
   final String? subtitle;
   final Widget? trailing;
   final VoidCallback? onTap;
+
+  /// Quick actions or a preview, with a light bump.
+  final VoidCallback? onLongPress;
   final TextStyle? titleStyle;
   const ListRow({
     super.key,
@@ -214,11 +230,18 @@ class ListRow extends StatelessWidget {
     this.subtitle,
     this.trailing,
     this.onTap,
+    this.onLongPress,
     this.titleStyle,
   });
   @override
   Widget build(BuildContext context) => InkWell(
     onTap: onTap,
+    onLongPress: onLongPress == null
+        ? null
+        : () {
+            Haptic.hold();
+            onLongPress!();
+          },
     child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 60),
       child: Padding(
@@ -444,7 +467,12 @@ class AppChip extends StatelessWidget {
     ),
     child: InkWell(
       customBorder: const StadiumBorder(),
-      onTap: onTap,
+      onTap: onTap == null
+          ? null
+          : () {
+              Haptic.tick();
+              onTap!();
+            },
       child: Container(
         height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -489,7 +517,10 @@ class Segmented extends StatelessWidget {
         for (var i = 0; i < options.length; i++)
           Expanded(
             child: GestureDetector(
-              onTap: () => onChanged(i),
+              onTap: () {
+                if (i != index) Haptic.tick();
+                onChanged(i);
+              },
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
                 height: 40,
@@ -721,6 +752,12 @@ class DsTable extends StatelessWidget {
   final List<int> flex;
   final List<String?>? subtitles;
   final Set<int> boldRows;
+
+  /// A tap on row r opens what it is about (a player's profile).
+  final ValueChanged<int>? onRowTap;
+
+  /// A long press on row r: a preview or quick actions.
+  final ValueChanged<int>? onRowLongPress;
   const DsTable({
     super.key,
     required this.header,
@@ -728,6 +765,8 @@ class DsTable extends StatelessWidget {
     this.flex = const [],
     this.subtitles,
     this.boldRows = const {},
+    this.onRowTap,
+    this.onRowLongPress,
   });
   int _f(int i) => i < flex.length ? flex[i] : (i == 0 ? 3 : 1);
   @override
@@ -757,7 +796,7 @@ class DsTable extends StatelessWidget {
             ),
           ),
           for (var r = 0; r < rows.length; r++)
-            Container(
+            _tapRow(r, Container(
               decoration: BoxDecoration(
                 color: r.isOdd ? C.g50 : Colors.white,
                 border: const Border(top: BorderSide(color: C.line)),
@@ -799,8 +838,25 @@ class DsTable extends StatelessWidget {
                       ),
                 ],
               ),
-            ),
+            )),
         ],
+      ),
+    );
+  }
+
+  Widget _tapRow(int r, Widget row) {
+    if (onRowTap == null && onRowLongPress == null) return row;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onRowTap == null ? null : () => onRowTap!(r),
+        onLongPress: onRowLongPress == null
+            ? null
+            : () {
+                Haptic.hold();
+                onRowLongPress!(r);
+              },
+        child: row,
       ),
     );
   }

@@ -13,6 +13,7 @@ import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import 'live_destinations.dart';
 import 'live_setup_card.dart' show LivePlacesList;
+import '../../widgets/touch.dart' show withTick;
 
 String _clock(Duration d) {
   final h = d.inHours, m = d.inMinutes % 60, s = d.inSeconds % 60;
@@ -515,7 +516,7 @@ class _CameraLinkSheetState extends State<CameraLinkSheet> {
             contentPadding: EdgeInsets.zero,
             title: Text(context.tr('cam_approval')),
             value: widget.controller.approval,
-            onChanged: (v) async {
+            onChanged: withTick((v) async {
               setState(() {});
               try {
                 await widget.controller.setApproval(v);
@@ -523,7 +524,7 @@ class _CameraLinkSheetState extends State<CameraLinkSheet> {
                 if (context.mounted) toast(context, context.tr('cam_action_failed'));
               }
               if (mounted) setState(() {});
-            },
+            }),
           ),
           const SizedBox(height: 4),
           Row(children: [
@@ -788,13 +789,13 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
             contentPadding: EdgeInsets.zero,
             title: Text(context.tr('cam_strip')),
             value: l.strip,
-            onChanged: (v) => widget.controller.setStrip(strip: v),
+            onChanged: withTick((v) => widget.controller.setStrip(strip: v)),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(context.tr('cam_popups')),
             value: l.popups,
-            onChanged: l.strip ? (v) => widget.controller.setStrip(popups: v) : null,
+            onChanged: withTick(l.strip ? (v) => widget.controller.setStrip(popups: v) : null),
           ),
         ],
         const SizedBox(height: 4),
@@ -1083,9 +1084,9 @@ class _Cameras extends StatelessWidget {
         contentPadding: EdgeInsets.zero,
         title: Text(context.tr('cam_approval')),
         value: controller.approval,
-        onChanged: (v) => controller.setApproval(v).catchError((Object _) {
+        onChanged: withTick((v) => controller.setApproval(v).catchError((Object _) {
           if (context.mounted) toast(context, context.tr('cam_action_failed'));
-        }),
+        })),
       ),
     ]);
   }

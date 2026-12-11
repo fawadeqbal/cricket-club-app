@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../links.dart' show showPlayerPeek;
 import '../../data/app_state.dart';
 import '../../data/seed.dart' show newId;
 import '../../l10n/strings.dart';
@@ -584,6 +585,7 @@ class _LeaderboardsScreenState extends State<LeaderboardsScreen> {
                   ? null
                   : () => Navigator.push(context,
                       MaterialPageRoute(builder: (_) => PlayerProfileScreen(playerId: l[i].playerId))),
+              onLongPress: forImage ? null : () => showPlayerPeek(context, l[i].playerId),
             ),
         ]);
 

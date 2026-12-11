@@ -14,6 +14,7 @@ import '../../widgets/swipe_row.dart';
 import '../../widgets/pro_gate.dart';
 import 'fee_ui.dart';
 import 'ledger_screen.dart';
+import '../../widgets/touch.dart' show withTick;
 
 class MembersScreen extends StatefulWidget {
   const MembersScreen({super.key});
@@ -89,6 +90,13 @@ class _MembersScreenState extends State<MembersScreen> {
           ListGroup(children: [
             for (final m in list)
               SwipeRow(
+                title: m.name,
+                subtitle: _role(m.role),
+                leading: Avatar(m.initials, pic: PicRef.person(m.id)),
+                quick: [
+                  QuickAction.open(context,
+                      () => Navigator.push(context, MaterialPageRoute(builder: (_) => MemberProfileScreen(memberId: m.id)))),
+                ],
                 start: SwipeAction.edit(context,
                     () => Navigator.push(context, MaterialPageRoute(builder: (_) => MemberEditScreen(member: m)))),
                 end: [
@@ -291,7 +299,7 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
           contentPadding: EdgeInsets.zero,
           title: Text(context.tr('active'), style: T.title),
           value: active,
-          onChanged: (v) => setState(() => active = v),
+          onChanged: withTick((v) => setState(() => active = v)),
         ),
         if (!_adding) ...[
           const SizedBox(height: 4),

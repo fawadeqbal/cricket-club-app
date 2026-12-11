@@ -12,6 +12,7 @@ import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import 'live_destinations.dart';
+import '../../widgets/touch.dart' show withTick;
 
 /// Setup before going live: which connected page or profile, phone position
 /// and what the strip shows. Pops `true` once the camera is on and connecting.
@@ -141,13 +142,13 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                 ListGroup(children: [
                   SwitchListTile(
                     value: st.strip,
-                    onChanged: (v) => setState(() => st.strip = v),
+                    onChanged: withTick((v) => setState(() => st.strip = v)),
                     title: Text(context.tr('score_strip'), style: T.title),
                     subtitle: Text(context.tr('score_strip_sub'), style: T.sub),
                   ),
                   SwitchListTile(
                     value: st.popups,
-                    onChanged: st.strip ? (v) => setState(() => st.popups = v) : null,
+                    onChanged: withTick(st.strip ? (v) => setState(() => st.popups = v) : null),
                     title: Text(context.tr('popups'), style: T.title),
                     subtitle: Text(context.tr('popups_sub'), style: T.sub),
                   ),

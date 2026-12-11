@@ -17,6 +17,7 @@ import '../teams/team_picker.dart';
 import '../teams/teams_screens.dart';
 import 'live_setup_card.dart';
 import 'scoring_screen.dart';
+import '../../widgets/touch.dart' show withTick;
 
 /// Three steps: teams and overs, playing XIs with the captain, toss and openers.
 ///
@@ -357,13 +358,13 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
         contentPadding: EdgeInsets.zero,
         title: Text(context.tr('free_hit'), style: T.body),
         value: freeHit,
-        onChanged: (v) => setState(() => freeHit = v),
+        onChanged: withTick((v) => setState(() => freeHit = v)),
       ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: Text(context.tr('last_man'), style: T.body),
         value: lastMan,
-        onChanged: (v) => setState(() => lastMan = v),
+        onChanged: withTick((v) => setState(() => lastMan = v)),
       ),
       _bottom(
           context.tr('next_players'),
@@ -506,10 +507,10 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
                 style: T.sub,
               ),
               secondary: _captainButton(p.id, ids),
-              onChanged: (v) => setState(() {
+              onChanged: withTick((v) => setState(() {
                 v == true ? ids.add(p.id) : ids.remove(p.id);
                 if (!ids.contains(captain[xiSide])) captain[xiSide] = null;
-              }),
+              })),
             ),
         ]),
       const SizedBox(height: 8),

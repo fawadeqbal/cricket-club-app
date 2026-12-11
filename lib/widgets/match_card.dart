@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
+import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
 import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../services/weather.dart';
+import '../screens/links.dart';
 import '../theme/tokens.dart';
+import 'touch.dart';
 
 /// Where a match is, as its card shows it.
 enum MatchPhase { upcoming, live, inningsBreak, result, abandoned }
@@ -24,7 +27,11 @@ class MatchSideView {
   /// Grey text in place of a score: "Yet to bat", "8 W · 2 L".
   final String note;
   final bool batting, won, dim, unknown;
+
+  /// The saved team, so a tap on the badge or name opens it.
+  final String? teamId;
   const MatchSideView({
+    this.teamId,
     required this.name,
     required this.short,
     required this.color,
@@ -62,7 +69,12 @@ class MatchCardData {
   final String ground;
   final int overs;
   final List<MatchTag> tags;
+
+  /// The club match behind the card: a tap on the score opens its
+  /// scorecard, a long press its actions.
+  final String? matchId;
   const MatchCardData({
+    this.matchId,
     required this.phase,
     required this.topLine,
     required this.sides,
@@ -117,6 +129,7 @@ class MatchCardData {
       }
       final done = phase == MatchPhase.result;
       return MatchSideView(
+        teamId: team?.id,
         name: name.isEmpty ? context.tr('not_decided') : name,
         short: team?.shortName ?? shortNameOf(name.isEmpty ? '?' : name),
         color: name.isEmpty ? C.disabledBg : Color(_colorOf(team, name)),
@@ -160,6 +173,7 @@ class MatchCardData {
       if (m.isManual) MatchTag(context.tr('result_only_tag'), C.voidBg, C.muted),
     ];
     return MatchCardData(
+      matchId: m.id,
       phase: phase,
       topLine: top,
       sides: [side('A'), side('B')],
@@ -172,7 +186,8 @@ class MatchCardData {
     );
   }
 
-  MatchCardData copyWith({List<MatchTag>? tags, String? status, String? topLine}) => MatchCardData(
+  MatchCardData copyWith({List<MatchTag>? tags, String? status, String? topLine, String? matchId}) => MatchCardData(
+        matchId: matchId ?? this.matchId,
         phase: phase,
         topLine: topLine ?? this.topLine,
         sides: sides,
@@ -276,14 +291,33 @@ String _liveLine(BuildContext context, MatchRecord m) {
 /// on what is happening, and a footer with the ground and a weather chip
 /// that says what matters for cricket. [action] adds a row at the bottom
 /// (Open scorer, I'm in).
+///
+/// Every part opens what it shows: a team's badge or name opens the team,
+/// a score the scorecard, the weather chip the forecast. The card shrinks
+/// a little under a finger, and a long press opens the match's actions
+/// ([onLongPress], or by default [showMatchQuickActions]).
 class StandardMatchCard extends StatelessWidget {
   final MatchCardData data;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final Widget? action;
+
+  /// Off for a card that only shows (a preview, a picture to share).
+  final bool links;
 
   /// The time now, for the countdown and the forecast (tests).
   final DateTime? now;
-  const StandardMatchCard({super.key, required this.data, this.onTap, this.action, this.now});
+  const StandardMatchCard(
+      {super.key, required this.data, this.onTap, this.onLongPress, this.action, this.now, this.links = true});
+
+  VoidCallback? _longPress(BuildContext context) {
+    if (onLongPress != null) return onLongPress;
+    if (!links || data.matchId == null) return null;
+    return () {
+      final m = context.read<AppState>().data.matches.where((x) => x.id == data.matchId).firstOrNull;
+      if (m != null) showMatchQuickActions(context, m);
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -322,8 +356,10 @@ class StandardMatchCard extends StatelessWidget {
             ]),
             const SizedBox(height: 8),
             for (final (i, sd) in d.sides.indexed) ...[
-              if (i > 0) const SizedBox(height: 5),
-              _SideRow(sd),
+              if (i > 0) const SizedBox(height: 1),
+              _SideRow(sd,
+                  onTeam: links ? teamLink(context, sd.teamId, sd.unknown ? '' : sd.name) : null,
+                  onScore: links && sd.score.isNotEmpty ? scorecardLink(context, d.matchId) : null),
             ],
             if (d.tags.isNotEmpty) ...[
               const SizedBox(height: 8),
@@ -339,17 +375,30 @@ class StandardMatchCard extends StatelessWidget {
               const SizedBox(height: 10),
           ]),
         ),
-        _Footer(d, now: now, lang: lang),
+        _Footer(d, now: now, lang: lang, links: links),
         if (action != null) ...[
           const Divider(height: 1, thickness: 1, color: C.line),
           Padding(padding: const EdgeInsets.fromLTRB(14, 6, 10, 6), child: action),
         ],
       ]),
     );
-    if (onTap == null) return card;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(borderRadius: BorderRadius.circular(R.card + 2), onTap: onTap, child: card),
+    final hold = _longPress(context);
+    if (onTap == null && hold == null) return card;
+    return PressScale(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(R.card + 2),
+          onTap: onTap,
+          onLongPress: hold == null
+              ? null
+              : () {
+                  if (onLongPress != null) Haptic.hold();
+                  hold();
+                },
+          child: card,
+        ),
+      ),
     );
   }
 }
@@ -399,11 +448,12 @@ class _PhaseBadge extends StatelessWidget {
 
 class _SideRow extends StatelessWidget {
   final MatchSideView sd;
-  const _SideRow(this.sd);
+  final VoidCallback? onTeam, onScore;
+  const _SideRow(this.sd, {this.onTeam, this.onScore});
   @override
   Widget build(BuildContext context) {
     final nameColor = sd.unknown || sd.dim ? C.muted : C.ink;
-    return Row(children: [
+    final team = Row(children: [
       Container(
         width: 26,
         height: 26,
@@ -413,8 +463,8 @@ class _SideRow extends StatelessWidget {
             style: T.inter(sd.short.length > 2 ? 9 : 10, 800, Colors.white), maxLines: 1),
       ),
       const SizedBox(width: 10),
-      Expanded(
-        child: Row(children: [
+      Flexible(
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
           Flexible(
             child: Text(sd.name,
                 style: T.inter(14.5, sd.dim || sd.unknown ? 500 : 600, nameColor), maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -429,7 +479,8 @@ class _SideRow extends StatelessWidget {
           ],
         ]),
       ),
-      const SizedBox(width: 8),
+    ]);
+    final score = Row(mainAxisSize: MainAxisSize.min, children: [
       if (sd.score.isNotEmpty) ...[
         Text(sd.score,
             style: T.grotesk(16, sd.dim ? 600 : 700, sd.dim ? C.muted : C.ink)
@@ -439,8 +490,24 @@ class _SideRow extends StatelessWidget {
             width: 56,
             child: Text(sd.overs, textAlign: TextAlign.end, style: T.inter(12, 500, C.muted), maxLines: 1),
           ),
-      ] else if (sd.note.isNotEmpty)
-        Flexible(child: Text(sd.note, style: T.inter(13, 500, C.muted), maxLines: 1, overflow: TextOverflow.ellipsis)),
+      ],
+    ]);
+    return Row(children: [
+      Expanded(
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TapZone(onTap: onTeam, label: sd.name, slop: const EdgeInsets.symmetric(vertical: 2), child: team),
+        ),
+      ),
+      const SizedBox(width: 8),
+      if (sd.score.isNotEmpty)
+        TapZone(onTap: onScore, label: sd.score, slop: const EdgeInsets.symmetric(vertical: 2), child: score)
+      else if (sd.note.isNotEmpty)
+        Flexible(
+            child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Text(sd.note, style: T.inter(13, 500, C.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+        )),
     ]);
   }
 }
@@ -483,7 +550,8 @@ class _Footer extends StatelessWidget {
   final MatchCardData d;
   final DateTime? now;
   final String lang;
-  const _Footer(this.d, {this.now, required this.lang});
+  final bool links;
+  const _Footer(this.d, {this.now, required this.lang, this.links = true});
   @override
   Widget build(BuildContext context) {
     final at = now ?? DateTime.now();
@@ -513,7 +581,15 @@ class _Footer extends StatelessWidget {
               if (cue == null) return const SizedBox();
               return Padding(
                 padding: const EdgeInsetsDirectional.only(start: 8),
-                child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 210), child: WeatherCueChip(cue, lang: lang)),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 210),
+                  child: TapZone(
+                    onTap: links ? forecastLink(context) : null,
+                    label: context.tr('qa_forecast'),
+                    slop: EdgeInsets.zero,
+                    child: WeatherCueChip(cue, lang: lang),
+                  ),
+                ),
               );
             },
           ),

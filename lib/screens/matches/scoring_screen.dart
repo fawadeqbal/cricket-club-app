@@ -39,6 +39,7 @@ import '../../widgets/charts.dart' show Shot;
 import 'shot_picker.dart';
 import '../../stats/stats.dart';
 import '../../widgets/pro_gate.dart';
+import '../../widgets/touch.dart' show withTick;
 
 /// Score on top, 15-key keypad below. Every tap is saved to the phone first.
 class ScoringScreen extends StatefulWidget {
@@ -2363,7 +2364,7 @@ class _ExtraSheetState extends State<_ExtraSheet> {
             contentPadding: EdgeInsets.zero,
             value: boundary,
             title: Text(context.tr('boundary'), style: T.body),
-            onChanged: (v) => setState(() => boundary = v ?? false),
+            onChanged: withTick((v) => setState(() => boundary = v ?? false)),
           ),
         const SizedBox(height: 8),
         AppCard(color: C.g50, borderColor: C.g100, padding: const EdgeInsets.all(12), child: Text(preview, style: T.sub)),
@@ -2493,7 +2494,7 @@ class _WicketSheetState extends State<_WicketSheet> {
               contentPadding: EdgeInsets.zero,
               value: crossed,
               title: Text(context.tr('crossed'), style: T.body),
-              onChanged: (v) => setState(() => crossed = v ?? false),
+              onChanged: withTick((v) => setState(() => crossed = v ?? false)),
             ),
           ],
           const SizedBox(height: 12),
@@ -2608,7 +2609,7 @@ class _LatePlayerSheetState extends State<_LatePlayerSheet> {
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             value: save,
-            onChanged: (v) => setState(() => save = v ?? true),
+            onChanged: withTick((v) => setState(() => save = v ?? true)),
             title: Text(context.tr('save_to_squad', {'team': m.team(side)}), style: T.body),
           ),
         const SizedBox(height: 8),

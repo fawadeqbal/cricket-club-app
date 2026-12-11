@@ -16,6 +16,7 @@ import '../services/export_service.dart';
 import '../theme/tokens.dart';
 import '../widgets/ds.dart';
 import 'public_card.dart';
+import '../widgets/touch.dart' show withTick;
 
 /// Link to a match (`kind` m) or tournament (`kind` t) on the public site.
 String publicLink(String kind, String id) {
@@ -125,7 +126,7 @@ class _ShareSheet extends StatelessWidget {
                 Text(context.tr(isMatch ? 'anyone_can_watch_sub' : 'anyone_can_see_t_sub'), style: T.sub),
               ]),
             ),
-            Switch(value: isPublic, onChanged: setPublic, activeTrackColor: C.g600),
+            Switch(value: isPublic, onChanged: withTick(setPublic), activeTrackColor: C.g600),
           ]),
         ),
         const SizedBox(height: 12),

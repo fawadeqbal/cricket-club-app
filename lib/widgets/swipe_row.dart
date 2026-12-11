@@ -7,6 +7,9 @@ import '../data/repository.dart';
 import '../l10n/strings.dart';
 import '../theme/tokens.dart';
 import 'ds.dart';
+import 'touch.dart';
+
+export 'touch.dart' show QuickAction, showQuickActions, Haptic, PressScale, TapZone;
 
 /// One button behind a row, shown when the row is swiped.
 class SwipeAction {
@@ -41,6 +44,10 @@ class SwipeAction {
 /// [end], usually Delete with More beside it. A long swipe runs the outer
 /// button. In Urdu the sides swap with the text. Only one row is open at a
 /// time, and a tap on an open row closes it.
+///
+/// A long press on the row opens the same actions as a sheet, headed by
+/// [title], with [quick] (Open, Share) first. So a person who never swipes
+/// still finds Edit and Delete.
 class SwipeRow extends StatefulWidget {
   final Widget child;
   final SwipeAction? start;
@@ -49,12 +56,28 @@ class SwipeRow extends StatefulWidget {
   /// Rounds the buttons to match a card. Rows inside a [ListGroup] are square.
   final BorderRadius borderRadius;
 
+  /// The name at the top of the long-press sheet.
+  final String? title;
+  final String? subtitle;
+  final Widget? leading;
+
+  /// Rows on the long-press sheet before the swipe actions: Open, Share.
+  final List<QuickAction> quick;
+
+  /// Off where the row's own long press does something else.
+  final bool longPress;
+
   const SwipeRow({
     super.key,
     required this.child,
     this.start,
     this.end = const [],
     this.borderRadius = BorderRadius.zero,
+    this.title,
+    this.subtitle,
+    this.leading,
+    this.quick = const [],
+    this.longPress = true,
   });
 
   /// The row that is open now, so opening another closes it.
@@ -186,9 +209,32 @@ class _SwipeRowState extends State<SwipeRow> with SingleTickerProviderStateMixin
     ),
   );
 
+  /// Every action the row has, as a sheet: [SwipeRow.quick], then the
+  /// swipe buttons with Delete last.
+  void _quick() {
+    SwipeRow.closeAll();
+    final swipe = [?widget.start, ...widget.end];
+    swipe.sort((a, b) => (a.color == C.danger ? 1 : 0).compareTo(b.color == C.danger ? 1 : 0));
+    showQuickActions(
+      context,
+      title: widget.title,
+      subtitle: widget.subtitle,
+      leading: widget.leading,
+      actions: [
+        ...widget.quick,
+        for (final a in swipe) QuickAction(icon: a.icon, label: a.label, onTap: a.onTap, danger: a.color == C.danger),
+      ],
+    );
+  }
+
+  bool get _hasQuick => widget.longPress && (widget.quick.isNotEmpty || widget.start != null || widget.end.isNotEmpty);
+
   @override
   Widget build(BuildContext context) {
-    if (widget.start == null && widget.end.isEmpty) return widget.child;
+    if (widget.start == null && widget.end.isEmpty) {
+      if (!_hasQuick) return widget.child;
+      return GestureDetector(onLongPress: _quick, child: widget.child);
+    }
     final br = widget.borderRadius;
     // On a card the whole row is clipped to the card's rounded shape, and
     // the buttons reach a corner's width under the card, so no gap or
@@ -234,6 +280,7 @@ class _SwipeRowState extends State<SwipeRow> with SingleTickerProviderStateMixin
         }
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
+          onLongPress: _hasQuick && _dx == 0 ? _quick : null,
           onHorizontalDragUpdate: _drag,
           onHorizontalDragEnd: _release,
           child: _clip(
