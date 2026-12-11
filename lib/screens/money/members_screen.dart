@@ -85,7 +85,7 @@ class _MembersScreenState extends State<MembersScreen> {
                 end: [
                   SwipeAction(
                     icon: m.active ? Icons.pause_circle_outline : Icons.play_circle_outline,
-                    label: context.tr(m.active ? 'sw_inactive' : 'sw_active'),
+                    label: context.tr(m.active ? 'sw_inactive_short' : 'sw_active_short'),
                     color: C.muted,
                     onTap: () => s.saveMember(m..active = !m.active),
                   ),

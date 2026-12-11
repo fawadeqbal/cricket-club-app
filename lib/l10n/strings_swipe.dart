@@ -15,8 +15,8 @@ const Map<String, Map<String, String>> swipeStrings = {
     'sw_del_team_b': '{name} and its squad list go. Old scorecards keep the team name and players. This can\'t be undone.',
     'sw_del_member_t': 'Remove this member?',
     'sw_del_member_b': '{name} comes off the member list and fees. Their payments stay in the ledger under their name. This can\'t be undone.',
-    'sw_inactive': 'Mark inactive',
-    'sw_active': 'Mark active',
+    'sw_inactive_short': 'Inactive',
+    'sw_active_short': 'Active',
     'sw_live_no_delete': 'A live match can\'t be deleted. Finish or abandon it first.',
   },
   'ur': {
@@ -34,8 +34,8 @@ const Map<String, Map<String, String>> swipeStrings = {
     'sw_del_team_b': '{name} اور اس کی اسکواڈ لسٹ ختم ہو جائے گی۔ پرانے اسکور کارڈز میں ٹیم کا نام اور کھلاڑی رہیں گے۔ یہ واپس نہیں ہو سکتا۔',
     'sw_del_member_t': 'یہ ممبر ہٹائیں؟',
     'sw_del_member_b': '{name} ممبر لسٹ اور فیس سے ہٹ جائیں گے۔ ان کی ادائیگیاں ان کے نام سے کھاتے میں رہیں گی۔ یہ واپس نہیں ہو سکتا۔',
-    'sw_inactive': 'غیر فعال کریں',
-    'sw_active': 'فعال کریں',
+    'sw_inactive_short': 'غیر فعال',
+    'sw_active_short': 'فعال',
     'sw_live_no_delete': 'لائیو میچ حذف نہیں ہو سکتا۔ پہلے اسے ختم یا منسوخ کریں۔',
   },
 };

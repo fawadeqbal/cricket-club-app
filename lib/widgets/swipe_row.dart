@@ -116,7 +116,10 @@ class _SwipeRowState extends State<SwipeRow> with SingleTickerProviderStateMixin
     final far = _width * 0.6;
     // Past the buttons the row keeps following the finger up to a long swipe.
     final lo = widget.end.isEmpty ? 0.0 : -far, hi = widget.start == null ? 0.0 : far;
-    setState(() => _dx = (_dx + delta).clamp(lo, hi));
+    // Like WhatsApp: the row follows the finger 1:1 over the buttons, then
+    // drags a little heavier until a long swipe.
+    final past = _dx > _maxStart || _dx < -_maxEnd;
+    setState(() => _dx = (_dx + delta * (past ? 0.7 : 1)).clamp(lo, hi));
     final passed = _dx > _width * 0.55 || _dx < -_width * 0.55;
     if (passed != _passed) {
       _passed = passed;
@@ -160,7 +163,20 @@ class _SwipeRowState extends State<SwipeRow> with SingleTickerProviderStateMixin
             children: [
               Icon(a.icon, color: Colors.white, size: 22),
               const SizedBox(height: 4),
-              Text(a.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.inter(12, 600, Colors.white)),
+              // The name fades in as the button opens, so a narrow button
+              // shows its icon alone instead of squeezed letters.
+              Opacity(
+                opacity: ((width - 48) / 28).clamp(0.0, 1.0),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(a.label,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: T.inter(12, 600, Colors.white)),
+                ),
+              ),
             ],
           ),
         ),

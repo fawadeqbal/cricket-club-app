@@ -179,7 +179,7 @@ Widget playerSwipe(BuildContext context, ClubPlayer p, {required Widget child}) 
     end: [
       SwipeAction(
         icon: p.active ? Icons.pause_circle_outline : Icons.play_circle_outline,
-        label: p.active ? context.tr('mark_inactive') : context.tr('mark_active'),
+        label: context.tr(p.active ? 'sw_inactive_short' : 'sw_active_short'),
         color: C.muted,
         onTap: () {
           p.active = !p.active;
