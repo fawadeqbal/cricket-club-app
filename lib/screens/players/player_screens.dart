@@ -361,9 +361,9 @@ class _TabsHeader extends SliverPersistentHeaderDelegate {
   final GreenTabs tabs;
   _TabsHeader(this.tabs);
   @override
-  double get minExtent => 48;
+  double get minExtent => tabs.preferredSize.height;
   @override
-  double get maxExtent => 48;
+  double get maxExtent => tabs.preferredSize.height;
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) => tabs;
   @override

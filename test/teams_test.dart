@@ -1,3 +1,4 @@
+import 'package:cricket_club/widgets/ds.dart';
 import 'package:cricket_club/data/app_state.dart';
 import 'package:cricket_club/main.dart';
 import 'package:cricket_club/models/models.dart';
@@ -105,7 +106,7 @@ void main() {
         await t.pumpAndSettle();
         check(t, '$lang ${e.key}');
         if (e.value is PlayerProfileScreen) {
-          for (final tab in find.byType(Tab).evaluate().toList()) {
+          for (final tab in find.byType(GreenTab).evaluate().toList()) {
             await t.tap(find.byWidget(tab.widget));
             await t.pumpAndSettle();
             check(t, '$lang ${e.key} tab');
@@ -117,7 +118,7 @@ void main() {
       // Tournament stats tab.
       nav(t).push(MaterialPageRoute(builder: (_) => const TournamentScreen(tournamentId: 'tour1')));
       await t.pumpAndSettle();
-      await t.tap(find.byType(Tab).at(2));
+      await t.tap(find.byType(GreenTab).at(2));
       await t.pumpAndSettle();
       check(t, '$lang tournament stats');
       nav(t).pop();
