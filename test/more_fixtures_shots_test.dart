@@ -79,7 +79,11 @@ void main() {
     await tournament(t);
     // Scroll down past the played matches to the ones still to come.
     final list = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).first;
-    for (var i = 0; i < 40 && find.text('UPCOMING').evaluate().isEmpty; i++) {
+    bool upcoming() => find
+        .byWidgetPredicate((w) => w is StandardMatchCard && w.data.phase == MatchPhase.upcoming)
+        .evaluate()
+        .isNotEmpty;
+    for (var i = 0; i < 40 && !upcoming(); i++) {
       await t.drag(list, const Offset(0, -200));
       await t.pumpAndSettle();
     }

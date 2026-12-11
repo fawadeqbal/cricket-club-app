@@ -18,17 +18,14 @@ import '../money/fees_screen.dart';
 import '../money/fund_goals_screen.dart';
 import '../money/members_screen.dart';
 import '../money/sponsors_screen.dart';
-import '../money/statement_screen.dart';
 import '../players/player_screens.dart';
 import '../teams/teams_screens.dart';
 import 'backend_screen.dart';
 import 'exports_screen.dart';
 import 'facebook_live_screen.dart';
 import 'invite_screen.dart';
-import 'notifications_screen.dart';
 import 'pro_screen.dart';
 import 'security_screen.dart';
-import 'subscription_screen.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -97,8 +94,6 @@ class MoreScreen extends StatelessWidget {
               onTap: () => open(const FeesScreen())),
           ListRow(leading: const IconCircle(Icons.payments_outlined), title: context.tr('dues'),
               onTap: () => open(const DuesScreen())),
-          ListRow(leading: const IconCircle(Icons.receipt_long_outlined), title: context.tr('club_statement'),
-              onTap: () => open(const StatementScreen())),
           ListRow(
               leading: const IconCircle(Icons.flag_outlined),
               title: context.tr('fund_goals'),
@@ -150,11 +145,6 @@ class MoreScreen extends StatelessWidget {
         const SizedBox(height: 8),
         ListGroup(children: [
           ListRow(
-              leading: const IconCircle(Icons.receipt_long_outlined),
-              title: context.tr('sub_title'),
-              subtitle: context.tr('sub_more_sub'),
-              onTap: () => open(const SubscriptionScreen())),
-          ListRow(
               leading: const IconCircle(Icons.card_giftcard_rounded, bg: C.dueBg, fg: C.dueFg),
               title: context.tr('inv_title'),
               subtitle: context.tr('inv_more_sub'),
@@ -185,8 +175,6 @@ class MoreScreen extends StatelessWidget {
               ),
             ),
           ),
-          ListRow(leading: const IconCircle(Icons.notifications_outlined), title: context.tr('notifications'),
-              onTap: () => open(const NotificationsScreen())),
           if (s.connected && s.security != null)
             ListRow(
               leading: IconCircle(Icons.verified_user_outlined,
