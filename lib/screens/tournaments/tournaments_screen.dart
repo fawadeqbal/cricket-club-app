@@ -9,6 +9,7 @@ import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
+import '../../public/share_sheet.dart' show showTournamentShare;
 import '../../widgets/swipe_row.dart';
 import 'create_tournament_screen.dart';
 import 'tournament_screen.dart';
@@ -97,14 +98,22 @@ class _TournamentCard extends StatelessWidget {
       final idx = rows.indexWhere((r) => r.team.name == ourName);
       if (idx >= 0) ourPos = '$ourName: #${idx + 1} ${context.tr('group')} $g';
     }
+    void open() => Navigator.push(context, MaterialPageRoute(builder: (_) => TournamentScreen(tournamentId: t.id)));
     return SwipeRow(
       borderRadius: BorderRadius.circular(R.card),
+      title: t.name,
+      subtitle: '${t.teams.length} ${context.tr('teams').toLowerCase()} · $fmt',
+      leading: Avatar(initialsOf(t.name), pic: PicRef.tournament(t.id), size: 40),
+      quick: [
+        QuickAction.open(context, open),
+        QuickAction.share(context, () => showTournamentShare(context, t)),
+      ],
       start: t.organiser ? SwipeAction.edit(context, () => renameTournament(context, t), label: context.tr('sw_rename')) : null,
       end: [
         if (s.canDelete(DeleteKind.tournament)) SwipeAction.delete(context, () => deleteTournament(context, t)),
       ],
       child: AppCard(
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TournamentScreen(tournamentId: t.id))),
+        onTap: open,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Avatar(initialsOf(t.name), pic: PicRef.tournament(t.id), size: 36),

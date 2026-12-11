@@ -18,6 +18,7 @@ import '../matches/schedule_match_screen.dart';
 import '../matches/scorecard_screen.dart';
 import '../matches/scoring_screen.dart';
 import 'stage_name_dialog.dart';
+import '../../widgets/touch.dart' show withTick;
 
 /// The match made for [f]: the one it was scored or typed in as, else a
 /// live or scheduled match set up for it.
@@ -641,7 +642,7 @@ class _FixtureEditSheetState extends State<FixtureEditSheet> {
         dense: true,
         title: Text(context.tr('no_date_yet'), style: T.body),
         value: d.noDate,
-        onChanged: lock ? null : (v) => setState(() => d.noDate = v),
+        onChanged: withTick(lock ? null : (v) => setState(() => d.noDate = v)),
       ),
       TextField(
         controller: ground,
@@ -943,6 +944,7 @@ Widget fixtureSwipe(BuildContext context, Tournament t, Fixture f,
   final scored = m != null && !m.isManual && m.innings.isNotEmpty;
   return SwipeRow(
     borderRadius: borderRadius,
+    longPress: false,
     start: live || needsDecider(f) ? null : SwipeAction.edit(context, () => openFixture(context, t, f, only: 'edit')),
     end: [
       if (!live && !scored && !needsDecider(f))

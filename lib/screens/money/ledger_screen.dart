@@ -162,7 +162,12 @@ class EntryRow extends StatelessWidget {
             ? null
             : PicRef.person(e.memberId!);
     final canWrite = const ['owner', 'admin', 'treasurer'].contains(context.read<AppState>().myRole);
+    void open() => Navigator.push(context, MaterialPageRoute(builder: (_) => EntryDetailScreen(entryId: e.id)));
     return SwipeRow(
+      title: e.partyName,
+      subtitle: [signedPkr(e.isIn ? e.amount : -e.amount), e.category].join(' · '),
+      leading: e.isIn ? Avatar(initials, pic: pic) : Avatar.out(initials, pic: pic),
+      quick: [QuickAction.open(context, open)],
       start: e.voided || !canWrite
           ? null
           : SwipeAction.edit(
@@ -185,8 +190,7 @@ class EntryRow extends StatelessWidget {
             ? StatusBadge(context.tr('void').toUpperCase(), BadgeKind.voided)
             : Text(signedPkr(e.isIn ? e.amount : -e.amount),
                 style: T.grotesk(15, 700, e.isIn ? C.success : C.danger)),
-        onTap: () => Navigator.push(
-            context, MaterialPageRoute(builder: (_) => EntryDetailScreen(entryId: e.id))),
+        onTap: open,
       ),
     );
   }

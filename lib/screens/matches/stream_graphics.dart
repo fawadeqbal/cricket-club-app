@@ -12,6 +12,7 @@ import '../../scoring/engine.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/charts.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/touch.dart' show withTick;
 
 // ------------------------------------------------------------------ settings
 
@@ -684,10 +685,10 @@ class GraphicsSheet extends StatelessWidget {
               title: Text(context.tr('gfx_ask_first'), style: T.title),
               subtitle: Text(context.tr('gfx_ask_first_sub'), style: T.sub),
               value: d.settings.askFirst,
-              onChanged: (v) {
+              onChanged: withTick((v) {
                 d.settings.askFirst = v;
                 d.saveSettings();
-              },
+              }),
             ),
             const SizedBox(height: 4),
             Text(context.tr('gfx_where'), style: T.help),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../links.dart' show showPlayerPeek;
 import '../../data/app_state.dart';
 import '../../data/repository.dart' show DeleteKind;
 import '../../data/seed.dart' show newId;
@@ -70,6 +71,17 @@ class TeamsScreen extends StatelessWidget {
       final n = s.squadOf(t.id).length;
       final last = s.lastPlayed(t.id);
       return SwipeRow(
+        title: t.name,
+        subtitle: context.tr('n_players', {'n': n}),
+        leading: TeamBadge(t),
+        quick: [
+          QuickAction.open(context,
+              () => Navigator.push(context, MaterialPageRoute(builder: (_) => TeamSquadScreen(teamId: t.id)))),
+          QuickAction(
+              icon: Icons.insights_outlined,
+              label: context.tr('team_stats'),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TeamStatsScreen(teamId: t.id)))),
+        ],
         start: SwipeAction.edit(context, () => editTeamSheet(context, t)),
         end: [
           if (!t.isOwn && s.canDelete(DeleteKind.team)) SwipeAction.delete(context, () => deleteTeam(context, t)),
@@ -177,6 +189,8 @@ Future<void> deleteTeam(BuildContext context, Team t) async {
 Widget playerSwipe(BuildContext context, ClubPlayer p, {required Widget child}) {
   final s = context.read<AppState>();
   return SwipeRow(
+    // A long press shows the player's numbers first (see [showPlayerPeek]).
+    longPress: false,
     start: SwipeAction.edit(context, () => showAppSheet(context, EditPlayerSheet(player: p))),
     end: [
       SwipeAction(
@@ -440,6 +454,19 @@ class _TeamSquadScreenState extends State<TeamSquadScreen> {
                           ]),
                           onTap: () => Navigator.push(
                               context, MaterialPageRoute(builder: (_) => PlayerProfileScreen(playerId: p.id))),
+                          onLongPress: () => showPlayerPeek(context, p.id, more: [
+                            QuickAction(
+                              icon: p.active ? Icons.pause_circle_outline : Icons.play_circle_outline,
+                              label: context.trr(p.active ? 'sw_inactive_short' : 'sw_active_short'),
+                              onTap: () {
+                                p.active = !p.active;
+                                s.savePlayers([p]);
+                              },
+                            ),
+                            if (p.isGuest && s.canDelete(DeleteKind.player))
+                              QuickAction.delete(
+                                  context, () => deleteWithUndo(context, DeleteKind.player, p.id, p.name)),
+                          ]),
                         ),
                     ),
                 ]),

@@ -15,6 +15,7 @@ import '../../widgets/tap_guard.dart';
 import '../teams/team_picker.dart';
 import '../tournaments/fixture_sheets.dart' show sourceLabel;
 import '../tournaments/stage_name_dialog.dart';
+import '../../widgets/touch.dart' show withTick;
 
 /// Schedule a match before it is played, change a scheduled one, or type in
 /// the result of a match played somewhere else ([resultOnly]).
@@ -686,7 +687,7 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
             dense: true,
             title: Text(context.tr('no_date_yet'), style: T.body),
             value: noDate,
-            onChanged: (v) => setState(() => noDate = v),
+            onChanged: withTick((v) => setState(() => noDate = v)),
           ),
         const SizedBox(height: 8),
         TextField(

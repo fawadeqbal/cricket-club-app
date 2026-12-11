@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
 import '../l10n/strings.dart';
+import '../widgets/touch.dart';
 import 'home/home_screen.dart';
 import 'matches/matches_screen.dart';
 import 'money/ledger_screen.dart';
@@ -21,7 +22,29 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int index = 0;
+
+  /// One scroll position per tab, so a tap on the tab already open takes
+  /// its list back to the top, like every big app does.
+  final _scroll = List.generate(5, (_) => ScrollController());
+
   void go(int i) => setState(() => index = i);
+
+  void _tab(int i) {
+    Haptic.tick();
+    if (i != index) return go(i);
+    final c = _scroll[i];
+    for (final p in c.positions) {
+      if (p.pixels > 0) p.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in _scroll) {
+      c.dispose();
+    }
+    super.dispose();
+  }
 
   /// Devices already asked about while the app is open, so "Was this you?"
   /// comes once per device even if the sheet is closed without an answer.
@@ -44,12 +67,15 @@ class _ShellState extends State<Shell> {
   Widget build(BuildContext context) {
     _maybeAsk(context.watch<AppState>());
     return Scaffold(
-      body: IndexedStack(index: index, children: const [
-        HomeScreen(),
-        LedgerScreen(),
-        MatchesScreen(),
-        TournamentsScreen(),
-        MoreScreen(),
+      body: IndexedStack(index: index, children: [
+        for (final (i, tab) in const [
+          HomeScreen(),
+          LedgerScreen(),
+          MatchesScreen(),
+          TournamentsScreen(),
+          MoreScreen(),
+        ].indexed)
+          PrimaryScrollController(controller: _scroll[i], child: tab),
       ]),
       bottomNavigationBar: DecoratedBox(
         decoration: const BoxDecoration(
@@ -60,7 +86,7 @@ class _ShellState extends State<Shell> {
         child: MediaQuery.withNoTextScaling(
           child: NavigationBar(
             selectedIndex: index,
-            onDestinationSelected: go,
+            onDestinationSelected: _tab,
             labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
             destinations: [
               NavigationDestination(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../links.dart' show showPlayerPeek;
 import '../../data/app_state.dart';
 import '../../data/seed.dart' show newId;
 import '../../l10n/strings.dart';
@@ -485,7 +486,11 @@ class _TournamentScreenState extends State<TournamentScreen> {
       t,
       f,
       borderRadius: BorderRadius.circular(R.card + 2),
-      child: StandardMatchCard(data: data, onTap: () => openFixture(context, t, f)),
+      child: StandardMatchCard(
+        data: data.copyWith(matchId: f.matchId),
+        onTap: () => openFixture(context, t, f),
+        onLongPress: () => openFixture(context, t, f),
+      ),
     );
   }
 
@@ -588,6 +593,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
               subtitle: s.teamNameOf(p.playerId),
               trailing: Text(value(p), style: T.grotesk(15, 700, C.ink)),
               onTap: () => open(PlayerProfileScreen(playerId: p.playerId)),
+              onLongPress: () => showPlayerPeek(context, p.playerId),
             ),
       ]);
     }

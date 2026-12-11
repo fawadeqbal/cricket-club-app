@@ -142,6 +142,8 @@ Widget matchSwipe(BuildContext context, MatchRecord m, {required Widget child}) 
   final scoredInTournament = m.tournamentId != null && m.status == MatchStatus.completed;
   return SwipeRow(
     borderRadius: BorderRadius.circular(R.card + 2),
+    // The card's own long press shows the match's actions.
+    longPress: false,
     start: upcoming
         ? SwipeAction.edit(context, () => changeMatch(context, m))
         : m.status == MatchStatus.completed && m.isManual

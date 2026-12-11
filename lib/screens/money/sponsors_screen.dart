@@ -8,6 +8,7 @@ import '../../models/models.dart' show initialsOf;
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/picture_sheet.dart';
+import '../../widgets/touch.dart' show withTick;
 
 /// The club's sponsors, from the money book: each one's logo, a line under
 /// the name and whether it shows on the live stream.
@@ -65,7 +66,7 @@ class _SponsorRow extends StatelessWidget {
           ),
           Switch(
             value: Sponsors.instance.isOn(sp),
-            onChanged: canEdit ? (v) => Sponsors.instance.set(sp, on: v) : null,
+            onChanged: withTick(canEdit ? (v) => Sponsors.instance.set(sp, on: v) : null),
           ),
         ]),
       ),

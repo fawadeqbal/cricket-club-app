@@ -7,6 +7,7 @@ import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/touch.dart' show withTick;
 
 // ------------------------------------------------------------------ words
 
@@ -224,7 +225,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
               leading: const IconCircle(Icons.notifications_outlined),
               title: context.tr('sec_alerts'),
               subtitle: context.tr('sec_alerts_sub'),
-              trailing: Switch(value: s.signInAlertsOn, onChanged: s.setSignInAlerts),
+              trailing: Switch(value: s.signInAlertsOn, onChanged: withTick(s.setSignInAlerts)),
               onTap: () => s.setSignInAlerts(!s.signInAlertsOn),
             ),
           ]),
