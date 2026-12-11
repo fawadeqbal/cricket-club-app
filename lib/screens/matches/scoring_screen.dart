@@ -562,6 +562,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     final s = context.read<AppState>();
     return OverlayData.fromMatch(m, n,
         club: s.club.name,
+        clubPic: PicRef.club(s.club.id),
         event: s.tournament(m.tournamentId)?.name,
         link: m.isPublic ? publicLink('m', m.id) : null,
         popup: _popup,
@@ -1214,7 +1215,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
               ListGroup(children: [
                 for (final p in players)
                   ListRow(
-                    leading: Avatar(initialsOf(p.name)),
+                    leading: Avatar(initialsOf(p.name), pic: context.read<AppState>().personPic(p.id)),
                     title: p.name,
                     subtitle: _playerLine(p.id) ?? disabled[p.id],
                     titleStyle: disabled.containsKey(p.id) ? T.title.copyWith(color: C.muted) : null,

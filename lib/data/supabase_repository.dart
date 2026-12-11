@@ -663,6 +663,18 @@ class SupabaseRepository extends Repository {
   }
 
   @override
+  Future<String?> uploadLogo(String path, List<int> bytes) async {
+    final full = '$clubId/$path';
+    final png = bytes.length > 4 && bytes[0] == 0x89 && bytes[1] == 0x50;
+    await db.storage.from('logos').uploadBinary(
+          full,
+          Uint8List.fromList(bytes),
+          fileOptions: FileOptions(upsert: true, contentType: png ? 'image/png' : 'image/jpeg'),
+        );
+    return db.storage.from('logos').getPublicUrl(full);
+  }
+
+  @override
   Future<void> submitPayment({
     required String period,
     required String method,

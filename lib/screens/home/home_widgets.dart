@@ -69,11 +69,7 @@ Color _verdictDot(Verdict v) => switch (v) {
       _ => const Color(0xFFFFB44D),
     };
 
-String _ago(BuildContext context, DateTime t) {
-  final d = DateTime.now().difference(t);
-  final s = d.inMinutes < 60 ? '${math.max(1, d.inMinutes)}m' : d.inHours < 48 ? '${d.inHours}h' : '${d.inDays}d';
-  return context.tr('wx_updated', {'t': s});
-}
+String _ago(BuildContext context, DateTime t) => context.tr('wx_updated', {'t': context.since(t, floor: true)});
 
 /// Big weather card at the top of Home. Tap for the week's forecast.
 class WeatherCard extends StatefulWidget {
@@ -1005,7 +1001,7 @@ class _Star extends StatelessWidget {
           padding: const EdgeInsets.all(10),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Avatar(initialsOf(name), bg: color, fg: Colors.white, size: 32),
+              Avatar(initialsOf(name), bg: color, fg: Colors.white, size: 32, pic: s.personPic(id)),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

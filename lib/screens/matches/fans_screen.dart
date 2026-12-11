@@ -682,10 +682,7 @@ class _EditDialogState extends State<_EditDialog> {
 /// "Just now", "4m", "2h", or the time.
 String _ago(BuildContext context, DateTime? at) {
   if (at == null) return '';
-  final d = DateTime.now().difference(at);
-  if (d.inSeconds < 60) return context.tr('fans_now');
-  if (d.inMinutes < 60) return context.tr('fans_min', {'n': d.inMinutes});
-  if (d.inHours < 24) return context.tr('fans_hour', {'n': d.inHours});
+  if (DateTime.now().difference(at).inHours < 24) return context.since(at);
   return DateFormat.MMMd().format(at.toLocal());
 }
 

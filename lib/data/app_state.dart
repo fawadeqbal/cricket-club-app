@@ -8,8 +8,10 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide Snapshot;
 
 import '../config/env.dart';
 import '../l10n/strings.dart' show translate;
+import '../live/sponsors.dart';
 import '../models/models.dart';
 import '../public/public_card.dart';
+import '../services/pictures.dart';
 import '../stats/stats.dart';
 import '../tournament/bracket.dart';
 import 'account_security.dart';
@@ -133,6 +135,12 @@ class AppState extends ChangeNotifier {
     repo = r;
     if (r is SupabaseRepository) r.onChange = notifyListeners;
     _snap = await r.load();
+    // Pictures and sponsors for this club: logos go to the server when it
+    // takes them (and any picked before it could), photos stay here.
+    Pictures.instance.uploader = (path, bytes) => r.uploadLogo(path, bytes);
+    Sponsors.instance.book = () => liveEntries;
+    await Future.wait([Pictures.instance.load(), Sponsors.instance.load()]);
+    if (r is SupabaseRepository) unawaited(Pictures.instance.uploadMissing());
     await _loadCachedPlans();
     await _ensureOwnTeam();
     _cardStatus.clear();
@@ -1118,6 +1126,14 @@ class AppState extends ChangeNotifier {
 
   /// Only the owner sets fees. Others can still record payments.
   bool get canEditFees => myRole == 'owner';
+
+  /// Who changes logos and photos: the people who run the club, not a
+  /// member or supporter (a logo shows for everyone, on the stream too).
+  bool get canEditPictures => const {'owner', 'admin', 'treasurer', 'scorer'}.contains(myRole);
+
+  /// A player's photo: the member's own when the player is a member, so
+  /// one photo shows in every squad, match and the members list.
+  PicRef personPic(String playerId) => PicRef.person(clubPlayer(playerId)?.memberId ?? playerId);
 
   int goalRaised(FundGoal g) =>
       liveEntries.where((e) => e.fundGoalId == g.id).fold<int>(0, (s, e) => s + e.amount);

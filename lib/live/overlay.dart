@@ -7,6 +7,7 @@ import 'package:qr/qr.dart';
 
 import '../models/models.dart';
 import '../scoring/engine.dart';
+import '../services/pictures.dart';
 import 'graphics.dart';
 import 'ball_fit.dart';
 import 'graphics_painter.dart';
@@ -19,6 +20,9 @@ export 'graphics.dart';
 class OverlayData {
   final String title; // tournament or format line, top left
   final String club; // top right
+  /// The club's logo ([PicRef.key]), drawn from this phone, and its public
+  /// address for the camera page; empty when there is none.
+  final String clubPic, clubLogo;
   final String team, teamShort;
   final int score, wickets;
   final String overs;
@@ -41,6 +45,8 @@ class OverlayData {
   const OverlayData({
     required this.title,
     required this.club,
+    this.clubPic = '',
+    this.clubLogo = '',
     required this.team,
     required this.teamShort,
     required this.score,
@@ -68,6 +74,7 @@ class OverlayData {
   Map<String, dynamic> toJson() => {
         'title': title,
         'club': club,
+        if (clubLogo.isNotEmpty) 'clubLogo': clubLogo,
         'team': team,
         'teamShort': teamShort,
         'score': score,
@@ -98,6 +105,8 @@ class OverlayData {
       OverlayData(
         title: title,
         club: club,
+        clubPic: clubPic,
+        clubLogo: clubLogo,
         team: team,
         teamShort: teamShort,
         score: score,
@@ -126,6 +135,7 @@ class OverlayData {
   /// scorecard) when there is one. [event] is the tournament's name for it.
   static OverlayData fromMatch(MatchRecord m, int n,
       {String club = '',
+      PicRef? clubPic,
       String? tournament,
       String? event,
       String? link,
@@ -194,6 +204,8 @@ class OverlayData {
     return OverlayData(
       title: tournament ?? '${m.format}${m.ground.isEmpty ? '' : ' · ${m.ground}'}',
       club: club,
+      clubPic: clubPic?.key ?? '',
+      clubLogo: Pictures.instance.url(clubPic) ?? '',
       team: team,
       teamShort: _initials(team),
       score: inn.score,
@@ -791,9 +803,12 @@ class OverlayPainter extends CustomPainter {
       final w = 4 + 24 + 8 + t.width + 12;
       final x = 1280 - 32 - w;
       _rect(c, Rect.fromLTWH(x, y, w, h), _glass, 15);
-      c.drawCircle(Offset(x + 4 + 12, y + h / 2), 12, Paint()..color = _white);
-      final ini = _tp(_initials(d.club), _inter(10, 800, _K.g700));
-      ini.paint(c, Offset(x + 16 - ini.width / 2, y + h / 2 - ini.height / 2));
+      final logo = Pictures.instance.decoded(PicRef.parse(d.clubPic));
+      if (!paintLogo(c, Offset(x + 4 + 12, y + h / 2), 12, logo)) {
+        c.drawCircle(Offset(x + 4 + 12, y + h / 2), 12, Paint()..color = _white);
+        final ini = _tp(_initials(d.club), _inter(10, 800, _K.g700));
+        ini.paint(c, Offset(x + 16 - ini.width / 2, y + h / 2 - ini.height / 2));
+      }
       t.paint(c, Offset(x + 4 + 24 + 8, y + h / 2 - t.height / 2));
     }
   }

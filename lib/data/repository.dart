@@ -98,6 +98,11 @@ abstract class Repository {
   /// Stops any background work (the club was closed).
   void close() {}
 
+  /// Puts a logo in the club's public "logos" storage, for the live stream.
+  /// [path] is "kind/name.ext" inside the club's folder. Returns its public
+  /// address, or null where there is no server (demo, a local club).
+  Future<String?> uploadLogo(String path, List<int> bytes) async => null;
+
   Future<Snapshot> load();
   Future<void> saveClub(Club c);
   Future<void> saveMember(Member m);

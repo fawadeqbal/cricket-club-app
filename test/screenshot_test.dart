@@ -17,12 +17,15 @@ import 'package:cricket_club/screens/matches/go_live_screen.dart';
 import 'package:cricket_club/live/overlay.dart';
 import 'package:cricket_club/models/models.dart';
 import 'package:cricket_club/live/live_stream.dart';
+import 'package:cricket_club/screens/money/sponsors_screen.dart';
 import 'package:cricket_club/screens/money/statement_screen.dart';
 import 'package:cricket_club/screens/players/player_screens.dart';
 import 'package:cricket_club/screens/teams/teams_screens.dart';
 import 'package:cricket_club/screens/tournaments/tournament_report_screen.dart';
 import 'package:cricket_club/screens/tournaments/tournament_screen.dart';
 import 'package:cricket_club/screens/tournaments/tournaments_screen.dart';
+import 'package:cricket_club/widgets/picture_sheet.dart';
+import 'package:cricket_club/services/pictures.dart';
 import 'package:cricket_club/services/weather.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -293,6 +296,26 @@ void main() {
       row: {'state': 'waiting'}, then: (t) => t.tap(find.text('Send again'))));
   testWidgets('camera_manage', (t) => camera(t, 'camera_manage',
       row: camLive, then: (t) => t.tap(find.text('Manage'))));
+  // Pairing QR on its own: a big code in the middle, sized to its content.
+  testWidgets('camera_pair_qr', (t) => camera(t, 'camera_pair_qr',
+      row: {...camLive, 'secure': true}, then: (t) async {
+        await t.tap(find.text('Manage'));
+        await t.pumpAndSettle();
+        await t.ensureVisible(find.text('Pairing QR'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Pairing QR'));
+      }));
+  // A camera last heard from half an hour ago: no battery, sound or
+  // Facebook rows that would read as now, and the time in minutes.
+  testWidgets('camera_manage_stale', (t) => camera(t, 'camera_manage_stale',
+      row: {
+        'state': 'live',
+        'camera_seen_at': const Duration(minutes: 31),
+        'live_since': const Duration(minutes: 40),
+        'camera': {'device': 'iPhone', 'mic': false},
+        'relay': {'state': 'waiting'},
+      },
+      then: (t) => t.tap(find.text('Manage'))));
   // The fans on Facebook: counts, what shows on the video, comments, a poll.
   testWidgets('camera_fans', (t) => camera(t, 'camera_fans',
       row: {
@@ -448,6 +471,40 @@ void main() {
   testWidgets('tournament_report_urdu', (t) => shot(t, 'tournament_report_urdu', lang: 'ur', push: const TournamentReportScreen(tournamentId: 'tour1')));
   testWidgets('teams', (t) => shot(t, 'teams', push: const TeamsScreen()));
   testWidgets('squad', (t) => shot(t, 'squad', push: const TeamSquadScreen(teamId: 'team_lions')));
+  // Pictures, as the shared Avatar shows them: a sponsor's and the club's
+  // logo, the team's logo and two players' photos (member m1 and m3).
+  Future<void> withPictures(WidgetTester t, AppState s) async {
+    final logo = MemoryImage(File('test/fixtures/sample_logo.png').readAsBytesSync());
+    final photo = MemoryImage(File('test/fixtures/sample_photo.jpg').readAsBytesSync());
+    final pics = {
+      PicRef.sponsor('Malik Sports'): logo,
+      PicRef.club(s.club.id): logo,
+      const PicRef.team('team_lions'): logo,
+      const PicRef.person('m1'): photo,
+      const PicRef.person('m3'): photo,
+    };
+    for (final e in pics.entries) {
+      Pictures.instance.debugSet(e.key, e.value);
+    }
+    addTearDown(() {
+      for (final k in pics.keys) {
+        Pictures.instance.debugSet(k, null);
+      }
+    });
+    final ctx = t.element(find.byType(Scaffold).last);
+    await t.runAsync(() => Future.wait([precacheImage(logo, ctx), precacheImage(photo, ctx)]));
+    await t.pump();
+  }
+
+  testWidgets('sponsors', (t) => shot(t, 'sponsors', push: const SponsorsScreen(), then: withPictures));
+  testWidgets('squad_photos',
+      (t) => shot(t, 'squad_photos', push: const TeamSquadScreen(teamId: 'team_lions'), then: withPictures));
+  testWidgets('player_photo', (t) => shot(t, 'player_photo',
+      push: const PlayerProfileScreen(playerId: 'a_m1'), then: withPictures));
+  testWidgets('picture_sheet', (t) => shot(t, 'picture_sheet', push: const SponsorsScreen(), then: (t, s) async {
+        await withPictures(t, s);
+        await t.tap(find.byType(EditableAvatar).first);
+      }));
   testWidgets('player', (t) => shot(t, 'player', push: const PlayerProfileScreen(playerId: 'a_m1')));
   testWidgets('leaderboards', (t) => shot(t, 'leaderboards', push: const LeaderboardsScreen()));
   testWidgets('new_match', (t) => shot(t, 'new_match', push: const NewMatchScreen(teamB: 'Eagles Gulberg')));

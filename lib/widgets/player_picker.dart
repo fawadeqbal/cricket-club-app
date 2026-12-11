@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../data/app_state.dart';
 import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../theme/tokens.dart';
@@ -173,6 +175,7 @@ class _PickerSheetState extends State<_PickerSheet> {
               ListRow(
                 leading: Avatar(
                   initialsOf(o.name),
+                  pic: context.read<AppState>().personPic(o.id),
                   bg: o.id == selected ? C.g700 : C.g100,
                   fg: o.id == selected ? Colors.white : C.g700,
                 ),

@@ -316,7 +316,7 @@ class _PlayersState extends State<_Players> {
       ),
       for (final p in l)
         ListRow(
-          leading: Avatar(initialsOf(r.playerName(p.playerId))),
+          leading: Avatar(initialsOf(r.playerName(p.playerId)), pic: context.read<AppState>().personPic(p.playerId)),
           title: r.playerName(p.playerId),
           subtitle: [
             r.teamOf(p.playerId),
@@ -383,7 +383,7 @@ class PlayerTournamentReportScreen extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
           child: Row(children: [
-            Avatar(initialsOf(name), size: 48),
+            Avatar(initialsOf(name), size: 48, pic: s.personPic(playerId)),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

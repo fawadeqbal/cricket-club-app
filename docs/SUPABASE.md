@@ -103,6 +103,12 @@ NEXT_PUBLIC_SUPABASE_URL=https://<ref>.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY
 
 Test the database side on a local copy (Postgres 16): `supabase/tests/run_local.sh` applies every migration and checks what each admin role can and can't do; `admin_web/scripts/db-test.sh` runs the panel's own Supabase code against it.
 
+## 7. Logos on the live stream
+
+Apply [`20270102000000_logos.sql`](../supabase/migrations/20270102000000_logos.sql). It makes the public `logos` storage bucket: one folder per club, written by its owner, admins, treasurer and scorers, read by anyone (the camera page loads logos without signing in).
+
+Until it is applied, every picture stays on the phone and the stream shows initials. After it, club, team, tournament and sponsor logos are uploaded when picked (and any picked before, the next time the club opens), and the camera page shows them on the club chip and the sponsor card. Photos of people never leave the phone. The relay's studio still draws initials: it has no image loader yet.
+
 ## How sync works
 
 Every write is saved on the phone first, then sent to Supabase. If the phone is offline, the change waits in an outbox and is retried on the next start or when you pull to refresh on Home. A banner shows when changes are waiting.

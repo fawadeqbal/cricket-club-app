@@ -9,6 +9,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/picture_sheet.dart';
 import '../../widgets/swipe_row.dart';
 import '../../widgets/pro_gate.dart';
 import 'fee_ui.dart';
@@ -93,7 +94,7 @@ class _MembersScreenState extends State<MembersScreen> {
                     SwipeAction.delete(context, () => deleteMember(context, m)),
                 ],
                 child: ListRow(
-                  leading: Avatar(m.initials),
+                  leading: Avatar(m.initials, pic: PicRef.person(m.id)),
                   title: m.name,
                   subtitle: [
                     _role(m.role),
@@ -146,7 +147,8 @@ class MemberProfileScreen extends StatelessWidget {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         AppCard(
           child: Row(children: [
-            Avatar(m.initials, size: 56),
+            EditableAvatar(m.initials, pic: PicRef.person(m.id), size: 56,
+                canEdit: context.read<AppState>().canEditPictures),
             const SizedBox(width: 16),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -7,13 +7,16 @@ import '../../data/account_security.dart' show kAppVersion;
 import '../../data/app_state.dart';
 import '../../data/supabase_repository.dart';
 import '../../l10n/strings.dart';
+import '../../live/sponsors.dart';
 import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/picture_sheet.dart';
 import '../money/dues_screen.dart';
 import '../money/fees_screen.dart';
 import '../money/fund_goals_screen.dart';
 import '../money/members_screen.dart';
+import '../money/sponsors_screen.dart';
 import '../money/statement_screen.dart';
 import '../players/player_screens.dart';
 import '../teams/teams_screens.dart';
@@ -39,7 +42,8 @@ class MoreScreen extends StatelessWidget {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         AppCard(
           child: Row(children: [
-            Avatar(owner?.initials ?? s.club.initials, size: 48),
+            // The club's logo: tap to change it (the stream shows it too).
+            EditableAvatar(s.club.initials, pic: PicRef.club(s.club.id), size: 48, canEdit: s.canEditPictures),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -81,6 +85,13 @@ class MoreScreen extends StatelessWidget {
               title: context.tr('fund_goals'),
               trailing: const StatusBadge.pro(),
               onTap: () => open(const FundGoalsScreen())),
+          ListRow(
+              leading: const IconCircle(Icons.campaign_outlined),
+              title: context.tr('sponsors'),
+              subtitle: Sponsors.instance.all.isEmpty
+                  ? null
+                  : context.tr('sp_count', {'n': '${Sponsors.instance.onStream.length}'}),
+              onTap: () => open(const SponsorsScreen())),
           if (s.connected)
             ListRow(
               leading: const IconCircle(Icons.person_add_alt),

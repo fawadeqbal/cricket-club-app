@@ -367,7 +367,7 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
       case CameraStatus.reconnecting:
       case CameraStatus.lost:
         final lost = st == CameraStatus.lost;
-        final ago = l.seenAt == null ? '' : _clock(now.difference(l.seenAt!));
+        final ago = l.seenAt == null ? '' : context.since(l.seenAt!, now: now, floor: true);
         return _bar(
           bg: const Color(0xFFFFF1D6),
           lead: _pill(
@@ -633,6 +633,10 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
       _ => (context.tr('cam_waiting'), C.g700),
     };
     final heard = l.seenAt != null && (st != CameraStatus.waiting || now.difference(l.seenAt!).inSeconds <= 10);
+    // Battery, sound and Facebook only while the camera is being heard from:
+    // a reading from half an hour ago would look like now. A row is shown
+    // only when it has something to say.
+    final fresh = heard && now.difference(l.seenAt!).inSeconds <= 60;
     final b = l.battery;
     final otherPhone = l.director != null && c.deviceId != null && l.director != c.deviceId;
     final rows = <(String, String)>[
@@ -640,22 +644,20 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
       if (l.director != null)
         (context.tr('cam_directing'), otherPhone ? (l.directorName ?? '') : context.tr('cam_this_phone')),
       if (heard) (context.tr('cam_device'), [_device(context, l), if (l.lens.isNotEmpty) l.lens].join(' · ')),
-      if (heard)
+      if (fresh && b != null)
         (
           context.tr('cam_battery'),
-          b == null
-              ? context.tr('cam_battery_unknown')
-              : l.charging
-                  ? context.trr('cam_charging', {'n': '$b'})
-                  : l.batteryLow
-                      ? '$b%. ${context.tr('cam_battery_low')}'
-                      : '$b%'
+          l.charging
+              ? context.trr('cam_charging', {'n': '$b'})
+              : l.batteryLow
+                  ? '$b%. ${context.tr('cam_battery_low')}'
+                  : '$b%'
         ),
       if (st == CameraStatus.live) (context.tr('cam_quality'), _quality(context, l)),
       if (st == CameraStatus.live && l.kbps > 0)
         (context.tr('cam_upload'), ['${(l.kbps / 1000).toStringAsFixed(1)} Mbps', if (l.fps > 0) '${l.fps} fps'].join(' · ')),
-      if (heard && l.mic != null) (context.tr('cam_sound'), context.tr(l.mic! ? 'cam_sound_on' : 'cam_no_sound')),
-      if (st != CameraStatus.waiting)
+      if (fresh && l.mic != null) (context.tr('cam_sound'), context.tr(l.mic! ? 'cam_sound_on' : 'cam_no_sound')),
+      if (fresh && st != CameraStatus.waiting)
         (
           context.tr('cam_facebook'),
           switch (l.relayState) {
@@ -665,7 +667,7 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
           }
         ),
       if (l.reconnects > 0) (context.tr('cam_reconnects'), '${l.reconnects}'),
-      if (heard) (context.tr('cam_updated'), context.trr('cam_secs_ago', {'n': '${now.difference(l.seenAt!).inSeconds.clamp(0, 9999)}'})),
+      if (heard) (context.tr('cam_updated'), context.since(l.seenAt!, now: now, suffix: true)),
     ];
     final places = l.places;
     final failed = places.any((p) => p.state == PlaceState.failed);
@@ -892,7 +894,10 @@ class _NoteFieldState extends State<_NoteField> {
 /// pairing isn't there yet, the camera link itself.
 class PairingQr extends StatefulWidget {
   final CameraLinkController controller;
-  const PairingQr({super.key, required this.controller});
+  /// In a sheet of its own: a big code in the middle, the words around it.
+  /// Otherwise a compact row with the code on the left.
+  final bool large;
+  const PairingQr({super.key, required this.controller, this.large = false});
   @override
   State<PairingQr> createState() => _PairingQrState();
 }
@@ -951,29 +956,44 @@ class _PairingQrState extends State<PairingQr> {
   Widget build(BuildContext context) {
     final url = _url;
     final left = _until?.difference(DateTime.now()).inSeconds.clamp(0, 120);
-    return AppCard(
-      padding: const EdgeInsets.all(12),
-      child: Row(children: [
-        SizedBox(
-          width: 132,
-          height: 132,
+    Widget code(double size) => SizedBox(
+          width: size,
+          height: size,
           child: url == null
               ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
               : CustomPaint(painter: QrPainter(url)),
-        ),
+        );
+    // The code's countdown says enough; only the scanner needs help.
+    final words = <Widget>[
+      if (_fallback) ...[
+        const SizedBox(height: 4),
+        Text(context.tr('cam_scan_help'), style: T.sub, textAlign: widget.large ? TextAlign.center : null),
+      ],
+      if (left != null) ...[
+        const SizedBox(height: 6),
+        Text(context.trr('cam_pair_new', {'s': '$left'}), style: T.inter(widget.large ? 14 : 12, 600, C.g700)),
+      ],
+    ];
+    if (widget.large) {
+      return Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(context.tr('cam_pair_title'), style: T.h2, textAlign: TextAlign.center),
+        const SizedBox(height: Sp.l),
+        code(240),
+        const SizedBox(height: Sp.s),
+        ...words,
+      ]);
+    }
+    // Every column sizes to what it holds: without that it stretches to
+    // the space around it and the card grows empty (see showAppSheet).
+    return AppCard(
+      padding: const EdgeInsets.all(12),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        code(132),
         const SizedBox(width: 12),
         Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(context.tr('cam_pair_title'), style: T.inter(14, 700, C.ink)),
-            // The code's countdown says enough; only the scanner needs help.
-            if (_fallback) ...[
-              const SizedBox(height: 4),
-              Text(context.tr('cam_scan_help'), style: T.sub),
-            ],
-            if (left != null) ...[
-              const SizedBox(height: 6),
-              Text(context.trr('cam_pair_new', {'s': '$left'}), style: T.inter(12, 600, C.g700)),
-            ],
+            ...words,
           ]),
         ),
       ]),
@@ -1015,12 +1035,11 @@ class _Cameras extends StatelessWidget {
     }
   }
 
-  void _qr(BuildContext context) => showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
-        builder: (_) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-          child: PairingQr(controller: controller),
+  void _qr(BuildContext context) => showAppSheet<void>(
+        context,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Sp.l, 0, Sp.l, Sp.xl),
+          child: PairingQr(controller: controller, large: true),
         ),
       );
 
