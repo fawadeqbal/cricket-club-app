@@ -84,6 +84,9 @@ jobs:
           APK_URL: https://github.com/${{ github.repository }}/releases/latest/download/cricket-club-manager.apk
           OG_TZ: Asia/Karachi
           CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL }}
+          # Search Console / Bing Webmaster codes (the content of their HTML tag).
+          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+          BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
         run: |
           npm ci --prefix tool/public_site --no-audit --no-fund
           rm -rf site && mkdir site && cp -r admin_web/out site/admin
