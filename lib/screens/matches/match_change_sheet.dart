@@ -118,17 +118,13 @@ Future<void> deleteMatchAsking(BuildContext context, MatchRecord m) async {
   final t = s.tournament(m.tournamentId);
   final f = t?.fixtures.where((x) => x.id == m.fixtureId).firstOrNull;
   final balls = m.innings.fold<int>(0, (n, i) => n + i.length);
-  final ok = m.status == MatchStatus.upcoming
-      ? await confirmDialog(context,
-          title: context.trr('fx_delete_q'),
-          body: context.trr(t != null && f != null ? 'delete_t_match_body' : 'delete_match_body'),
-          yes: context.trr('fx_delete'),
-          danger: true)
-      : await confirmDelete(context,
-          title: context.trr('sw_del_match_t'),
-          body: balls > 0
-              ? context.trr('sw_del_match_b', {'name': matchTitle(context, m), 'balls': balls})
-              : context.trr('sw_del_match_plain', {'name': matchTitle(context, m)}));
+  final title = context.trr(m.status == MatchStatus.upcoming ? 'fx_delete_q' : 'sw_del_match_t');
+  final body = m.status == MatchStatus.upcoming
+      ? context.trr(t != null && f != null ? 'delete_t_match_body' : 'delete_match_body')
+      : balls > 0
+          ? context.trr('sw_del_match_b', {'name': matchTitle(context, m), 'balls': balls})
+          : context.trr('sw_del_match_plain', {'name': matchTitle(context, m)});
+  final ok = await confirmDelete(context, title: title, body: body);
   if (!ok || !context.mounted) return;
   await s.deleteMatch(m);
   if (t != null && f != null && f.status == 'scheduled') {
