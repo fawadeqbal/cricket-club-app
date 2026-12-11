@@ -282,9 +282,12 @@ write(join(site, 'cam', 'index.html'), readFileSync(join(root, 'web_public/cam.h
 
 // ---------------------------------------------------------------- 404 router
 // GitHub Pages serves 404.html for any unknown path. /m/<code> and /t/<code>
-// render the public page; anything else goes to the home page.
+// render the public page; /invite/<code> (typed by hand) opens the invite
+// page with that code; anything else goes to the home page.
 write(join(site, '404.html'), pageHtml({ title: generic.title, meta: ogMeta({ ...generic, url: SITE_URL }) })
-  .replace('<head>', `<head>\n<script>if (!/\\/(m|t)\\/[A-Za-z0-9-]{4,40}\\/?$/.test(location.pathname)) location.replace(${JSON.stringify(BASE)});</script>`));
+  .replace('<head>', `<head>\n<script>(function (p, b) { var i = /\\/(ur\\/)?invite\\/([A-Za-z0-9]{6,12})\\/?$/.exec(p);
+if (i) location.replace(b + (i[1] || '') + 'invite/?c=' + i[2].toUpperCase());
+else if (!/\\/(m|t)\\/[A-Za-z0-9-]{4,40}\\/?$/.test(p)) location.replace(b); })(location.pathname, ${JSON.stringify(BASE)});</script>`));
 
 // ---------------------------------------------------------------- per-match pages
 async function recent() {

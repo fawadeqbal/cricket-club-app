@@ -329,6 +329,23 @@ a.fcard:hover{border-color:var(--g200);box-shadow:var(--sh);color:inherit}
 .dl-steps h2{text-align:center;margin-bottom:28px}
 .note{display:flex;gap:14px;align-items:flex-start;max-width:960px;margin:20px auto 0;padding:18px 20px;border-radius:14px;background:var(--soft);font-size:15px;color:var(--ink2)}
 .note .i{color:var(--g600);margin-top:2px}
+.inv-from{position:relative;display:flex;justify-content:center}
+.inv-from .app-icon{margin-bottom:0}
+.inv-logo{position:absolute;inset-inline-end:-30px;bottom:-10px;width:56px;height:56px;border-radius:50%;border:3px solid #fff;background:#fff;box-shadow:var(--sh);overflow:hidden}
+.inv-logo img{width:100%;height:100%;object-fit:cover}
+.inv-eyebrow{margin-top:10px;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--g600)}
+.inv .h2{max-width:480px}
+.inv-gift{width:100%;margin-top:6px;padding:16px;border-radius:16px;background:linear-gradient(135deg,var(--g900),var(--g700));color:#fff;display:flex;flex-direction:column;gap:12px}
+.inv-gift-k{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:15px}
+.inv-gift-k .i{color:var(--gold)}
+.inv-gift-k b{color:var(--gold)}
+.inv-code{display:flex;align-items:center;gap:12px;padding:10px 10px 10px 16px;border-radius:12px;background:rgba(255,255,255,.1);border:1.5px dashed rgba(246,196,83,.6)}
+.inv-code-l{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--g200)}
+.inv-code-v{flex:1;font:700 24px/1.2 var(--font);letter-spacing:.12em;color:var(--gold);text-align:center}
+.inv-code .btn{flex:none}
+.inv .fine{font-size:13.5px;color:var(--muted)}
+html[lang=ur] .inv-code-l,html[lang=ur] .inv-eyebrow{letter-spacing:0;text-transform:none}
+@media (max-width:640px){.inv-code{flex-wrap:wrap;justify-content:center;padding:12px}.inv-code-l{width:100%;text-align:center}.inv-code-v{flex:none}}
 @media (max-width:640px){.dl{padding-top:40px}.dl-card{padding:36px 22px}.dl-steps{margin-top:44px}}
 
 /* legal */

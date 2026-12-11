@@ -6,6 +6,7 @@ import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../public/share_sheet.dart';
+import '../../services/app_links.dart';
 import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
@@ -38,8 +39,10 @@ class AvailabilityScreen extends StatelessWidget {
         ),
         IconButton(
           icon: const Icon(Icons.share),
-          onPressed: () => ExportService.whatsapp(
-              "Who's coming? ${m.teamA} vs ${m.teamB}, $when at ${m.ground}. Reply Yes / No / Maybe."),
+          onPressed: () => ExportService.whatsapp(withAppLink(
+              context.read<AppState>().lang,
+              "Who's coming? ${m.teamA} vs ${m.teamB}, $when at ${m.ground}. Reply Yes / No / Maybe.",
+              'availability')),
         ),
       ]),
       body: ListView(padding: const EdgeInsets.all(16), children: [

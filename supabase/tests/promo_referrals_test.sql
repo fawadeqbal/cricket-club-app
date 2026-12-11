@@ -38,6 +38,24 @@ select t.ok((quote_pro(t.id('eagles'), 'year', 'NOPE123')->>'error') ~* 'exist',
 select t.ok((select count(*) from promo_codes) = 0, 'a club cannot read promo codes');
 select t.fails(format('select quote_pro(%L, %L, %L)', t.id('lions'), 'year', ''), '42501', 'only the club''s own people get a quote');
 
+-- The website's invite page.
+set role anon;
+select t.ok((public_invite(lower((select code from codes where id = t.id('lions')))))->>'club' = 'Lahore Lions'
+            and (public_invite((select code from codes where id = t.id('lions')))->>'discount_pct')::int = 10,
+            'the invite page shows which club invited and the discount, to anyone');
+select t.ok(public_invite('NOPE1234') is null and public_invite('') is null and public_invite('%') is null,
+            'an unknown or odd code shows nothing');
+select t.ok(public_invite((select code from codes where id = t.id('lions'))) ?& array['code', 'club', 'city', 'logo', 'discount_pct']
+            and not public_invite((select code from codes where id = t.id('lions'))) ? 'id',
+            'the invite page gets nothing but the name, city, logo and discount');
+reset role;
+update app_settings set referrals_on = false where id = 1;
+set role anon;
+select t.ok(public_invite((select code from codes where id = t.id('lions'))) is null, 'no invite page while invites are off');
+reset role;
+update app_settings set referrals_on = true where id = 1;
+set role authenticated;
+
 -- The billing admin makes two codes.
 select t.act('billing');
 insert into promo_codes (code, kind, value, applies_to) values ('WINTER20', 'percent', 20, 'year');

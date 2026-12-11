@@ -152,6 +152,9 @@
   function apply(c) {
     if (!c) return;
     window.__site = c;
+    all('a[data-apk]').forEach(function (a) {
+      if (/^https:\/\//.test(c.apk_url || '')) a.href = c.apk_url;
+    });
     all('a[data-play]').forEach(function (a) {
       var ok = /^https:\/\//.test(c.play_url || '');
       if (ok) a.href = c.play_url;
@@ -252,8 +255,17 @@
   try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
   var country = TZ[tz.split('/').pop()];
 
+  // Links the app shares say where they came from with ?via=<kind> (short, so
+  // the WhatsApp message stays readable); an invite page link (/invite/?c=)
+  // is always a club invite. Both count as source "app", medium "share".
+  var search = location.search;
+  if (!/[?&]utm_source=/.test(search)) {
+    var via = (search.match(/[?&]via=([a-z0-9_]{1,40})/) || [])[1];
+    if (!via && /\/invite\/?$/.test(location.pathname) && /[?&]c=/.test(search)) via = 'club_invite';
+    if (via) search += (search ? '&' : '?') + 'utm_source=app&utm_medium=share&utm_campaign=' + via;
+  }
   var v = visit();
-  var view = { k: 'view', v: v.id, p: location.pathname + (v.fresh ? location.search : ''), l: navigator.language || '', h: location.hostname };
+  var view = { k: 'view', v: v.id, p: location.pathname + (v.fresh ? search : ''), l: navigator.language || '', h: location.hostname };
   if (v.fresh && document.referrer) view.r = document.referrer;
   if (country) view.c = country;
   send(view);
@@ -294,4 +306,65 @@
   });
   window.addEventListener('pagehide', leave);
   wake();
+})();
+
+// Invite page (/invite/?c=<code>, from "Invite clubs" in the app): shows the
+// club that sent it, the discount and the code to copy, from
+// supabase public_invite(). With no code, an unknown one or no network it
+// stays a plain download page.
+(function () {
+  var doc = document;
+  if (!doc.querySelector('.inv')) return;
+  function all(sel) { return Array.prototype.slice.call(doc.querySelectorAll(sel)); }
+  var m = location.search.match(/[?&]c=([A-Za-z0-9]{6,12})(?=&|$)/) || location.hash.match(/^#([A-Za-z0-9]{6,12})$/);
+  var code = m ? m[1].toUpperCase() : '';
+  if (!code) return;
+  // The language switch keeps the code.
+  all('a[hreflang]').forEach(function (a) {
+    if (/invite\/$/.test(a.getAttribute('href') || '')) a.setAttribute('href', a.getAttribute('href') + '?c=' + code);
+  });
+  var CFG = window.SITE_CFG || {};
+  if (!CFG.url || !CFG.key || !window.fetch) return;
+
+  function show(d) {
+    if (!d || !d.club || !d.code) return;
+    var vals = { club: d.club, city: d.city || '', code: d.code, pct: String(d.discount_pct || 0) };
+    all('[data-inv]').forEach(function (el) {
+      var k = el.getAttribute('data-inv');
+      if (k === 'city-line') el.hidden = !vals.city;
+      else if (k in vals) el.textContent = vals[k];
+    });
+    all('[data-inv-show]').forEach(function (el) { el.hidden = false; });
+    all('[data-inv-hide]').forEach(function (el) { el.hidden = true; });
+    if (!(d.discount_pct > 0)) all('.inv-gift-k').forEach(function (el) { el.hidden = true; });
+    if (/^https:\/\//.test(d.logo || '')) {
+      var box = doc.querySelector('[data-inv-logo]'), img = box && box.querySelector('img');
+      if (img) { img.onload = function () { box.hidden = false; }; img.src = d.logo; }
+    }
+    var h = doc.querySelector('.inv h1 [data-inv-show]');
+    if (h) doc.title = h.textContent + ' · Club Manager';
+    all('[data-inv-copy]').forEach(function (b) {
+      var label = b.textContent;
+      b.addEventListener('click', function () {
+        function done() {
+          b.textContent = b.getAttribute('data-copied') || label;
+          setTimeout(function () { b.textContent = label; }, 1800);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(d.code).then(done, done);
+        else {
+          var t = doc.createElement('textarea');
+          t.value = d.code; doc.body.appendChild(t); t.select();
+          try { doc.execCommand('copy'); } catch (e) {}
+          t.remove(); done();
+        }
+      });
+    });
+  }
+
+  fetch(CFG.url + '/rest/v1/rpc/public_invite', {
+    method: 'POST',
+    headers: { apikey: CFG.key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_code: code }),
+    cache: 'no-store'
+  }).then(function (r) { return r.ok ? r.json() : null; }).then(show).catch(function () {});
 })();
