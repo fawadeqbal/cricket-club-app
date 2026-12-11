@@ -16,8 +16,6 @@ import '../../widgets/tap_guard.dart';
 import '../players/player_screens.dart';
 import '../players/stats_views.dart';
 
-const teamColors = [0xFF0F5C46, 0xFF1F5FD1, 0xFFC2570C, 0xFF5B3FA6, 0xFFB3261E, 0xFF0B3D2E, 0xFF6B4E16, 0xFF0E7490];
-
 /// A team's logo, or its short name in its colour (the shared [Avatar]).
 class TeamBadge extends StatelessWidget {
   final Team team;
