@@ -149,6 +149,11 @@ class SupabaseRepository extends Repository {
     over(fresh.teams, local.teams, 'team', (x) => x.id);
     over(fresh.players, local.players, 'player', (x) => x.id);
     fresh.matches.removeWhere((m) => k('match_delete', m.id));
+    fresh.members.removeWhere((x) => k('member_delete', x.id));
+    fresh.goals.removeWhere((x) => k('goal_delete', x.id));
+    fresh.tournaments.removeWhere((x) => k('tournament_delete', x.id));
+    fresh.teams.removeWhere((x) => k('team_delete', x.id));
+    fresh.players.removeWhere((x) => k('player_delete', x.id));
     return fresh;
   }
 
@@ -222,8 +227,9 @@ class SupabaseRepository extends Repository {
   /// Puts a write in the outbox and starts sending. Returns at once.
   void _queue(String type, String id) {
     _touched.add('$type/$id');
-    if (type == 'match_delete') {
-      _outbox.removeWhere((o) => o['type'] == 'match' && o['id'] == id);
+    if (type.endsWith('_delete')) {
+      final saved = type.substring(0, type.length - '_delete'.length);
+      _outbox.removeWhere((o) => o['type'] == saved && o['id'] == id);
     }
     final o = _outbox.where((o) => o['type'] == type && o['id'] == id).firstOrNull;
     if (o != null) {
@@ -337,6 +343,9 @@ class SupabaseRepository extends Repository {
       case 'match_delete':
         await db.from('matches').delete().eq('id', id);
         _sentBalls.remove(id);
+      case final String t when t.endsWith('_delete'):
+        final kind = DeleteKind.values.byName(t.substring(0, t.length - '_delete'.length));
+        await db.from(kind.table).delete().eq('id', id);
       case 'tournament':
         await _pushTournament(one(snap.tournaments, (x) => x.id));
       case 'team':
@@ -829,6 +838,12 @@ class SupabaseRepository extends Repository {
   Future<void> deleteMatch(String id) async {
     await cache.deleteMatch(id);
     _queue('match_delete', id);
+  }
+
+  @override
+  Future<void> deleteRow(DeleteKind kind, String id) async {
+    await cache.deleteRow(kind, id);
+    _queue('${kind.name}_delete', id);
   }
 
   @override

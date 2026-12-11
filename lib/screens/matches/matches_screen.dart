@@ -254,25 +254,29 @@ class UpcomingMatchCard extends StatelessWidget {
         MatchTag(context.tr('overdue_tag'), C.overBg, C.overFg),
       MatchTag('${m.overs} ${context.tr('ov')}', C.voidBg, C.muted),
     ];
-    return StandardMatchCard(
-      data: data.copyWith(tags: [...data.tags, ...tags]),
-      onTap: () => openMatchActions(context, m),
-      action: Row(children: [
-        Expanded(child: Text(context.tr('n_coming', {'n': coming}), style: T.sub)),
-        IconButton(
-          tooltip: context.tr('more_options'),
-          icon: const Icon(Icons.more_vert, color: C.muted),
-          onPressed: () => openMatchActions(context, m),
-        ),
-        if (m.kind == 'match')
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(80, 38), padding: const EdgeInsets.symmetric(horizontal: 14)),
-            onPressed: known
-                ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => NewMatchScreen(existing: m)))
-                : null,
-            child: Text(context.tr('start')),
+    return matchSwipe(
+      context,
+      m,
+      child: StandardMatchCard(
+        data: data.copyWith(tags: [...data.tags, ...tags]),
+        onTap: () => openMatchActions(context, m),
+        action: Row(children: [
+          Expanded(child: Text(context.tr('n_coming', {'n': coming}), style: T.sub)),
+          IconButton(
+            tooltip: context.tr('more_options'),
+            icon: const Icon(Icons.more_vert, color: C.muted),
+            onPressed: () => openMatchActions(context, m),
           ),
-      ]),
+          if (m.kind == 'match')
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(80, 38), padding: const EdgeInsets.symmetric(horizontal: 14)),
+              onPressed: known
+                  ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => NewMatchScreen(existing: m)))
+                  : null,
+              child: Text(context.tr('start')),
+            ),
+        ]),
+      ),
     );
   }
 }
@@ -288,12 +292,16 @@ class MatchCard extends StatelessWidget {
     final s = context.watch<AppState>();
     final m = match;
     if (m.status == MatchStatus.upcoming) return UpcomingMatchCard(match: m);
-    return StandardMatchCard(
-      data: MatchCardData.ofMatch(context, s, m),
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => m.status == MatchStatus.live ? ScoringScreen(matchId: m.id) : MatchResultScreen(matchId: m.id),
+    return matchSwipe(
+      context,
+      m,
+      child: StandardMatchCard(
+        data: MatchCardData.ofMatch(context, s, m),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => m.status == MatchStatus.live ? ScoringScreen(matchId: m.id) : MatchResultScreen(matchId: m.id),
+          ),
         ),
       ),
     );

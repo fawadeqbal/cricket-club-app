@@ -7,6 +7,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/swipe_row.dart';
 import 'add_entry_screen.dart';
 import 'entry_detail_screen.dart';
 import 'statement_screen.dart';
@@ -155,23 +156,33 @@ class EntryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final e = entry;
     final initials = initialsOf(e.partyName);
-    return ListRow(
-      leading: e.isIn ? Avatar(initials) : Avatar.out(initials),
-      title: e.partyType == PartyType.donor
-          ? '${e.partyName} (${context.tr('donor').toLowerCase()})'
-          : e.partyType == PartyType.sponsor
-              ? '${e.partyName} (${context.tr('sponsor').toLowerCase()})'
-              : e.partyName,
-      titleStyle: e.voided
-          ? T.title.copyWith(decoration: TextDecoration.lineThrough, color: C.muted)
-          : null,
-      subtitle: [e.category, if (e.note.isNotEmpty) e.note, e.method].join(' · '),
-      trailing: e.voided
-          ? StatusBadge(context.tr('void').toUpperCase(), BadgeKind.voided)
-          : Text(signedPkr(e.isIn ? e.amount : -e.amount),
-              style: T.grotesk(15, 700, e.isIn ? C.success : C.danger)),
-      onTap: () => Navigator.push(
-          context, MaterialPageRoute(builder: (_) => EntryDetailScreen(entryId: e.id))),
+    final canWrite = const ['owner', 'admin', 'treasurer'].contains(context.read<AppState>().myRole);
+    return SwipeRow(
+      start: e.voided || !canWrite
+          ? null
+          : SwipeAction.edit(
+              context, () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddEntryScreen(existing: e)))),
+      end: [
+        if (!e.voided && canWrite) SwipeAction.voidEntry(context, () => voidEntryAsking(context, e)),
+      ],
+      child: ListRow(
+        leading: e.isIn ? Avatar(initials) : Avatar.out(initials),
+        title: e.partyType == PartyType.donor
+            ? '${e.partyName} (${context.tr('donor').toLowerCase()})'
+            : e.partyType == PartyType.sponsor
+                ? '${e.partyName} (${context.tr('sponsor').toLowerCase()})'
+                : e.partyName,
+        titleStyle: e.voided
+            ? T.title.copyWith(decoration: TextDecoration.lineThrough, color: C.muted)
+            : null,
+        subtitle: [e.category, if (e.note.isNotEmpty) e.note, e.method].join(' · '),
+        trailing: e.voided
+            ? StatusBadge(context.tr('void').toUpperCase(), BadgeKind.voided)
+            : Text(signedPkr(e.isIn ? e.amount : -e.amount),
+                style: T.grotesk(15, 700, e.isIn ? C.success : C.danger)),
+        onTap: () => Navigator.push(
+            context, MaterialPageRoute(builder: (_) => EntryDetailScreen(entryId: e.id))),
+      ),
     );
   }
 }

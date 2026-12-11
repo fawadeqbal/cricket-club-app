@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/app_state.dart';
+import '../../data/repository.dart' show DeleteKind;
 import '../../data/fees.dart';
 import '../../data/seed.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/swipe_row.dart';
 import '../../widgets/pro_gate.dart';
 import 'fee_ui.dart';
 import 'ledger_screen.dart';
@@ -77,17 +79,31 @@ class _MembersScreenState extends State<MembersScreen> {
         else
           ListGroup(children: [
             for (final m in list)
-              ListRow(
-                leading: Avatar(m.initials),
-                title: m.name,
-                subtitle: [
-                  _role(m.role),
-                  planShort(s.lang, status[m.id]!.current),
-                  if (m.active) feeLine(s.lang, status[m.id]!),
-                ].where((x) => x.isNotEmpty).join(' · '),
-                trailing: feeBadge(context, m, status[m.id]!),
-                onTap: () => Navigator.push(
-                    context, MaterialPageRoute(builder: (_) => MemberProfileScreen(memberId: m.id))),
+              SwipeRow(
+                start: SwipeAction.edit(context,
+                    () => Navigator.push(context, MaterialPageRoute(builder: (_) => MemberEditScreen(member: m)))),
+                end: [
+                  SwipeAction(
+                    icon: m.active ? Icons.pause_circle_outline : Icons.play_circle_outline,
+                    label: context.tr(m.active ? 'sw_inactive' : 'sw_active'),
+                    color: C.muted,
+                    onTap: () => s.saveMember(m..active = !m.active),
+                  ),
+                  if (m.role != Role.owner && s.canDelete(DeleteKind.member))
+                    SwipeAction.delete(context, () => deleteMember(context, m)),
+                ],
+                child: ListRow(
+                  leading: Avatar(m.initials),
+                  title: m.name,
+                  subtitle: [
+                    _role(m.role),
+                    planShort(s.lang, status[m.id]!.current),
+                    if (m.active) feeLine(s.lang, status[m.id]!),
+                  ].where((x) => x.isNotEmpty).join(' · '),
+                  trailing: feeBadge(context, m, status[m.id]!),
+                  onTap: () => Navigator.push(
+                      context, MaterialPageRoute(builder: (_) => MemberProfileScreen(memberId: m.id))),
+                ),
               ),
           ]),
         const SizedBox(height: 12),
@@ -451,4 +467,12 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
       ));
     }
   }
+}
+
+/// Asks, then removes a member. Their payments stay in the ledger under
+/// their name, and their player stays in old scorecards.
+Future<void> deleteMember(BuildContext context, Member m) async {
+  final ok = await confirmDelete(context,
+      title: context.trr('sw_del_member_t'), body: context.trr('sw_del_member_b', {'name': m.name}));
+  if (ok && context.mounted) await context.read<AppState>().commitDelete(DeleteKind.member, m.id);
 }

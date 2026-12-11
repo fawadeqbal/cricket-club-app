@@ -3,12 +3,14 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/app_state.dart';
+import '../../data/repository.dart' show DeleteKind;
 import '../../data/seed.dart' show newId;
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
+import '../../widgets/swipe_row.dart';
 import '../../widgets/tap_guard.dart';
 import '../players/player_screens.dart';
 import '../players/stats_views.dart';
@@ -71,15 +73,21 @@ class TeamsScreen extends StatelessWidget {
     Widget row(Team t) {
       final n = s.squadOf(t.id).length;
       final last = s.lastPlayed(t.id);
-      return ListRow(
-        leading: TeamBadge(t),
-        title: t.name,
-        subtitle: [
-          context.tr('n_players', {'n': n}),
-          if (last != null) context.tr('last_played', {'d': DateFormat('d MMM').format(last)}),
-        ].join(' · '),
-        trailing: const Icon(Icons.chevron_right, color: C.muted),
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TeamSquadScreen(teamId: t.id))),
+      return SwipeRow(
+        start: SwipeAction.edit(context, () => editTeamSheet(context, t)),
+        end: [
+          if (!t.isOwn && s.canDelete(DeleteKind.team)) SwipeAction.delete(context, () => deleteTeam(context, t)),
+        ],
+        child: ListRow(
+          leading: TeamBadge(t),
+          title: t.name,
+          subtitle: [
+            context.tr('n_players', {'n': n}),
+            if (last != null) context.tr('last_played', {'d': DateFormat('d MMM').format(last)}),
+          ].join(' · '),
+          trailing: const Icon(Icons.chevron_right, color: C.muted),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TeamSquadScreen(teamId: t.id))),
+        ),
       );
     }
 
@@ -111,6 +119,79 @@ class TeamsScreen extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Rename a team, change its short name or colour.
+Future<void> editTeamSheet(BuildContext context, Team t) async {
+  final name = TextEditingController(text: t.name);
+  final short = TextEditingController(text: t.shortName);
+  var color = t.color;
+  final ok = await showAppSheet<bool>(
+    context,
+    StatefulBuilder(
+      builder: (context, set) => Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(context.tr('edit_team'), style: T.h2),
+          const SizedBox(height: 12),
+          FieldBlock(label: context.tr('team_name'), child: TextField(controller: name)),
+          const SizedBox(height: 12),
+          FieldBlock(label: context.tr('short_name'), child: TextField(controller: short, maxLength: 4)),
+          Wrap(spacing: 10, children: [
+            for (final c in teamColors)
+              GestureDetector(
+                onTap: () => set(() => color = c),
+                child: CircleAvatar(
+                  radius: 18,
+                  backgroundColor: Color(c),
+                  child: c == color ? const Icon(Icons.check, color: Colors.white, size: 18) : null,
+                ),
+              ),
+          ]),
+          const SizedBox(height: 16),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.tr('save'))),
+        ]),
+      ),
+    ),
+  );
+  if (ok == true && name.text.trim().isNotEmpty && context.mounted) {
+    t
+      ..name = name.text.trim()
+      ..shortName = short.text.trim().toUpperCase()
+      ..color = color;
+    await context.read<AppState>().saveTeam(t);
+  }
+}
+
+/// Asks, then deletes a team. Old scorecards keep its name and players.
+Future<void> deleteTeam(BuildContext context, Team t) async {
+  final ok = await confirmDelete(context,
+      title: context.trr('sw_del_team_t'), body: context.trr('sw_del_team_b', {'name': t.name}));
+  if (ok && context.mounted) await context.read<AppState>().commitDelete(DeleteKind.team, t.id);
+}
+
+/// A player row in a squad list: swipe right to edit, left to delete or
+/// mark inactive.
+Widget playerSwipe(BuildContext context, ClubPlayer p, {required Widget child}) {
+  final s = context.read<AppState>();
+  return SwipeRow(
+    start: SwipeAction.edit(context, () => showAppSheet(context, EditPlayerSheet(player: p))),
+    end: [
+      SwipeAction(
+        icon: p.active ? Icons.pause_circle_outline : Icons.play_circle_outline,
+        label: p.active ? context.tr('mark_inactive') : context.tr('mark_active'),
+        color: C.muted,
+        onTap: () {
+          p.active = !p.active;
+          s.savePlayers([p]);
+        },
+      ),
+      // A member's player comes back with the member: remove the member instead.
+      if (p.isGuest && s.canDelete(DeleteKind.player))
+        SwipeAction.delete(context, () => deleteWithUndo(context, DeleteKind.player, p.id, p.name)),
+    ],
+    child: child,
+  );
 }
 
 /// Quick team creation: name, short name, colour, then how to add players.
@@ -234,47 +315,6 @@ class TeamSquadScreen extends StatefulWidget {
 class _TeamSquadScreenState extends State<TeamSquadScreen> {
   String filter = 'all';
 
-  Future<void> _editTeam(Team t) async {
-    final name = TextEditingController(text: t.name);
-    final short = TextEditingController(text: t.shortName);
-    var color = t.color;
-    final ok = await showAppSheet<bool>(
-      context,
-      StatefulBuilder(
-        builder: (context, set) => Padding(
-          padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(context.tr('edit_team'), style: T.h2),
-            const SizedBox(height: 12),
-            FieldBlock(label: context.tr('team_name'), child: TextField(controller: name)),
-            const SizedBox(height: 12),
-            FieldBlock(label: context.tr('short_name'), child: TextField(controller: short, maxLength: 4)),
-            Wrap(spacing: 10, children: [
-              for (final c in teamColors)
-                GestureDetector(
-                  onTap: () => set(() => color = c),
-                  child: CircleAvatar(
-                    radius: 18,
-                    backgroundColor: Color(c),
-                    child: c == color ? const Icon(Icons.check, color: Colors.white, size: 18) : null,
-                  ),
-                ),
-            ]),
-            const SizedBox(height: 16),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.tr('save'))),
-          ]),
-        ),
-      ),
-    );
-    if (ok == true && name.text.trim().isNotEmpty && mounted) {
-      t
-        ..name = name.text.trim()
-        ..shortName = short.text.trim().toUpperCase()
-        ..color = color;
-      await context.read<AppState>().saveTeam(t);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
@@ -311,7 +351,7 @@ class _TeamSquadScreenState extends State<TeamSquadScreen> {
               Navigator.push(context, MaterialPageRoute(builder: (_) => TeamStatsScreen(teamId: t.id)));
             },
           ),
-          IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _editTeam(t)),
+          IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => editTeamSheet(context, t)),
         ],
       ),
       body: all.isEmpty
@@ -376,20 +416,24 @@ class _TeamSquadScreenState extends State<TeamSquadScreen> {
               if (shown.isNotEmpty)
                 ListGroup(children: [
                   for (final p in shown)
-                    ListRow(
-                      leading: Avatar(p.initials),
-                      title: p.name,
-                      subtitle: [
-                        roleLabel(context, p.role),
-                        context.tr('n_matches', {'n': stats[p.id]?.matches ?? 0}),
-                        p.isGuest ? context.tr('guest') : context.tr('member'),
-                      ].join(' · '),
-                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        if (DateTime.now().difference(p.createdAt).inDays < 7 && p.isGuest) const Tag('NEW'),
-                        if (dupIds.contains(p.id)) Tag.warn(context.tr('duplicate_q')),
-                      ]),
-                      onTap: () => Navigator.push(
-                          context, MaterialPageRoute(builder: (_) => PlayerProfileScreen(playerId: p.id))),
+                    playerSwipe(
+                      context,
+                      p,
+                      child: ListRow(
+                          leading: Avatar(p.initials),
+                          title: p.name,
+                          subtitle: [
+                            roleLabel(context, p.role),
+                            context.tr('n_matches', {'n': stats[p.id]?.matches ?? 0}),
+                            p.isGuest ? context.tr('guest') : context.tr('member'),
+                          ].join(' · '),
+                          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                            if (DateTime.now().difference(p.createdAt).inDays < 7 && p.isGuest) const Tag('NEW'),
+                            if (dupIds.contains(p.id)) Tag.warn(context.tr('duplicate_q')),
+                          ]),
+                          onTap: () => Navigator.push(
+                              context, MaterialPageRoute(builder: (_) => PlayerProfileScreen(playerId: p.id))),
+                        ),
                     ),
                 ]),
               if (filter == 'inactive' && merged.isNotEmpty) ...[

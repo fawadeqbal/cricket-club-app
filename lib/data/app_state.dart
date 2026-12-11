@@ -616,6 +616,77 @@ class AppState extends ChangeNotifier {
     return _after(repo!.deleteMatch(m.id));
   }
 
+  // ---------------------------------------------------------------- deletes
+
+  /// Who may delete a [kind] of row (the server's rules say the same).
+  bool canDelete(DeleteKind kind) {
+    final r = myRole;
+    return switch (kind) {
+      DeleteKind.member => r == 'owner',
+      DeleteKind.goal => isPro && const ['owner', 'admin', 'treasurer'].contains(r),
+      DeleteKind.tournament || DeleteKind.team || DeleteKind.player => r == 'owner' || r == 'admin',
+    };
+  }
+
+  /// Matches are deleted by the owner and admins.
+  bool get canDeleteMatches => myRole == 'owner' || myRole == 'admin';
+
+  /// Takes a row off every list on the phone at once, while its Undo shows.
+  /// Returns what puts it back. Nothing is saved until [commitDelete].
+  VoidCallback hideRow(DeleteKind kind, String id) => switch (kind) {
+        DeleteKind.member => _hide(data.members, id, (x) => x.id),
+        DeleteKind.goal => _hide(data.goals, id, (x) => x.id),
+        DeleteKind.tournament => _hide(data.tournaments, id, (x) => x.id),
+        DeleteKind.team => _hide(data.teams, id, (x) => x.id),
+        DeleteKind.player => _hide(data.players, id, (x) => x.id),
+      };
+
+  VoidCallback _hide<T>(List<T> list, String id, String Function(T) key) {
+    final i = list.indexWhere((x) => key(x) == id);
+    if (i < 0) return () {};
+    final row = list.removeAt(i);
+    notifyListeners();
+    return () {
+      if (list.any((x) => key(x) == id)) return;
+      list.insert(i.clamp(0, list.length), row);
+      notifyListeners();
+    };
+  }
+
+  /// Deletes a row for good: from the phone, then from the server. Rows
+  /// that pointed at it keep their history (a deleted team's players stay
+  /// in old scorecards, a deleted member's payments stay in the ledger).
+  Future<void> commitDelete(DeleteKind kind, String id) {
+    switch (kind) {
+      case DeleteKind.member:
+        data.members.removeWhere((x) => x.id == id);
+        for (final p in data.players.where((p) => p.memberId == id)) {
+          p.memberId = null;
+        }
+      case DeleteKind.team:
+        data.teams.removeWhere((x) => x.id == id);
+        for (final p in data.players.where((p) => p.teamId == id)) {
+          p.teamId = '';
+        }
+      case DeleteKind.tournament:
+        data.tournaments.removeWhere((x) => x.id == id);
+        for (final m in data.matches.where((m) => m.tournamentId == id)) {
+          m
+            ..tournamentId = null
+            ..fixtureId = null;
+        }
+      case DeleteKind.goal:
+        data.goals.removeWhere((x) => x.id == id);
+        for (final e in data.entries.where((e) => e.fundGoalId == id)) {
+          e.fundGoalId = null;
+        }
+      case DeleteKind.player:
+        data.players.removeWhere((x) => x.id == id);
+    }
+    notifyListeners();
+    return _after(repo!.deleteRow(kind, id));
+  }
+
   Future<void> saveTournament(Tournament t) {
     // Winners move forward: fill knockout teams from the latest results.
     upgradeBracket(t, newId: newId);

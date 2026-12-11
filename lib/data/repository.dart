@@ -70,6 +70,20 @@ class Snapshot {
 /// that scheme's facebook address and closes.
 const fbReturnScheme = 'com.cricketclubmanager.app';
 
+/// What a swipe can delete. Ledger entries are never deleted: they are
+/// voided so the club's totals can always be checked.
+enum DeleteKind {
+  member('club_members'),
+  goal('fund_goals'),
+  tournament('tournaments'),
+  team('teams'),
+  player('players');
+
+  /// The table the row lives in on the server.
+  final String table;
+  const DeleteKind(this.table);
+}
+
 abstract class Repository {
   String get label;
   bool get isRemote;
@@ -94,6 +108,9 @@ abstract class Repository {
   Future<void> saveTournament(Tournament t);
   Future<void> saveTeam(Team t);
   Future<void> savePlayers(List<ClubPlayer> players);
+
+  /// Removes one row of [kind] for good (a swipe to delete).
+  Future<void> deleteRow(DeleteKind kind, String id);
 
   /// The club's saved Facebook live destinations (rows with id, name, kind,
   /// stream_key). Null when this storage keeps them only on the phone.

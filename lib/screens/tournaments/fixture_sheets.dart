@@ -10,6 +10,7 @@ import '../../theme/tokens.dart';
 import '../../tournament/bracket.dart';
 import '../../tournament/stages.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/swipe_row.dart';
 import '../../widgets/search_picker.dart';
 import '../matches/awards_screens.dart';
 import '../matches/new_match_screen.dart';
@@ -80,7 +81,9 @@ class _Act {
 /// Everything the organiser can do with one match of the schedule: start
 /// it, type in its result, move it, change its teams, postpone it, call it
 /// off, replay it or delete it. Viewers go straight to the scorecard.
-Future<void> openFixture(BuildContext context, Tournament t, Fixture f) async {
+///
+/// [only] runs one of those actions (a swipe) without the sheet.
+Future<void> openFixture(BuildContext context, Tournament t, Fixture f, {String? only}) async {
   final s = context.read<AppState>();
   final m = fixtureMatch(s, t, f);
   final live = m?.status == MatchStatus.live;
@@ -131,14 +134,16 @@ Future<void> openFixture(BuildContext context, Tournament t, Fixture f) async {
     if (!live && !scored) _Act('delete', Icons.delete_outline, context.trr('fx_delete'), danger: true),
   ];
 
-  final choice = await showAppSheet<String>(
-    context,
-    _ActionsSheet(
-      title: '${sideName(context, t, f, 'A')} ${context.trr('vs')} ${sideName(context, t, f, 'B')}',
-      sub: [fixtureTitle(t, f), fixtureWhen(context, f), if (f.ground.isNotEmpty) f.ground].join(' · '),
-      acts: acts,
-    ),
-  );
+  final choice = only != null
+      ? (acts.any((a) => a.id == only && a.enabled) ? only : null)
+      : await showAppSheet<String>(
+        context,
+        _ActionsSheet(
+          title: '${sideName(context, t, f, 'A')} ${context.trr('vs')} ${sideName(context, t, f, 'B')}',
+          sub: [fixtureTitle(t, f), fixtureWhen(context, f), if (f.ground.isNotEmpty) f.ground].join(' · '),
+          acts: acts,
+        ),
+      );
   if (choice == null || !context.mounted) return;
   final snap = f.copy();
   Future<void> save([String? msg, bool undo = true]) async {
@@ -926,4 +931,23 @@ class _DeciderSheetState extends State<DeciderSheet> {
       ]),
     );
   }
+}
+
+/// The swipe buttons on a schedule match, for the organiser: change when
+/// and where, or delete it while nothing has been scored.
+Widget fixtureSwipe(BuildContext context, Tournament t, Fixture f,
+    {required Widget child, BorderRadius borderRadius = BorderRadius.zero}) {
+  if (!t.organiser) return child;
+  final m = fixtureMatch(context.read<AppState>(), t, f);
+  final live = m?.status == MatchStatus.live;
+  final scored = m != null && !m.isManual && m.innings.isNotEmpty;
+  return SwipeRow(
+    borderRadius: borderRadius,
+    start: live || needsDecider(f) ? null : SwipeAction.edit(context, () => openFixture(context, t, f, only: 'edit')),
+    end: [
+      if (!live && !scored && !needsDecider(f))
+        SwipeAction.delete(context, () => openFixture(context, t, f, only: 'delete')),
+    ],
+    child: child,
+  );
 }
