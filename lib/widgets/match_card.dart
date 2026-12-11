@@ -293,8 +293,8 @@ String _liveLine(BuildContext context, MatchRecord m) {
 /// that says what matters for cricket. [action] adds a row at the bottom
 /// (Open scorer, I'm in).
 ///
-/// Every part opens what it shows: a team's badge or name opens the team,
-/// a score the scorecard, the weather chip the forecast. The card shrinks
+/// A tap anywhere opens the match; only the score (the scorecard) and the
+/// weather chip (the forecast) open something of their own. The card shrinks
 /// a little under a finger, and a long press opens the match's actions
 /// ([onLongPress], or by default [showMatchQuickActions]).
 class StandardMatchCard extends StatelessWidget {
@@ -360,7 +360,6 @@ class StandardMatchCard extends StatelessWidget {
             for (final (i, sd) in d.sides.indexed) ...[
               if (i > 0) const SizedBox(height: 3),
               _SideRow(sd,
-                  onTeam: links ? teamLink(context, sd.teamId, sd.unknown ? '' : sd.name) : null,
                   onScore: links && sd.score.isNotEmpty ? scorecardLink(context, d.matchId) : null),
             ],
             if (d.tags.isNotEmpty) ...[
@@ -451,8 +450,10 @@ class _PhaseBadge extends StatelessWidget {
 
 class _SideRow extends StatelessWidget {
   final MatchSideView sd;
-  final VoidCallback? onTeam, onScore;
-  const _SideRow(this.sd, {this.onTeam, this.onScore});
+  /// A tap on the score opens the scorecard. The team side of the row
+  /// belongs to the card, so a tap there opens the match like the rest.
+  final VoidCallback? onScore;
+  const _SideRow(this.sd, {this.onScore});
   @override
   Widget build(BuildContext context) {
     final nameColor = sd.unknown || sd.dim ? C.muted : C.ink;
@@ -499,7 +500,7 @@ class _SideRow extends StatelessWidget {
       Expanded(
         child: Align(
           alignment: AlignmentDirectional.centerStart,
-          child: TapZone(onTap: onTeam, label: sd.name, slop: const EdgeInsets.symmetric(vertical: 2), child: team),
+          child: Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: team),
         ),
       ),
       const SizedBox(width: 8),

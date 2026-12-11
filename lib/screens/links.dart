@@ -22,20 +22,10 @@ import 'matches/scoring_screen.dart';
 import 'players/player_screens.dart';
 import 'teams/teams_screens.dart';
 
-/// Taps that open what a piece of the screen shows: a team badge opens the
-/// team, a player's name their profile, a score the scorecard, a weather
-/// chip the forecast. Long presses that show a preview or the actions.
+/// Taps that open what a piece of the screen shows: a player's name their
+/// profile, a score the scorecard, a weather chip the forecast. Long presses that show a preview or the actions.
 
 void _push(BuildContext context, Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
-
-/// The team's squad, when the club has saved the team. Null when there is
-/// nothing to open (an opponent typed in once, a team not decided yet).
-VoidCallback? teamLink(BuildContext context, String? teamId, String name) {
-  final s = context.read<AppState>();
-  final t = s.data.teams.where((x) => (teamId != null && x.id == teamId) || (name.isNotEmpty && x.name == name)).firstOrNull;
-  if (t == null) return null;
-  return () => _push(context, TeamSquadScreen(teamId: t.id));
-}
 
 void openPlayer(BuildContext context, String playerId) => _push(context, PlayerProfileScreen(playerId: playerId));
 
