@@ -66,7 +66,7 @@ void main() {
 
   Future<void> completed(WidgetTester t) async {
     await nav(t, 'Matches');
-    await t.tap(find.byType(Tab).at(2));
+    await t.tap(find.byType(GreenTab).at(2));
     await t.pumpAndSettle();
   }
 
@@ -107,7 +107,7 @@ void main() {
   testWidgets('weather chip opens forecast', (t) async {
     await open(t);
     await nav(t, 'Matches');
-    await t.tap(find.byType(Tab).at(1));
+    await t.tap(find.byType(GreenTab).at(1));
     await t.pumpAndSettle();
     final chip = find.ancestor(of: find.byType(WeatherCueChip), matching: find.byType(TapZone)).first;
     await t.tap(chip);
@@ -154,7 +154,7 @@ void main() {
   testWidgets('match long press urdu', (t) async {
     await open(t, lang: 'ur');
     await nav(t, 'میچز');
-    await t.tap(find.byType(Tab).at(2));
+    await t.tap(find.byType(GreenTab).at(2));
     await t.pumpAndSettle();
     await t.longPress(card(t, MatchPhase.result));
     await t.pumpAndSettle();

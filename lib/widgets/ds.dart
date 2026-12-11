@@ -682,48 +682,268 @@ class InfoBanner extends StatelessWidget {
   }
 }
 
-/// Green tab strip under the top bar.
-class GreenTabs extends StatelessWidget implements PreferredSizeWidget {
+/// Green tab strip under the top bar: a soft darker track with a white
+/// pill that slides to the picked tab and stretches a little on the way.
+/// It follows the finger while the page is swiped, and the label colour
+/// is cut exactly at the pill's edge, so a half-covered word is dark green
+/// on the pill and light green off it. Used by every tabbed screen.
+class GreenTabs extends StatefulWidget implements PreferredSizeWidget {
   final List<String> tabs;
   final TabController? controller;
   const GreenTabs(this.tabs, {super.key, this.controller});
+
+  static const track = 40.0;
+  static const inset = 3.0;
   @override
-  Size get preferredSize => const Size.fromHeight(48);
+  Size get preferredSize => const Size.fromHeight(track + 12);
+  @override
+  State<GreenTabs> createState() => _GreenTabsState();
+}
+
+class _GreenTabsState extends State<GreenTabs> {
+  final _scroll = ScrollController();
+  TabController? _ctl;
+  List<double> _starts = const [];
+  List<double> _widths = const [];
+  double _viewport = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bind();
+  }
+
+  @override
+  void didUpdateWidget(GreenTabs old) {
+    super.didUpdateWidget(old);
+    _bind();
+  }
+
+  void _bind() {
+    final c = widget.controller ?? DefaultTabController.maybeOf(context);
+    if (c == _ctl) return;
+    _ctl?.removeListener(_follow);
+    _ctl = c?..addListener(_follow);
+  }
+
+  @override
+  void dispose() {
+    _ctl?.removeListener(_follow);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Scrolling strips keep the picked tab in view, centred where possible.
+  void _follow() {
+    final c = _ctl;
+    if (c == null || !_scroll.hasClients || c.index >= _starts.length) return;
+    final max = _scroll.position.maxScrollExtent;
+    if (max <= 0) return;
+    final target = (_starts[c.index] + _widths[c.index] / 2 - _viewport / 2).clamp(0.0, max);
+    _scroll.animateTo(target, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+  }
+
+  void _pick(int i) {
+    final c = _ctl;
+    if (c == null) return;
+    if (i != c.index) Haptic.tick();
+    c.animateTo(i, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tabs = widget.tabs;
     // Four or more tabs get a smaller label so words like BOWLING fit on a phone.
-    final size = tabs.length >= 4 ? 12.5 : 14.0;
-    final pad = tabs.length >= 4 ? 4.0 : 16.0;
-    final style = T.inter(size, 600).copyWith(letterSpacing: .28);
+    final style = T.inter(tabs.length >= 4 ? 12.0 : 13.0, 700).copyWith(letterSpacing: .4);
+    final pad = tabs.length >= 4 ? 8.0 : 16.0;
     final labels = [for (final t in tabs) t.toUpperCase()];
     final scaler = MediaQuery.textScalerOf(context);
-    return LayoutBuilder(builder: (context, box) {
-      // Equal tabs while every label fits its share. A long one (a team
-      // name) would be cut, so then the tabs scroll and each shows in full.
-      final each = box.maxWidth / labels.length;
-      final fits = labels.every((l) => _textWidth(l, style, scaler) + 2 * pad <= each);
-      return Container(
-        color: C.g700,
-        child: TabBar(
-          controller: controller,
-          isScrollable: !fits,
-          tabAlignment: fits ? null : TabAlignment.start,
-          tabs: [for (final l in labels) Tab(text: l, height: 48)],
-          labelPadding: EdgeInsets.symmetric(horizontal: fits ? pad : 16),
-          labelColor: Colors.white,
-          unselectedLabelColor: C.tabInactive,
-          labelStyle: style,
-          unselectedLabelStyle: style,
-          indicator: const BoxDecoration(
-            color: C.g900,
-            border: Border(bottom: BorderSide(color: Colors.white, width: 3)),
-          ),
-          indicatorSize: TabBarIndicatorSize.tab,
-          dividerHeight: 0,
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    const inset = GreenTabs.inset, h = GreenTabs.track - 2 * GreenTabs.inset;
+    const radius = BorderRadius.all(Radius.circular(GreenTabs.track / 2));
+    return Container(
+      color: C.g700,
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
+      child: Container(
+        height: GreenTabs.track,
+        decoration: BoxDecoration(color: C.g900.withValues(alpha: .55), borderRadius: radius),
+        padding: const EdgeInsets.all(inset),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // Equal tabs while every label fits its share. A long one (a team
+            // name) would be cut, so then the tabs scroll and each shows in full.
+            _viewport = box.maxWidth;
+            final natural = [for (final l in labels) _textWidth(l, style, scaler) + 2 * pad];
+            final each = box.maxWidth / labels.length;
+            final fits = natural.every((w) => w <= each);
+            _widths = fits ? List.filled(labels.length, each) : natural;
+            var x = 0.0;
+            _starts = [for (final w in _widths) (x += w) - w];
+            final total = x;
+
+            Widget row(Color color) => Row(
+              textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+              children: [
+                for (var i = 0; i < labels.length; i++)
+                  SizedBox(
+                    width: _widths[i],
+                    height: h,
+                    child: Center(
+                      child: Text(
+                        labels[i],
+                        maxLines: 1,
+                        overflow: TextOverflow.visible,
+                        softWrap: false,
+                        style: style.copyWith(color: color),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+
+            final anim = _ctl?.animation ?? const AlwaysStoppedAnimation<double>(0);
+            final strip = AnimatedBuilder(
+              animation: anim,
+              builder: (context, _) {
+                final pill = _pillRect(anim.value, total, rtl, h);
+                final shape = RRect.fromRectAndRadius(pill, const Radius.circular(h / 2));
+                final index = _ctl?.index ?? 0;
+                return SizedBox(
+                  width: total,
+                  height: h,
+                  child: Stack(
+                    children: [
+                      Positioned.fromRect(
+                        rect: pill,
+                        child: const DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.all(Radius.circular(h / 2)),
+                            boxShadow: [BoxShadow(color: Color(0x33000000), blurRadius: 6, offset: Offset(0, 2))],
+                          ),
+                        ),
+                      ),
+                      ClipPath(clipper: _Outside(shape), child: row(C.tabInactive)),
+                      ClipPath(clipper: _Inside(shape), child: row(C.g700)),
+                      Row(
+                        textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+                        children: [
+                          for (var i = 0; i < labels.length; i++)
+                            GreenTab(
+                              width: _widths[i],
+                              height: h,
+                              label: tabs[i],
+                              selected: i == index,
+                              onTap: () => _pick(i),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+            return fits
+                ? strip
+                : SingleChildScrollView(
+                    controller: _scroll,
+                    scrollDirection: Axis.horizontal,
+                    reverse: rtl,
+                    physics: const ClampingScrollPhysics(),
+                    child: strip,
+                  );
+          },
         ),
-      );
-    });
+      ),
+    );
   }
+
+  /// Where the pill sits for page position [v]. Between two tabs the edge
+  /// in front moves first and the one behind follows, so the pill stretches
+  /// toward where it is going and settles back to the tab's width.
+  Rect _pillRect(double v, double total, bool rtl, double h) {
+    if (_starts.isEmpty) return Rect.zero;
+    final n = _starts.length;
+    v = v.clamp(0.0, n - 1.0);
+    final i = v.floor().clamp(0, n - 1);
+    final j = math.min(i + 1, n - 1);
+    final f = v - i;
+    final lead = math.sin(f * math.pi / 2), trail = 1 - math.cos(f * math.pi / 2);
+    final s0 = _starts[i], e0 = s0 + _widths[i], s1 = _starts[j], e1 = s1 + _widths[j];
+    final start = s0 + (s1 - s0) * trail, end = e0 + (e1 - e0) * lead;
+    return rtl ? Rect.fromLTRB(total - end, 0, total - start, h) : Rect.fromLTRB(start, 0, end, h);
+  }
+}
+
+class _Inside extends CustomClipper<Path> {
+  final RRect shape;
+  _Inside(this.shape);
+  @override
+  Path getClip(Size size) => Path()..addRRect(shape);
+  @override
+  bool shouldReclip(_Inside old) => old.shape != shape;
+}
+
+class _Outside extends CustomClipper<Path> {
+  final RRect shape;
+  _Outside(this.shape);
+  @override
+  Path getClip(Size size) => Path()
+    ..fillType = PathFillType.evenOdd
+    ..addRect(Offset.zero & size)
+    ..addRRect(shape);
+  @override
+  bool shouldReclip(_Outside old) => old.shape != shape;
+}
+
+/// One tab of [GreenTabs]: its touch area, with a soft light wash while the
+/// finger is down.
+class GreenTab extends StatefulWidget {
+  final double width, height;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const GreenTab({
+    super.key,
+    required this.width,
+    required this.height,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  @override
+  State<GreenTab> createState() => _GreenTabState();
+}
+
+class _GreenTabState extends State<GreenTab> {
+  bool _down = false;
+  void _set(bool v) {
+    if (_down != v) setState(() => _down = v);
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: widget.selected,
+    label: widget.label,
+    excludeSemantics: true,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => _set(true),
+      onTapCancel: () => _set(false),
+      onTapUp: (_) => _set(false),
+      onTap: widget.onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        width: widget.width,
+        height: widget.height,
+        decoration: BoxDecoration(
+          color: _down && !widget.selected ? Colors.white.withValues(alpha: .12) : Colors.transparent,
+          borderRadius: BorderRadius.circular(widget.height / 2),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Text that may wrap between words but never inside one. When its longest
