@@ -70,6 +70,7 @@ export const WORDS = {
     blurb: 'Live cricket scoring, club money and tournaments for cricket clubs in Pakistan. In English and Urdu.',
     copy: '© 2026 CodeCrood. Club Manager is an app by CodeCrood, run by Fawad Iqbal, Totalai, District Buner, Pakistan.',
     unlimited: 'Unlimited', yes: 'Included', no: 'Not included', apps: 'Cricket apps', home: 'Home',
+    guides: 'Cricket guides', nrr: 'Net run rate calculator',
   },
   ur: {
     how: 'کیسے کام کرتی ہے', features: 'فیچرز', pricing: 'قیمتیں', help: 'مدد', download: 'ڈاؤن لوڈ', dlLong: 'اینڈرائیڈ کے لیے ڈاؤن لوڈ کریں',
@@ -79,6 +80,7 @@ export const WORDS = {
     blurb: 'پاکستان کے کرکٹ کلبوں کے لیے لائیو اسکورنگ، کلب کا حساب اور ٹورنامنٹ۔ اردو اور انگریزی میں۔',
     copy: '<span class="ltr">Club Manager</span>، <span class="ltr">CodeCrood</span> کی ایپ ہے، جسے فواد اقبال ٹوٹالئی، ضلع بونیر، پاکستان سے چلاتے ہیں۔ <span class="ltr">© 2026 CodeCrood</span>',
     unlimited: 'لامحدود', yes: 'شامل', no: 'شامل نہیں', apps: 'کرکٹ ایپس', home: 'ہوم',
+    guides: 'کرکٹ گائیڈز', nrr: 'نیٹ رن ریٹ کیلکولیٹر',
   },
 };
 
@@ -133,7 +135,7 @@ function footer(lang, have) {
 <div class="foot-brand"><a class="brand" href="${p || './'}">${LOGO}<span class="ltr">Club Manager</span></a><p>${t.blurb}</p></div>
 <div><h2 class="foot-h">${t.product}</h2><ul><li><a href="${h('how')}">${t.how}</a></li><li><a href="${h('features')}">${t.features}</a></li><li><a href="${h('pricing')}">${t.pricing}</a></li><li><a href="download/" data-b="footer">${t.download}</a></li></ul></div>
 <div><h2 class="foot-h">${t.apps}</h2><ul>${LANDING.map((l) => `<li><a href="${p}${l.slug}/">${l[lang].nav}</a></li>`).join('')}</ul></div>
-<div><h2 class="foot-h">${t.helpH}</h2><ul><li><a href="${h('help')}">${t.help}</a></li><li><a href="${h('help')}#install">${t.install}</a></li><li><a href="${h('help')}#contact">${t.contact}</a></li></ul></div>
+<div><h2 class="foot-h">${t.helpH}</h2><ul><li><a href="${h('help')}">${t.help}</a></li><li><a href="${h('help')}#install">${t.install}</a></li><li><a href="${h('help')}#contact">${t.contact}</a></li><li><a href="guides/">${t.guides}</a></li><li><a href="guides/net-run-rate/">${t.nrr}</a></li></ul></div>
 <div><h2 class="foot-h">${t.legal}</h2><ul><li><a href="privacy/">${t.privacy}</a></li><li><a href="delete-data/">${t.del}</a></li><li><a href="admin/">${t.admin}</a></li></ul></div>
 </div>
 <div class="foot-bottom"><span>${t.copy}</span><nav class="langs" aria-label="${t.language}"><a href="./" lang="en"${lang === 'en' ? ' aria-current="true"' : ''}>English</a><a href="ur/" lang="ur"${lang === 'ur' ? ' aria-current="true"' : ''}><span class="ur-t">اردو</span></a></nav></div>
@@ -213,6 +215,14 @@ export function structuredData(meta, faqs = []) {
       } : {}),
     },
   ];
+  // Guide pages ("article": true in the settings line) are articles too.
+  if (meta.article) {
+    nodes.push({
+      '@type': 'Article', '@id': `${url}#article`, headline: meta.h1 || title.split(' · ')[0], description, inLanguage: lang,
+      datePublished: meta.published || meta.updated, dateModified: meta.updated, image: '__SITE__img/og.png',
+      author: { '@id': ID.org }, publisher: { '@id': ID.org }, mainEntityOfPage: { '@id': `${url}#webpage` }, about: { '@id': ID.app },
+    });
+  }
   if (faqs.length) {
     const qa = faqs.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } }));
     if (page === 'help') nodes[3].mainEntity = qa;

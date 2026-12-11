@@ -44,6 +44,90 @@
     if (none) none.hidden = any;
   });
 
+  // Screen tour: tabs switch the panel. Without this script every panel shows,
+  // one under the other, and the tab row stays hidden.
+  all('[data-tour]').forEach(function (tour) {
+    var tabs = Array.prototype.slice.call(tour.querySelectorAll('[role=tab]'));
+    var list = tour.querySelector('[role=tablist]');
+    if (!tabs.length || !list) return;
+    function pick(tab, focus) {
+      tabs.forEach(function (t) {
+        var on = t === tab, panel = doc.getElementById(t.getAttribute('aria-controls'));
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        t.tabIndex = on ? 0 : -1;
+        if (panel) panel.hidden = !on;
+      });
+      if (focus) tab.focus();
+      if (list.scrollWidth > list.clientWidth) {
+        list.scrollTo({ left: tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2, behavior: 'smooth' });
+      }
+    }
+    tabs.forEach(function (t, i) {
+      t.addEventListener('click', function () { pick(t); });
+      t.addEventListener('keydown', function (e) {
+        var d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (!d) return;
+        if (root.dir === 'rtl') d = -d;
+        e.preventDefault();
+        pick(tabs[(i + d + tabs.length) % tabs.length], true);
+      });
+    });
+    list.hidden = false;
+    tour.classList.add('tour-js');
+    pick(tabs[0]);
+  });
+
+  // Net run rate calculator (guides/net-run-rate/). ICC method: runs and
+  // balls are added up across matches, and a side bowled out counts its full
+  // quota of overs.
+  var calc = doc.getElementById('nrr-calc');
+  if (calc) {
+    var rows = calc.querySelector('[data-rows]'), tpl = calc.querySelector('template[data-row]');
+    var outN = calc.querySelector('[data-nrr]'), outD = calc.querySelector('[data-detail]'), err = calc.querySelector('[data-err]');
+    function balls(v) {
+      v = String(v || '').trim();
+      if (!v) return null;
+      var m = /^(\d+)(?:\.(\d))?$/.exec(v);
+      if (!m || +(m[2] || 0) > 5) return NaN;
+      return +m[1] * 6 + +(m[2] || 0);
+    }
+    function ov(b) { return Math.floor(b / 6) + (b % 6 ? '.' + (b % 6) : ''); }
+    function sum() {
+      var rf = 0, bf = 0, ra = 0, bb = 0, used = 0, bad = '';
+      Array.prototype.forEach.call(rows.children, function (row, i) {
+        var f = function (k) { return row.querySelector('[data-f=' + k + ']'); };
+        row.querySelector('[data-n]').textContent = i + 1;
+        var q = +f('quota').value * 6, a = f('rf').value, b = balls(f('of').value), c = f('ra').value, d = balls(f('ob').value);
+        if (a === '' && b === null && c === '' && d === null) return;
+        if (a === '' || c === '' || b === null || d === null) { bad = bad || 'Match ' + (i + 1) + ': fill in runs and overs for both sides.'; return; }
+        if (isNaN(b) || isNaN(d)) { bad = bad || 'Match ' + (i + 1) + ': overs need 0 to 5 balls after the dot, like 16.3.'; return; }
+        if (q && (b > q || d > q)) { bad = bad || 'Match ' + (i + 1) + ': more overs than the match allows.'; return; }
+        rf += +a; ra += +c;
+        bf += f('out1').checked && q ? q : b;
+        bb += f('out2').checked && q ? q : d;
+        used++;
+      });
+      err.hidden = !bad; err.textContent = bad;
+      if (!used || !bf || !bb) { outN.textContent = '–'; outD.textContent = 'Fill in a match to see it.'; outN.className = ''; return; }
+      var n = rf * 6 / bf - ra * 6 / bb;
+      outN.textContent = (n > 0 ? '+' : '') + n.toFixed(3);
+      outN.className = n > 0 ? 'up' : n < 0 ? 'down' : '';
+      outD.textContent = rf + ' runs in ' + ov(bf) + ' overs, ' + ra + ' conceded in ' + ov(bb) + ' overs';
+    }
+    function add() {
+      var node = tpl.content.firstElementChild.cloneNode(true);
+      var last = rows.lastElementChild;
+      if (last) node.querySelector('[data-f=quota]').value = last.querySelector('[data-f=quota]').value;
+      node.querySelector('[data-del]').addEventListener('click', function () { if (rows.children.length > 1) { node.remove(); sum(); } });
+      rows.appendChild(node);
+      sum();
+    }
+    calc.addEventListener('input', sum);
+    calc.addEventListener('change', sum);
+    calc.querySelector('[data-add]').addEventListener('click', function () { add(); rows.lastElementChild.querySelector('[data-f=rf]').focus(); });
+    add();
+  }
+
   // Live values from the admin panel.
   var CFG = window.SITE_CFG || {};
   if (!CFG.url || !CFG.key) return;
