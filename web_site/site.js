@@ -112,3 +112,102 @@
     .then(apply)
     .catch(function () { /* keep the values baked in at build time */ });
 })();
+
+// Visit counter for admin → Marketing site (supabase: site_track). No cookies
+// and no third parties: a random visitor id and the current visit live in this
+// browser only. A visit ends after 30 minutes with nothing happening. Counts
+// page views, presses of the Download / Google Play buttons (data-b names
+// them) and time on the site. ?notrack=1 stops counting this browser (the
+// admin panel's "Ignore my visits"), ?notrack=0 starts it again.
+(function () {
+  var CFG = window.SITE_CFG || {};
+  if (!CFG.url || !CFG.key || !window.fetch || /^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(location.hostname)) return;
+  var VISITOR = 'cm.visitor', VISIT = 'cm.visit', OFF = 'cm.notrack', IDLE = 30 * 60000;
+  function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function set(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+  var flag = (location.search.match(/[?&]notrack=([01])/) || [])[1];
+  if (flag === '1') set(OFF, '1');
+  if (flag === '0') set(OFF, null);
+  if (get(OFF) === '1' || navigator.webdriver) return;
+
+  function rid(p) {
+    var a = new Uint8Array(12), s = p;
+    (window.crypto || window.msCrypto).getRandomValues(a);
+    for (var i = 0; i < a.length; i++) s += (a[i] % 36).toString(36);
+    return s;
+  }
+  var visitor = get(VISITOR);
+  if (!/^u_[a-z0-9]{8,40}$/.test(visitor || '')) { visitor = rid('u_'); set(VISITOR, visitor); }
+  function visit() {
+    var now = Date.now(), v = null;
+    try { v = JSON.parse(get(VISIT) || 'null'); } catch (e) {}
+    var fresh = !v || !/^v_[a-z0-9]{8,40}$/.test(v.id || '') || now - v.last > IDLE;
+    var next = fresh ? { id: rid('v_'), start: now, last: now } : { id: v.id, start: v.start, last: now };
+    set(VISIT, JSON.stringify(next));
+    next.fresh = fresh;
+    return next;
+  }
+  function send(e) {
+    e.u = visitor;
+    try {
+      fetch(CFG.url + '/rest/v1/rpc/site_track', {
+        method: 'POST', keepalive: true, cache: 'no-store',
+        headers: { apikey: CFG.key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p: e })
+      }).catch(function () {});
+    } catch (err) {}
+  }
+
+  // Country when the network doesn't tell (most visitors are in a few zones).
+  var TZ = { Karachi: 'PK', Dubai: 'AE', Riyadh: 'SA', Qatar: 'QA', Muscat: 'OM', Kuwait: 'KW', Bahrain: 'BH', Kolkata: 'IN', Calcutta: 'IN',
+    Dhaka: 'BD', Kabul: 'AF', Colombo: 'LK', Kathmandu: 'NP', Tehran: 'IR', London: 'GB', Dublin: 'IE', Toronto: 'CA', Vancouver: 'CA',
+    New_York: 'US', Chicago: 'US', Denver: 'US', Los_Angeles: 'US', Sydney: 'AU', Melbourne: 'AU', Brisbane: 'AU', Perth: 'AU',
+    Auckland: 'NZ', Johannesburg: 'ZA', Berlin: 'DE', Paris: 'FR', Rome: 'IT', Madrid: 'ES', Amsterdam: 'NL', Oslo: 'NO', Stockholm: 'SE',
+    Kuala_Lumpur: 'MY', Singapore: 'SG', Hong_Kong: 'HK', Shanghai: 'CN', Tokyo: 'JP', Istanbul: 'TR', Port_of_Spain: 'TT', Barbados: 'BB', Jamaica: 'JM' };
+  var tz = '';
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+  var country = TZ[tz.split('/').pop()];
+
+  var v = visit();
+  var view = { k: 'view', v: v.id, p: location.pathname + (v.fresh ? location.search : ''), l: navigator.language || '', h: location.hostname };
+  if (v.fresh && document.referrer) view.r = document.referrer;
+  if (country) view.c = country;
+  send(view);
+
+  function target(a) {
+    var h = a.getAttribute('href') || '';
+    if (/play\.google\.com|^market:/.test(h)) return 'play';
+    if (/download\/?$/.test(h)) return 'download';
+    return 'apk';
+  }
+  function press(b, t) { send({ k: 'click', v: visit().id, p: location.pathname, b: b, t: t }); }
+  // The download page starts the APK by itself.
+  if (document.getElementById('go') && /download\/?$/.test(location.pathname)) press('download_auto', 'apk');
+  document.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('a[data-b]') : null;
+    if (a) press(a.getAttribute('data-b'), target(a));
+  }, true);
+
+  function leave() {
+    var c = null;
+    try { c = JSON.parse(get(VISIT) || 'null'); } catch (e) {}
+    if (c && c.id) send({ k: 'leave', v: c.id, s: Math.round((Date.now() - c.start) / 1000) });
+  }
+  // Time on the site: at 10 seconds, then every 30 while the page is in
+  // front (a request while leaving the page doesn't always get out), and once
+  // more when it is hidden or closed.
+  var beats = 0, timer = null;
+  function beat() {
+    timer = null;
+    if (document.visibilityState === 'hidden' || beats >= 60) return;
+    beats++;
+    leave();
+    timer = setTimeout(beat, 30000);
+  }
+  function wake() { if (!timer && document.visibilityState !== 'hidden') timer = setTimeout(beat, beats ? 30000 : 10000); }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') { leave(); if (timer) { clearTimeout(timer); timer = null; } } else wake();
+  });
+  window.addEventListener('pagehide', leave);
+  wake();
+})();

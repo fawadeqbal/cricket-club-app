@@ -8,6 +8,9 @@ import type {
   ClubDetail,
   Dashboard,
   FundGoal,
+  MarketingReport,
+  MarketingVisitsPage,
+  MarketingVisitsQuery,
   Match,
   Member,
   Payment,
@@ -42,6 +45,9 @@ export type AnnouncementInput = Pick<Announcement, "title" | "body" | "audience"
 export interface Backend {
   demo: boolean;
   dashboard(days: number): Promise<Dashboard>;
+  /** admin → Marketing site: visits to the website and what they did. */
+  siteReport(days: number): Promise<MarketingReport>;
+  siteVisits(q: MarketingVisitsQuery): Promise<MarketingVisitsPage>;
   clubs(): Promise<Club[]>;
   club(id: string): Promise<ClubDetail>;
   updateClub(id: string, patch: { name: string; city: string }): Promise<void>;

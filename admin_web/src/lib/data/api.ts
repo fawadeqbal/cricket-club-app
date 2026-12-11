@@ -1,12 +1,12 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { hasSupabase, supabase } from "../supabase";
 import type { Backend } from "./backend";
 import { demoBackend } from "./demo-backend";
 import { supabaseBackend } from "./supabase-backend";
-import type { Club, ClubAccess } from "./types";
+import type { Club, ClubAccess, MarketingVisitsQuery } from "./types";
 
 let current: Backend | null = null;
 /** Supabase when the build has a project, otherwise the in-memory sample data. */
@@ -52,6 +52,11 @@ export const clubWide = [keys.clubs, ["club"], keys.dashboard, keys.billing, key
 
 export const useDashboard = (days: number) =>
   useQuery({ queryKey: [...keys.dashboard, days], queryFn: () => backend().dashboard(days), refetchInterval: 60_000 });
+/** admin → Marketing site. Refreshes every minute, like Vibe's. */
+export const useSiteReport = (days: number) =>
+  useQuery({ queryKey: ["site-report", days], queryFn: () => backend().siteReport(days), refetchInterval: 60_000 });
+export const useSiteVisits = (q: MarketingVisitsQuery) =>
+  useQuery({ queryKey: ["site-visits", q], queryFn: () => backend().siteVisits(q), placeholderData: keepPreviousData, refetchInterval: 60_000 });
 export const useAllClubs = () => useQuery({ queryKey: keys.clubs, queryFn: () => backend().clubs() });
 
 export function useClubs(f: { q: string; access: string[]; city: string; status: string }) {

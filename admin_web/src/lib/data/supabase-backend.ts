@@ -10,6 +10,8 @@ import type {
   BillingEvent,
   Club,
   Dashboard,
+  MarketingReport,
+  MarketingVisitsPage,
   FundGoal,
   Match,
   Member,
@@ -243,6 +245,16 @@ export function supabaseBackend(db: SupabaseClient): Backend {
   return {
     demo: false,
     dashboard: (days) => rpc("admin_dashboard", { p_days: days }) as Promise<Dashboard>,
+    siteReport: (days) => rpc("admin_site_report", { p_days: days }) as Promise<MarketingReport>,
+    siteVisits: (x) =>
+      rpc("admin_site_visits", {
+        p_days: x.days,
+        p_page: x.page,
+        p_size: x.pageSize,
+        p_did: x.did ?? null,
+        p_source: x.source ?? null,
+        p_q: x.q ?? null,
+      }) as Promise<MarketingVisitsPage>,
     clubs,
     club: async (id) => {
       const all = await clubs();
