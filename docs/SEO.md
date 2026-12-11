@@ -37,6 +37,10 @@ Add an entry to `LANDING` in `tool/public_site/landing_pages.mjs` with both `en`
 
 ## Social posts and link tags
 
-Post images for Instagram, Facebook, TikTok and YouTube Shorts come from the real screenshots in `test/shots/`: `python3 tool/promo/gen.py && node tool/promo/render.cjs` writes them to `build/promo/`. Keep every line on a post true to the screen it shows.
+Post images for Instagram, Facebook, TikTok and YouTube Shorts come from the real screenshots in `test/shots/`: `python3 tool/promo/gen.py && node tool/promo/render.cjs` writes them to `build/promo/`. Keep every line on a post true to the screen it shows. Urdu posts (`ur-*`) use `tool/promo/NotoNastaliqUrdu.ttf` (SIL Open Font License, from github.com/google/fonts).
 
 Tag every link you post so admin → Marketing site shows where visits came from, for example `https://cricket.fawadiqbal.dev/?utm_source=instagram&utm_campaign=score-kya-hai` (`utm_source` = instagram, facebook, tiktok, youtube or whatsapp). The QR code next to the home page's download button opens `/download/?utm_source=qr`, so scans from a computer screen show as their own source.
+
+## Guides
+
+`web_site/guides/` holds evergreen pages people search for and share in groups: a net run rate calculator (`guides/net-run-rate/`, the calculator is in `site.js` and uses the same ICC method as `NrrTally` in `lib/scoring/engine.dart`), how to score a match and how to run a tournament. They carry Article structured data (`"article": true` in the settings line) and are linked from the footer. Add one a month with a real angle; keep every claim about the app true.

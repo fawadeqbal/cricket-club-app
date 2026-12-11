@@ -9,7 +9,7 @@ const { join, resolve } = require('node:path');
   const dir = resolve(__dirname, '../../build/promo');
   const browser = await chromium.launch({ args: ['--allow-file-access-from-files'] });
   for (const f of readdirSync(dir).filter((f) => f.endsWith('.html'))) {
-    const size = f.startsWith('story') ? { width: 1080, height: 1920 } : { width: 1080, height: 1350 };
+    const size = /(^|-)story-/.test(f) ? { width: 1080, height: 1920 } : { width: 1080, height: 1350 };
     const page = await browser.newPage({ viewport: size });
     await page.goto('file://' + join(dir, f));
     await page.waitForTimeout(300);
