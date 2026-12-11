@@ -2546,7 +2546,7 @@ class _LatePlayerSheetState extends State<_LatePlayerSheet> {
         ? <ClubPlayer>[]
         : s.similarIn(teamId, name.text).where((p) => m.player(p.id) == null).toList();
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(context.tr('add_to_match'), style: T.h2),
         const SizedBox(height: 12),

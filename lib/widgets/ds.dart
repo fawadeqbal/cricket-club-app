@@ -1130,18 +1130,37 @@ class NumText extends StatelessWidget {
 /// A Column left at its default fills all the height it is given, and the
 /// sheet grows into a tall, mostly empty box. The width is always the
 /// sheet's full width, so centred content can't shrink it to a narrow card.
+///
+/// The sheet rides above the keyboard on its own, so [child] must not add
+/// the keyboard's height again: [KeyboardSafe] lifts it and tells what is
+/// inside that the keyboard is already out of the way.
 Future<V?> showAppSheet<V>(BuildContext context, Widget child) =>
     showModalBottomSheet<V>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom,
-        ),
+      builder: (_) => KeyboardSafe(
         child: SizedBox(width: double.infinity, child: child),
       ),
     );
+
+/// Keeps a bottom sheet above the on-screen keyboard. Put it at the top of
+/// a sheet's builder. It reads the keyboard from the sheet's own context,
+/// never from the screen that opened it: a screen's Scaffold hides the
+/// keyboard from what it holds, so its context always says 0 and the sheet
+/// would sit behind the keys. Inside, the keyboard reads as 0, so a sheet
+/// that also pads for it doesn't jump twice as high.
+class KeyboardSafe extends StatelessWidget {
+  final Widget child;
+  const KeyboardSafe({super.key, required this.child});
+  @override
+  Widget build(BuildContext context) => AnimatedPadding(
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: MediaQuery.removeViewInsets(context: context, removeBottom: true, child: child),
+      );
+}
 
 /// A short message at the bottom. [clear] is a widget that must stay
 /// usable while it shows (the scoring keypad): the message floats above it,
