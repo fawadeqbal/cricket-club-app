@@ -354,25 +354,26 @@ class StandardMatchCard extends StatelessWidget {
               const SizedBox(width: 8),
               _PhaseBadge(d, now: now),
             ]),
-            const SizedBox(height: 8),
+            // Each side row carries 2 above and below for a bigger tap area.
+            const SizedBox(height: 6),
             for (final (i, sd) in d.sides.indexed) ...[
-              if (i > 0) const SizedBox(height: 1),
+              if (i > 0) const SizedBox(height: 3),
               _SideRow(sd,
                   onTeam: links ? teamLink(context, sd.teamId, sd.unknown ? '' : sd.name) : null,
                   onScore: links && sd.score.isNotEmpty ? scorecardLink(context, d.matchId) : null),
             ],
             if (d.tags.isNotEmpty) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Wrap(spacing: 6, runSpacing: 4, children: [for (final t in d.tags) _Tag(t)]),
             ],
             if (d.phase != MatchPhase.upcoming && d.status.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 6, bottom: 10),
+                padding: const EdgeInsets.only(top: 4, bottom: 10),
                 child: Text(d.status,
                     style: T.inter(13, 600, _statusColor(d.phase)), maxLines: 2, overflow: TextOverflow.ellipsis),
               )
             else
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
           ]),
         ),
         // No ground and no date leaves the footer nothing to show.
