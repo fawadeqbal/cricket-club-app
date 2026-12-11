@@ -550,3 +550,94 @@ html[lang=ur] .facts-mini li{padding-block:2px}
 html[lang=ur] .cta-steps,html[lang=ur] .role p{line-height:2.05}
 .msg.ur-msg{font-family:var(--ur);line-height:2}
 html[lang=ur] .tag-soon{font-family:var(--ur);font-weight:400;font-size:12px;height:auto;min-height:22px;padding-block:1px 4px}
+
+/* realistic phone frame: dark body, metal edge, side buttons, punch-hole
+   camera and a soft glass reflection. <div class="ph"><div class="ph-scr"><img></div></div> */
+.ph{position:relative;border-radius:42px;padding:9px;background:linear-gradient(150deg,#3A4440 0%,#111815 22%,#0A0F0D 60%,#2A3330 100%);
+  box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.14),inset 0 0 0 4px #070B09,0 50px 90px -34px rgba(4,20,14,.65),0 22px 36px -22px rgba(4,20,14,.55)}
+.ph::before,.ph::after{content:"";position:absolute;inset-inline-end:-3px;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(90deg,#1A2220,#3B4642)}
+[dir=rtl] .ph::before,[dir=rtl] .ph::after{border-radius:3px 0 0 3px}
+.ph::before{top:20%;height:9%}
+.ph::after{top:33%;height:15%}
+.ph-scr{position:relative;border-radius:34px;overflow:hidden;background:#000;isolation:isolate}
+.ph-scr img{width:100%;aspect-ratio:600/1300;object-fit:cover;object-position:top}
+.ph-scr::before{content:"";position:absolute;z-index:2;top:9px;left:50%;width:11px;height:11px;margin-left:-5.5px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#2B3A44 0 18%,#05080A 40%);box-shadow:0 0 0 2px rgba(0,0,0,.55)}
+.ph-scr::after{content:"";position:absolute;z-index:1;inset:0;pointer-events:none;background:linear-gradient(118deg,rgba(255,255,255,.16) 0%,rgba(255,255,255,.04) 26%,rgba(255,255,255,0) 40%)}
+.ph-wide{border-radius:30px;padding:8px}
+.ph-wide::before{top:auto;bottom:-3px;inset-inline-end:auto;left:18%;width:9%;height:3px;border-radius:0 0 3px 3px}
+.ph-wide::after{top:auto;bottom:-3px;inset-inline-end:auto;left:30%;width:15%;height:3px;border-radius:0 0 3px 3px}
+.ph-wide .ph-scr{border-radius:23px}
+.ph-wide .ph-scr img{aspect-ratio:16/9}
+.ph-wide .ph-scr::before{top:50%;left:9px;margin:-5.5px 0 0}
+
+/* hero: three phones fanned out */
+.stage3{display:block;padding:0;height:620px}
+.stage3 .ph{position:absolute;top:50%}
+.stage3 .ph-c{width:234px;left:50%;transform:translate(-50%,-50%);z-index:2}
+.stage3 .ph-l,.stage3 .ph-r{width:190px;z-index:1;filter:saturate(.9) brightness(.92)}
+.stage3 .ph-l{left:50%;transform:translate(calc(-50% - 150px),-46%) rotate(-7deg)}
+.stage3 .ph-r{left:50%;transform:translate(calc(-50% + 150px),-46%) rotate(7deg)}
+.stage3 .chip-float{z-index:3}
+.stage3 .chip-b{top:22px}
+@media (max-width:960px){
+  .stage3{height:500px}
+  .stage3 .ph-c{width:196px}
+  .stage3 .ph-l,.stage3 .ph-r{width:162px}
+  .stage3 .ph-l{transform:translate(calc(-50% - 118px),-44%) rotate(-7deg)}
+  .stage3 .ph-r{transform:translate(calc(-50% + 118px),-44%) rotate(7deg)}
+  .stage3 .ph{border-radius:32px;padding:7px}
+  .stage3 .ph-scr{border-radius:26px}
+}
+@media (max-width:420px){
+  .stage3{height:440px}
+  .stage3 .ph-c{width:172px}
+  .stage3 .ph-l,.stage3 .ph-r{width:140px}
+  .stage3 .ph-l{transform:translate(calc(-50% - 100px),-44%) rotate(-7deg)}
+  .stage3 .ph-r{transform:translate(calc(-50% + 100px),-44%) rotate(7deg)}
+}
+
+/* QR code for visitors on a computer */
+.qr-card{display:none;align-items:center;gap:14px;padding:10px 16px 10px 10px;border-radius:14px;background:#fff;border:1px solid var(--line);box-shadow:var(--sh-sm);font-size:13.5px;line-height:1.45;color:var(--muted);max-width:360px}
+[dir=rtl] .qr-card{padding:10px 10px 10px 16px}
+.qr-card b{display:block;color:var(--ink);font-size:14.5px}
+.qr{width:76px;height:76px;flex:none;padding:6px;border-radius:8px;background:#fff;border:1px solid var(--line)}
+.qr svg{width:100%;height:100%}
+@media (min-width:961px) and (hover:hover){.qr-card{display:flex}}
+
+/* screen tour */
+.tour-tabs{display:flex;justify-content:center;gap:8px;margin:0 auto 40px;padding:6px;width:max-content;max-width:100%;overflow-x:auto;border-radius:999px;background:var(--soft);border:1px solid var(--line);scrollbar-width:none}
+.tour-tabs::-webkit-scrollbar{display:none}
+.tour-tabs [role=tab]{display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 16px;border:0;border-radius:999px;background:none;color:var(--ink2);font:600 14.5px/1 var(--font);white-space:nowrap;cursor:pointer;transition:background-color .15s,color .15s}
+.tour-tabs [role=tab] .i{width:17px;height:17px}
+.tour-tabs [role=tab]:hover{color:var(--ink);background:rgba(255,255,255,.7)}
+.tour-tabs [aria-selected=true]{background:var(--g700);color:#fff}
+.tour-tabs [aria-selected=true]:hover{background:var(--g700);color:#fff}
+.tour-panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:64px;align-items:center;padding:48px;border-radius:var(--r-xl);background:radial-gradient(70% 80% at 25% 100%,var(--g100) 0%,rgba(220,239,230,0) 70%),var(--soft)}
+.tour-panel+.tour-panel{margin-top:24px}
+.tour-js .tour-panel+.tour-panel{margin-top:0}
+.tour-media{display:flex;flex-direction:column;align-items:center;gap:14px}
+.tour-media .ph{width:262px}
+.tour-media-wide .ph{width:100%;max-width:520px}
+.tour-copy{display:flex;flex-direction:column;align-items:flex-start;gap:16px;max-width:480px}
+.tour-h{font-size:30px;line-height:1.2;font-weight:700;letter-spacing:-.02em}
+.tour-h .tag{vertical-align:middle;margin-inline-start:6px}
+.tour-copy p{color:var(--ink2);font-size:16.5px;line-height:1.65}
+.tour-foot{display:flex;justify-content:center;margin-top:36px}
+@media (max-width:860px){
+  .tour-tabs{justify-content:flex-start;margin-bottom:24px;width:auto;border-radius:16px}
+  .tour-panel{grid-template-columns:1fr;gap:28px;padding:28px 20px}
+  .tour-media .ph{width:236px}
+  .tour-h{font-size:24px}
+}
+html[lang=ur] .tour-h{font-size:26px;line-height:1.9;letter-spacing:0}
+html[lang=ur] .tour-copy p{line-height:2.1}
+html[lang=ur] .tour-tabs [role=tab]{height:46px;font-weight:400;font-size:15px;padding-bottom:4px}
+
+/* audience cards */
+.aud{display:flex;flex-direction:column;gap:12px;padding:26px}
+.aud .ico{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--g100);color:var(--g700)}
+.aud>p{color:var(--muted);font-size:15px;line-height:1.6}
+.aud .ticks{margin-top:4px}
+html[lang=ur] .aud>p{line-height:2.05}
+.tour-js .tour-panel{min-height:680px}
+@media (max-width:860px){.tour-js .tour-panel{min-height:0}}

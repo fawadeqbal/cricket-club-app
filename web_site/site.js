@@ -44,6 +44,39 @@
     if (none) none.hidden = any;
   });
 
+  // Screen tour: tabs switch the panel. Without this script every panel shows,
+  // one under the other, and the tab row stays hidden.
+  all('[data-tour]').forEach(function (tour) {
+    var tabs = Array.prototype.slice.call(tour.querySelectorAll('[role=tab]'));
+    var list = tour.querySelector('[role=tablist]');
+    if (!tabs.length || !list) return;
+    function pick(tab, focus) {
+      tabs.forEach(function (t) {
+        var on = t === tab, panel = doc.getElementById(t.getAttribute('aria-controls'));
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        t.tabIndex = on ? 0 : -1;
+        if (panel) panel.hidden = !on;
+      });
+      if (focus) tab.focus();
+      if (list.scrollWidth > list.clientWidth) {
+        list.scrollTo({ left: tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2, behavior: 'smooth' });
+      }
+    }
+    tabs.forEach(function (t, i) {
+      t.addEventListener('click', function () { pick(t); });
+      t.addEventListener('keydown', function (e) {
+        var d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (!d) return;
+        if (root.dir === 'rtl') d = -d;
+        e.preventDefault();
+        pick(tabs[(i + d + tabs.length) % tabs.length], true);
+      });
+    });
+    list.hidden = false;
+    tour.classList.add('tour-js');
+    pick(tabs[0]);
+  });
+
   // Live values from the admin panel.
   var CFG = window.SITE_CFG || {};
   if (!CFG.url || !CFG.key) return;

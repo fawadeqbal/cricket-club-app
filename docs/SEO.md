@@ -34,3 +34,9 @@ Technical SEO makes the site eligible; these get it ranked. Long-tail Pakistani 
 ## Adding a landing page
 
 Add an entry to `LANDING` in `tool/public_site/landing_pages.mjs` with both `en` and `ur` copy. It gets its page, hreflang, schema, sitemap entry, footer link and `llms.txt` line automatically. Keep every claim true to the app, and bump `UPDATED` when you change copy.
+
+## Social posts and link tags
+
+Post images for Instagram, Facebook, TikTok and YouTube Shorts come from the real screenshots in `test/shots/`: `python3 tool/promo/gen.py && node tool/promo/render.cjs` writes them to `build/promo/`. Keep every line on a post true to the screen it shows.
+
+Tag every link you post so admin → Marketing site shows where visits came from, for example `https://cricket.fawadiqbal.dev/?utm_source=instagram&utm_campaign=score-kya-hai` (`utm_source` = instagram, facebook, tiktok, youtube or whatsapp). The QR code next to the home page's download button opens `/download/?utm_source=qr`, so scans from a computer screen show as their own source.
