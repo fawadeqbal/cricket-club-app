@@ -114,12 +114,12 @@ function header(lang, page, have) {
 <nav class="nav" aria-label="${t.menu}">${links.map(([k, h]) => `<a href="${h}"${cur(k)}>${t[k]}</a>`).join('')}</nav>
 <div class="top-end">
 <a class="lang" href="${other}" ${otherAttr}>${icon('globe')}${t.otherLabel}</a>
-<a class="btn btn-primary btn-sm" href="download/">${icon('download', 'i-sm')}${t.download}</a>
+<a class="btn btn-primary btn-sm" href="download/" data-b="header">${icon('download', 'i-sm')}${t.download}</a>
 <button class="menu-btn" type="button" aria-expanded="false" aria-controls="mnav" aria-label="${t.menu}">${icon('menu', 'i-menu')}${icon('close', 'i-close')}</button>
 </div>
 </div>
 <nav class="mnav" id="mnav" aria-label="${t.menu}">${links.map(([k, h]) => `<a class="item" href="${h}"${cur(k)}>${t[k]}${icon('chev', 'i-dir')}</a>`).join('')}<a class="item" href="${other}" ${otherAttr}>${t.otherLabel}${icon('globe')}</a>
-<a class="btn btn-primary btn-lg btn-block" href="download/">${icon('download')}${t.dlLong}</a></nav>
+<a class="btn btn-primary btn-lg btn-block" href="download/" data-b="menu">${icon('download')}${t.dlLong}</a></nav>
 </header>`;
 }
 
@@ -131,7 +131,7 @@ function footer(lang, have) {
 <div class="wrap">
 <div class="foot-grid">
 <div class="foot-brand"><a class="brand" href="${p || './'}">${LOGO}<span class="ltr">Club Manager</span></a><p>${t.blurb}</p></div>
-<div><h2 class="foot-h">${t.product}</h2><ul><li><a href="${h('how')}">${t.how}</a></li><li><a href="${h('features')}">${t.features}</a></li><li><a href="${h('pricing')}">${t.pricing}</a></li><li><a href="download/">${t.download}</a></li></ul></div>
+<div><h2 class="foot-h">${t.product}</h2><ul><li><a href="${h('how')}">${t.how}</a></li><li><a href="${h('features')}">${t.features}</a></li><li><a href="${h('pricing')}">${t.pricing}</a></li><li><a href="download/" data-b="footer">${t.download}</a></li></ul></div>
 <div><h2 class="foot-h">${t.apps}</h2><ul>${LANDING.map((l) => `<li><a href="${p}${l.slug}/">${l[lang].nav}</a></li>`).join('')}</ul></div>
 <div><h2 class="foot-h">${t.helpH}</h2><ul><li><a href="${h('help')}">${t.help}</a></li><li><a href="${h('help')}#install">${t.install}</a></li><li><a href="${h('help')}#contact">${t.contact}</a></li></ul></div>
 <div><h2 class="foot-h">${t.legal}</h2><ul><li><a href="privacy/">${t.privacy}</a></li><li><a href="delete-data/">${t.del}</a></li><li><a href="admin/">${t.admin}</a></li></ul></div>

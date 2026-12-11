@@ -8,7 +8,7 @@ The back office for Cricket Club Manager, built on the same design system as the
 
 | Menu | Screens |
 |---|---|
-| Overview | Dashboard (active clubs, matches, new clubs, paying clubs, revenue, charts, what needs someone), Live now |
+| Overview | Dashboard (active clubs, matches, new clubs, paying clubs, revenue, charts, what needs someone), Live now, Marketing site (Vibe's website analytics: visit → download steps, notes, day by day, channels, campaigns and a tracked-link maker, landing pages, buttons, countries and cities, devices, latest visits, all visits, "See all" lists, Export JSON) |
 | Clubs | Clubs (search, filters, CSV, bulk trial), a page per club (owner, plan, members, matches, tournaments, teams, payments, billing, notes; Give Pro, trial, record a payment, edit, suspend, delete), Members (with their signed-in devices: sign out one or all, recent sign-ins), Players, Teams |
 | Cricket | Matches, Tournaments, Streams and cameras (Facebook viewers, stop a stream) |
 | Money | Payments to check (receipt, approve, reject), Billing history, Plans and prices, Payment accounts, Club fees and funds (void an entry) |
@@ -16,6 +16,10 @@ The back office for Cricket Club Manager, built on the same design system as the
 | Team | Admins (roles), Audit log |
 
 Every list is searchable, and every record can be added, changed or deleted. Roles: `owner` does everything; `billing` handles Pro, trials, payments and voiding money entries; `support` handles clubs, people, cricket, streams and announcements. Every admin sees everything. The database enforces the roles (row-level security and the `admin_*` functions in [`20261231000000_admin_panel.sql`](../supabase/migrations/20261231000000_admin_panel.sql)), and the panel shows read-only forms where a role can't change something.
+
+## Marketing site analytics
+
+The website counts its own visits, like Vibe's landing page: `web_site/site.js` sends a page view, each press of a Download or Google Play button (named by `data-b`) and time on the site to `site_track()` in Supabase. No cookies and no third parties; a random visitor id and the current visit stay in the visitor's browser. Bots, link previews and `?notrack=1` browsers (the **Ignore my visits** button) are not counted. Where a visit came from, the device and the bot check are worked out in the database ([`20270102000000_site_analytics.sql`](../supabase/migrations/20270102000000_site_analytics.sql), tested in `supabase/tests/site_analytics_test.sql`); the panel reads `admin_site_report()` and `admin_site_visits()`.
 
 ## How it runs
 

@@ -3,6 +3,7 @@ import {
   Building2,
   CalendarDays,
   CreditCard,
+  Download,
   FileClock,
   Globe,
   Layers,
@@ -46,6 +47,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/", label: "Dashboard", icon: LayoutDashboard },
       { href: "/live", label: "Live now", icon: Radio, badge: "liveNow" },
+      { href: "/marketing", label: "Marketing site", icon: Globe },
     ],
   },
   {
@@ -79,7 +81,7 @@ export const NAV: NavGroup[] = [
     label: "Operations",
     items: [
       { href: "/announcements", label: "Announcements", icon: Megaphone },
-      { href: "/website", label: "Website and download", icon: Globe },
+      { href: "/website", label: "Website and download", icon: Download },
       { href: "/settings", label: "Settings", icon: Settings },
     ],
   },

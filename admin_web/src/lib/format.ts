@@ -20,6 +20,15 @@ export const format = {
   /** "3 hours ago" or "in 2 days", whichever side of now it is. */
   relative: (iso: string | null | undefined) =>
     !iso ? "—" : new Date(iso).getTime() > Date.now() ? `in ${formatDistanceToNowStrict(new Date(iso))}` : `${formatDistanceToNowStrict(new Date(iso))} ago`,
+  /** 45 → "45s", 135 → "2m 15s", 4000 → "1h 6m" */
+  duration: (seconds: number | null | undefined) => {
+    if (seconds == null) return "—";
+    const s = Math.round(seconds);
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}m ${s % 60}s`;
+    return `${Math.floor(m / 60)}h ${m % 60}m`;
+  },
   /** "TRIAL_EXTENDED" → "Trial extended" */
   enum: (v: string | null | undefined) =>
     v
