@@ -12,6 +12,7 @@ import '../config/env.dart';
 import '../data/app_state.dart';
 import '../l10n/strings.dart';
 import '../models/models.dart';
+import '../services/app_links.dart';
 import '../services/export_service.dart';
 import '../theme/tokens.dart';
 import '../widgets/ds.dart';
@@ -75,7 +76,11 @@ class _ShareSheet extends StatelessWidget {
     final isPublic = isMatch ? m.isPublic : t!.isPublic;
     final link = publicLink(isMatch ? 'm' : 't', id);
     final canShare = isPublic && s.connected;
-    final text = isMatch ? matchShareText(context, m) : context.tr('share_msg_t', {'name': t!.name, 'url': link});
+    // The page link first (WhatsApp previews the first link), then the app.
+    final text = withAppLink(
+        s.lang,
+        isMatch ? matchShareText(context, m) : context.tr('share_msg_t', {'name': t!.name, 'url': link}),
+        isMatch ? 'match_share' : 'tournament_share');
 
     void setPublic(bool v) {
       if (isMatch) {

@@ -5,8 +5,10 @@ import 'package:provider/provider.dart';
 import '../links.dart' show showPlayerPeek;
 import '../../data/app_state.dart';
 import '../../data/seed.dart' show newId;
+import '../../data/supabase_repository.dart' show SupabaseAuth;
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
+import '../../services/app_links.dart';
 import '../../services/export_service.dart';
 import '../../stats/stats.dart';
 import '../../theme/tokens.dart';
@@ -283,7 +285,15 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
       case 'edit':
         await showAppSheet(context, EditPlayerSheet(player: cp));
       case 'invite':
-        final msg = context.trr('invite_msg', {'name': cp.name, 'club': s.club.name});
+        // The club's join code too, when the club is on the server.
+        final code = s.connected ? await SupabaseAuth.inviteCode(s.club.id).catchError((_) => null) : null;
+        if (!mounted) return;
+        final msg = context.trr('invite_msg', {
+          'name': cp.name,
+          'club': s.club.name,
+          'code': code == null || code.isEmpty ? '' : context.trr('invite_msg_code', {'code': code}),
+          'url': downloadLink('player_invite'),
+        });
         await ExportService.whatsapp(msg, phone: cp.phone ?? s.member(cp.memberId)?.phone);
       case 'member':
         final phone = TextEditingController(text: cp.phone ?? '');

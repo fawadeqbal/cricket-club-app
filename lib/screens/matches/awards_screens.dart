@@ -6,6 +6,7 @@ import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../public/share_sheet.dart';
+import '../../services/app_links.dart';
 import '../../services/export_service.dart';
 import '../../stats/stats.dart';
 import '../../theme/tokens.dart';
@@ -507,7 +508,8 @@ class AwardCardScreen extends StatelessWidget {
             child: FilledButton.icon(
               icon: const Icon(Icons.share),
               onPressed: () async {
-                final text = pomId == null ? m.result : '${context.trr('player_of_match')}: $name · ${m.result}';
+                final text = withAppLink(context.read<AppState>().lang,
+                    pomId == null ? m.result : '${context.trr('player_of_match')}: $name · ${m.result}', 'result_card');
                 final f = await ExportService.save(await ExportService.widgetPng(cardKey), file);
                 await ExportService.shareFile(f, mime: 'image/png', text: text);
               },

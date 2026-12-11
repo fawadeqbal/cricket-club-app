@@ -8,6 +8,7 @@ import '../../data/app_state.dart';
 import '../../data/supabase_repository.dart';
 import '../../l10n/strings.dart';
 import '../../live/sponsors.dart';
+import '../../services/app_links.dart';
 import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
@@ -75,7 +76,8 @@ class MoreScreen extends StatelessWidget {
                 final code = await SupabaseAuth.inviteCode(s.club.id);
                 if (code != null) {
                   await ExportService.whatsapp(
-                      translate(s.lang, 'invite_text', {'club': s.club.name, 'code': code}));
+                      translate(s.lang, 'invite_text',
+                          {'club': s.club.name, 'code': code, 'url': downloadLink('member_invite')}));
                 }
               },
             ),

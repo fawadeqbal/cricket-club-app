@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
+import '../../services/app_links.dart';
 import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
@@ -150,8 +151,12 @@ class _CodeCard extends StatelessWidget {
                 style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: C.g700),
                 icon: const Icon(Icons.chat_outlined, size: 18),
                 label: Text(context.tr('inv_share')),
-                onPressed: () => ExportService.whatsapp(
-                    context.trr('inv_share_text', {'club': club, 'code': r.code, 'p': r.discountPct})),
+                onPressed: () => ExportService.whatsapp(context.trr('inv_share_text', {
+                  'club': club,
+                  'code': r.code,
+                  'p': r.discountPct,
+                  'url': inviteLink(r.code, context.read<AppState>().lang),
+                })),
               ),
             ),
           ]),

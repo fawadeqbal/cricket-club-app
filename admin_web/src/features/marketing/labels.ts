@@ -23,6 +23,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   linkedin: "LinkedIn",
   email: "E-mail",
   play: "Google Play",
+  app: "Shared from the app",
   direct: "Direct / typed",
 };
 export const sourceLabel = (s: string) => SOURCE_LABELS[s] ?? s;
@@ -34,6 +35,7 @@ export const MEDIUM_LABELS: Record<string, string> = {
   ai: "AI chat",
   referral: "Other site",
   email: "E-mail",
+  share: "App share",
   direct: "Direct",
 };
 export const mediumLabel = (m: string) => MEDIUM_LABELS[m] ?? m;
@@ -57,6 +59,8 @@ export const BUTTON_LABELS: Record<string, string> = {
   pricing_bottom: "Pricing bottom · Download for Android",
   download_again: "Download page · Download again",
   download_play: "Download page · Get it on Google Play",
+  invite_download: "Invite page · Download free for Android",
+  invite_play: "Invite page · Get it on Google Play",
 };
 /** Not a button: the download page starting the APK by itself. */
 export const AUTO_BUTTONS = new Set(["download_auto"]);

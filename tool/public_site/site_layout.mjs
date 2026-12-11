@@ -90,6 +90,7 @@ export const WORDS = {
 export const BOTH = {
   home: ['', 'ur/'], how: ['how-it-works/', 'ur/how-it-works/'], features: ['features/', 'ur/features/'],
   pricing: ['pricing/', 'ur/pricing/'], help: ['help/', 'ur/help/'],
+  invite: ['invite/', 'ur/invite/'],
   ...LANDING_BOTH,
 };
 const NAV = ['how', 'features', 'pricing', 'help'];

@@ -6,6 +6,7 @@ import '../../public/share_sheet.dart';
 import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
+import '../../services/app_links.dart';
 import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
@@ -138,7 +139,7 @@ Future<void> shareScorecard(BuildContext context, MatchRecord m) async {
   );
   if (!context.mounted) return;
   if (choice == 'wa') {
-    await ExportService.whatsapp(text.toString());
+    await ExportService.whatsapp(withAppLink(context.read<AppState>().lang, text.toString(), 'scorecard'));
   } else if (choice == 'pdf' && await requirePro(context, 'exports')) {
     final f = await ExportService.save(
         await ExportService.scorecardPdf(m), 'scorecard_${m.teamA}_v_${m.teamB}.pdf'.replaceAll(' ', '_'));
