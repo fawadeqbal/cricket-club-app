@@ -312,16 +312,33 @@ class _SwipeRowState extends State<SwipeRow> with SingleTickerProviderStateMixin
 
 /// Deletes a row at once and shows Undo for five seconds. The delete is
 /// saved only when the Undo goes away, so Undo leaves nothing behind.
-void deleteWithUndo(BuildContext context, DeleteKind kind, String id, String name) {
+void deleteWithUndo(BuildContext context, DeleteKind kind, String id, String name, {Future<void> Function()? before}) {
+  final s = context.read<AppState>();
+  undoable(
+    context,
+    translate(s.lang, 'sw_deleted', {'name': name}),
+    hide: () => s.hideRow(kind, id),
+    commit: () async {
+      if (before != null) await before();
+      await s.commitDelete(kind, id);
+    },
+  );
+}
+
+/// The one Undo for the whole app: [hide] takes the thing away on the
+/// phone at once and gives back what puts it back; [commit] runs only when
+/// the five-second Undo goes away without being pressed.
+void undoable(BuildContext context, String message,
+    {required VoidCallback Function() hide, required Future<void> Function() commit}) {
   final s = context.read<AppState>();
   final messenger = ScaffoldMessenger.of(context);
-  final restore = s.hideRow(kind, id);
+  final restore = hide();
   var undone = false;
   messenger.hideCurrentSnackBar();
   messenger
       .showSnackBar(
         SnackBar(
-          content: Text(translate(s.lang, 'sw_deleted', {'name': name})),
+          content: Text(message),
           duration: const Duration(seconds: 5),
           // Goes by itself even with its Undo button, so the delete is saved.
           persist: false,
@@ -336,7 +353,7 @@ void deleteWithUndo(BuildContext context, DeleteKind kind, String id, String nam
       )
       .closed
       .then((_) {
-        if (!undone) s.commitDelete(kind, id);
+        if (!undone) commit();
       });
 }
 

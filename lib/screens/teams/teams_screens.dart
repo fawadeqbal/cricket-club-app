@@ -10,6 +10,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import '../../widgets/picture_sheet.dart';
 import '../../widgets/pro_gate.dart';
 import '../../widgets/swipe_row.dart';
@@ -99,15 +100,13 @@ class TeamsScreen extends StatelessWidget {
       );
     }
 
-    return Scaffold(
+    return FabScroll(child: Scaffold(
       appBar: AppBar(title: Text(context.tr('teams'))),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: AutoFab(
         heroTag: 'new_team',
-        backgroundColor: C.g700,
-        foregroundColor: Colors.white,
+        icon: Icons.add,
+        label: context.tr('new_team'),
         onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NewTeamScreen())),
-        icon: const Icon(Icons.add),
-        label: Text(context.tr('new_team')),
       ),
       body: ListView(padding: Insets.fabList, children: [
         if (own.isNotEmpty) ...[
@@ -125,7 +124,7 @@ class TeamsScreen extends StatelessWidget {
         else
           ListGroup(children: [for (final t in others) row(t)]),
       ]),
-    );
+    ));
   }
 }
 
@@ -181,7 +180,7 @@ Future<void> editTeamSheet(BuildContext context, Team t) async {
 Future<void> deleteTeam(BuildContext context, Team t) async {
   final ok = await confirmDelete(context,
       title: context.trr('sw_del_team_t'), body: context.trr('sw_del_team_b', {'name': t.name}));
-  if (ok && context.mounted) await context.read<AppState>().commitDelete(DeleteKind.team, t.id);
+  if (ok && context.mounted) deleteWithUndo(context, DeleteKind.team, t.id, t.name);
 }
 
 /// A player row in a squad list: swipe right to edit, left to delete or

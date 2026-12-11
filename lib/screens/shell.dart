@@ -1,11 +1,17 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
+import 'package:quick_actions/quick_actions.dart';
 import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
+import '../models/models.dart';
 import '../l10n/strings.dart';
 import '../widgets/touch.dart';
 import 'home/home_screen.dart';
 import 'matches/matches_screen.dart';
+import 'matches/scoring_screen.dart';
+import 'money/add_entry_screen.dart';
 import 'money/ledger_screen.dart';
 import 'more/more_screen.dart';
 import 'more/security_screen.dart';
@@ -38,6 +44,49 @@ class _ShellState extends State<Shell> {
     }
   }
 
+  // ---------------------------------------------------------- icon shortcuts
+
+  /// Long press the app icon: Score live match, Add money entry, New match.
+  final _shortcuts = const QuickActions();
+  String? _shortcutLang;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_shortcutsOn) _shortcuts.initialize(_onShortcut);
+  }
+
+  static bool get _shortcutsOn => Platform.isAndroid && !Platform.environment.containsKey('FLUTTER_TEST');
+
+  void _setShortcuts(String lang) {
+    if (!_shortcutsOn || _shortcutLang == lang) return;
+    _shortcutLang = lang;
+    _shortcuts.setShortcutItems([
+      ShortcutItem(type: 'score_live', localizedTitle: translate(lang, 'sc_score'), icon: 'ic_shortcut_live'),
+      ShortcutItem(type: 'add_entry', localizedTitle: translate(lang, 'sc_add_entry'), icon: 'ic_shortcut_add'),
+      ShortcutItem(type: 'new_match', localizedTitle: translate(lang, 'sc_new_match'), icon: 'ic_shortcut_match'),
+    ]);
+  }
+
+  void _onShortcut(String type) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final s = context.read<AppState>();
+      switch (type) {
+        case 'add_entry':
+          go(1);
+          Navigator.push(context, MaterialPageRoute(builder: (_) => const AddEntryScreen()));
+        case 'new_match':
+          go(2);
+          MatchesScreen.add(context);
+        case 'score_live':
+          final live = s.data.matches.where((m) => m.status == MatchStatus.live).firstOrNull;
+          go(2);
+          if (live != null) Navigator.push(context, MaterialPageRoute(builder: (_) => ScoringScreen(matchId: live.id)));
+      }
+    });
+  }
+
   @override
   void dispose() {
     for (final c in _scroll) {
@@ -65,7 +114,9 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    _maybeAsk(context.watch<AppState>());
+    final app = context.watch<AppState>();
+    _maybeAsk(app);
+    _setShortcuts(app.lang);
     return Scaffold(
       body: IndexedStack(index: index, children: [
         for (final (i, tab) in const [

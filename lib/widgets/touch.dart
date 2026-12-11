@@ -42,7 +42,7 @@ class _PressScaleState extends State<PressScale> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.enabled) return widget.child;
+    if (!widget.enabled || (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) return widget.child;
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (e) {

@@ -73,5 +73,14 @@ Future<void> voidEntryAsking(BuildContext context, MoneyEntry e) async {
     content: TextField(controller: reason, decoration: InputDecoration(hintText: context.trr('void_reason'))),
     yes: context.trr('void'),
   );
-  if (ok && context.mounted) await context.read<AppState>().voidEntry(e, reason.text.trim());
+  if (!ok || !context.mounted) return;
+  final s = context.read<AppState>();
+  await s.voidEntry(e, reason.text.trim());
+  if (!context.mounted) return;
+  toast(context, context.trr('mo_voided', {'name': e.partyName}), action: context.trr('undo'), onAction: () {
+    e
+      ..voided = false
+      ..voidReason = null;
+    s.saveEntry(e);
+  });
 }

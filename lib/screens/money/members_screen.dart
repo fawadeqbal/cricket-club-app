@@ -9,6 +9,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import '../../widgets/picture_sheet.dart';
 import '../../widgets/swipe_row.dart';
 import '../../widgets/pro_gate.dart';
@@ -466,6 +467,7 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
         date: DateTime.now(),
       ));
     }
+    if (mounted) showSavedTick(context, label: translate(s.lang, 'mo_saved'), sub: m.name);
     nav.pop();
     if (_adding) {
       messenger.showSnackBar(SnackBar(
@@ -492,7 +494,7 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
 Future<void> deleteMember(BuildContext context, Member m) async {
   final ok = await confirmDelete(context,
       title: context.trr('sw_del_member_t'), body: context.trr('sw_del_member_b', {'name': m.name}));
-  if (ok && context.mounted) await context.read<AppState>().commitDelete(DeleteKind.member, m.id);
+  if (ok && context.mounted) deleteWithUndo(context, DeleteKind.member, m.id, m.name);
 }
 
 Widget _lockIfFull(bool full, Widget fab) => full ? ProLocked.button(child: fab) : fab;
