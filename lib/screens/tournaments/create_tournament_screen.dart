@@ -151,7 +151,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
   Future<bool> _planAllows({required bool teamsToo}) async {
     final s = context.read<AppState>();
     final most = s.plan.maxTournamentTeams;
-    if (teamsToo && most != null && teams.length > most && !await requirePro(context)) return false;
+    if (teamsToo && most != null && teams.length > most && !await requirePro(context, null, 'teams')) return false;
     if (!mounted) return false;
     if (_needsBrackets && !await requirePro(context, 'brackets')) return false;
     return mounted;
@@ -449,7 +449,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
             Row(children: [
               Icon(_formatIcons[f], color: on ? C.g700 : C.g600, size: 26),
               const Spacer(),
-              if (on) const Icon(Icons.check_circle, color: C.g700, size: 22) else if (pro) const StatusBadge.pro(),
+              if (on) const Icon(Icons.check_circle, color: C.g700, size: 22) else if (pro) const ProTag(feature: 'brackets'),
             ]),
             const SizedBox(height: 8),
             Text(context.tr('fmt_$f'), style: T.inter(15, 700, C.ink)),
@@ -656,7 +656,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Row(children: [
-            const StatusBadge.pro(),
+            const ProTag(feature: 'brackets'),
             const SizedBox(width: 8),
             Expanded(child: Text(context.tr('t_groups_pro'), style: T.help)),
           ]),

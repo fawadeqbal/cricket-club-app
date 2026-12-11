@@ -8,6 +8,7 @@ import '../../models/models.dart';
 import '../../services/weather.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/pro_gate.dart';
 import '../../widgets/match_card.dart';
 import '../matches/scoring_screen.dart';
 import '../money/add_entry_screen.dart';
@@ -157,7 +158,7 @@ class HomeScreen extends StatelessWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
                       Expanded(child: Text(g.title, style: T.title)),
-                      const StatusBadge.pro(),
+                      const ProTag(feature: 'fund_goals'),
                     ]),
                     const SizedBox(height: 8),
                     ProgressBar(s.goalRaised(g) / g.target),

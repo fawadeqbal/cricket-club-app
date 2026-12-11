@@ -38,6 +38,9 @@ export const keys = {
   billing: ["billing"] as const,
   plans: ["plans"] as const,
   payInfo: ["payInfo"] as const,
+  promos: ["promos"] as const,
+  referrals: ["referrals"] as const,
+  referralSettings: ["referralSettings"] as const,
   transactions: ["transactions"] as const,
   goals: ["goals"] as const,
   announcements: ["announcements"] as const,
@@ -80,6 +83,9 @@ export const useStreams = () => useQuery({ queryKey: keys.streams, queryFn: () =
 export const usePayments = () => useQuery({ queryKey: keys.payments, queryFn: () => backend().payments(), refetchInterval: 60_000 });
 export const useBilling = () => useQuery({ queryKey: keys.billing, queryFn: () => backend().billing() });
 export const usePlans = () => useQuery({ queryKey: keys.plans, queryFn: () => backend().plans() });
+export const usePromoCodes = () => useQuery({ queryKey: keys.promos, queryFn: () => backend().promoCodes() });
+export const useReferrals = () => useQuery({ queryKey: keys.referrals, queryFn: () => backend().referrals() });
+export const useReferralSettings = () => useQuery({ queryKey: keys.referralSettings, queryFn: () => backend().referralSettings() });
 export const usePayInfo = () => useQuery({ queryKey: keys.payInfo, queryFn: () => backend().payInfo() });
 export const useTransactions = () => useQuery({ queryKey: keys.transactions, queryFn: () => backend().transactions() });
 export const useGoals = () => useQuery({ queryKey: keys.goals, queryFn: () => backend().fundGoals() });

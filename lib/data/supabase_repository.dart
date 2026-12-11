@@ -630,12 +630,20 @@ class SupabaseRepository extends Repository {
 
   @override
   Future<List<PaymentRequest>> loadPayments() async {
-    final rows = await db
+    Future<List<Map<String, dynamic>>> load(String cols) => db
         .from('payment_requests')
-        .select('id, period, status, amount_pkr, method, payer_name, reject_reason, created_at, pro_until')
+        .select(cols)
         .eq('club_id', clubId)
         .order('created_at', ascending: false)
         .limit(20);
+    const base = 'id, period, status, amount_pkr, method, payer_name, reject_reason, created_at, pro_until';
+    List<Map<String, dynamic>> rows;
+    try {
+      rows = await load('$base, list_price_pkr, discount_pkr, code');
+    } on PostgrestException {
+      // A database without promo codes yet (the app can ship first).
+      rows = await load(base);
+    }
     return rows.map(PaymentRequest.fromJson).toList();
   }
 
@@ -682,6 +690,7 @@ class SupabaseRepository extends Repository {
     required String payerNumber,
     required List<int> receipt,
     required String receiptExt,
+    String code = '',
   }) async {
     final ext = receiptExt.toLowerCase().replaceAll('.', '');
     final path = '$clubId/${const Uuid().v4()}.${ext.isEmpty ? 'jpg' : ext}';
@@ -697,7 +706,44 @@ class SupabaseRepository extends Repository {
       'p_payer_name': payerName,
       'p_payer_number': payerNumber,
       'p_receipt_path': path,
+      if (code.trim().isNotEmpty) 'p_code': code.trim(),
     });
+  }
+
+  @override
+  Future<ProQuote> quotePro(String period, String code, PlanLimits pro) async {
+    final Object? r;
+    try {
+      r = await db.rpc('quote_pro', params: {'p_club': clubId, 'p_period': period, 'p_code': code.trim()});
+    } on PostgrestException catch (e) {
+      // A database without promo codes yet: the plan price, no codes.
+      if (e.code != 'PGRST202') rethrow;
+      if (code.trim().isNotEmpty) throw const CodeError('Codes are not available yet.');
+      return ProQuote(period: period, list: period == 'year' ? pro.priceYear : pro.priceMonth);
+    }
+    final j = Map<String, dynamic>.from(r as Map);
+    // A code that can't be used comes back as a message (the server counts
+    // wrong codes, so it doesn't raise).
+    if (j['error'] != null) throw CodeError('${j['error']}');
+    return ProQuote.fromJson(j);
+  }
+
+  @override
+  Future<Club?> redeemPromoDays(String code) async {
+    await db.rpc('redeem_promo_days', params: {'p_club': clubId, 'p_code': code.trim()});
+    return reloadClub();
+  }
+
+  @override
+  Future<List<BillingEvent>> loadBillingHistory() async {
+    final rows = await db.rpc('club_billing_history', params: {'p_club': clubId}) as List;
+    return [for (final r in rows) BillingEvent.fromJson(Map<String, dynamic>.from(r as Map))];
+  }
+
+  @override
+  Future<ReferralInfo?> loadReferrals() async {
+    final r = await db.rpc('club_referrals', params: {'p_club': clubId});
+    return r == null ? null : ReferralInfo.fromJson(Map<String, dynamic>.from(r as Map));
   }
 
   @override

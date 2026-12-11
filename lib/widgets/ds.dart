@@ -919,6 +919,8 @@ class AppMenuItem<V> {
   final bool enabled;
   /// A thin line above this row, to group it apart.
   final bool dividerAbove;
+  /// A tag after the name, such as the Pro lock.
+  final Widget? badge;
   const AppMenuItem({
     required this.value,
     required this.icon,
@@ -928,6 +930,7 @@ class AppMenuItem<V> {
     this.danger = false,
     this.enabled = true,
     this.dividerAbove = false,
+    this.badge,
   });
 }
 
@@ -986,6 +989,7 @@ class AppMenuButton<V> extends StatelessWidget {
                     style: T.inter(12, 400, it.enabled ? C.muted : C.disabledFg)),
             ]),
           ),
+          if (it.badge != null) ...[const SizedBox(width: 8), it.badge!],
           if (it.on != null) ...[
             const SizedBox(width: 10),
             Semantics(

@@ -196,8 +196,8 @@ class PayInfo {
 
 /// A payment the club sent for the admin to check.
 class PaymentRequest {
-  final String id, period, status, method, payerName, rejectReason;
-  final int amount;
+  final String id, period, status, method, payerName, rejectReason, code;
+  final int amount, listPrice, discount;
   final DateTime createdAt;
   final DateTime? proUntil;
   const PaymentRequest({
@@ -210,8 +210,13 @@ class PaymentRequest {
     this.payerName = '',
     this.rejectReason = '',
     this.proUntil,
-  });
+    this.code = '',
+    int? listPrice,
+    this.discount = 0,
+  }) : listPrice = listPrice ?? amount;
   bool get pending => status == 'pending';
+  bool get approved => status == 'approved';
+  bool get rejected => status == 'rejected';
   factory PaymentRequest.fromJson(Map<String, dynamic> j) => PaymentRequest(
         id: _s(j['id']),
         period: _s(j['period']),
@@ -222,6 +227,97 @@ class PaymentRequest {
         rejectReason: _s(j['reject_reason']),
         createdAt: _d(j['created_at']),
         proUntil: j['pro_until'] == null ? null : _d(j['pro_until']),
+        code: _s(j['code']),
+        listPrice: j['list_price_pkr'] == null ? null : _i(j['list_price_pkr']),
+        discount: _i(j['discount_pkr']),
+      );
+}
+
+/// Why a promo or invite code can't be used, in words for the club.
+class CodeError implements Exception {
+  final String message;
+  const CodeError(this.message);
+  @override
+  String toString() => message;
+}
+
+/// The price of Pro for one plan and code, as the server works it out.
+/// [kind] is none, promo or referral; a promo of [promoKind] days gives
+/// [days] of Pro with nothing to pay.
+class ProQuote {
+  final String period, code, kind, promoKind, label;
+  final int list, discount, amount, days;
+  const ProQuote({
+    required this.period,
+    required this.list,
+    this.discount = 0,
+    int? amount,
+    this.code = '',
+    this.kind = 'none',
+    this.promoKind = '',
+    this.days = 0,
+    this.label = '',
+  }) : amount = amount ?? list - discount;
+  bool get freeDays => promoKind == 'days';
+  bool get hasDiscount => discount > 0 && !freeDays;
+  factory ProQuote.fromJson(Map<String, dynamic> j) => ProQuote(
+        period: _s(j['period']),
+        list: _i(j['list']),
+        discount: _i(j['discount']),
+        amount: _i(j['amount']),
+        code: _s(j['code']),
+        kind: _s(j['kind']).isEmpty ? 'none' : _s(j['kind']),
+        promoKind: _s(j['promo_kind']),
+        days: _i(j['days']),
+        label: _s(j['label']),
+      );
+}
+
+/// One line of the club's plan history that isn't a payment: the trial,
+/// free days from a code, a referral reward, or a change by the admin.
+class BillingEvent {
+  final String kind, note;
+  final int amount;
+  final DateTime at;
+  const BillingEvent({required this.kind, required this.at, this.note = '', this.amount = 0});
+  factory BillingEvent.fromJson(Map<String, dynamic> j) =>
+      BillingEvent(kind: _s(j['kind']), note: _s(j['note']), amount: _i(j['amount_pkr']), at: _d(j['at']));
+}
+
+/// A club invited with this club's code.
+class InvitedClub {
+  final String name;
+  final DateTime at;
+  final bool paid;
+  final int days;
+  const InvitedClub({required this.name, required this.at, this.paid = false, this.days = 0});
+}
+
+/// The club's invite code and what it earned.
+class ReferralInfo {
+  final String code;
+  final bool on;
+  final int rewardDays, discountPct, daysEarned;
+  final List<InvitedClub> invited;
+  const ReferralInfo({
+    this.code = '',
+    this.on = true,
+    this.rewardDays = 30,
+    this.discountPct = 10,
+    this.daysEarned = 0,
+    this.invited = const [],
+  });
+  factory ReferralInfo.fromJson(Map<String, dynamic> j) => ReferralInfo(
+        code: _s(j['code']),
+        on: j['on'] != false,
+        rewardDays: _i(j['reward_days']),
+        discountPct: _i(j['discount_pct']),
+        daysEarned: _i(j['days_earned']),
+        invited: [
+          for (final x in (j['invited'] as List? ?? const []))
+            if (x is Map)
+              InvitedClub(name: _s(x['name']), at: _d(x['at']), paid: x['paid'] == true, days: _i(x['days'])),
+        ],
       );
 }
 

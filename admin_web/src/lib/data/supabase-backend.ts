@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { format } from "@/lib/format";
 
 import type { Backend } from "./backend";
+import { promoSummary } from "./promo";
 import type {
   Admin,
   AdminAction,
@@ -17,6 +18,8 @@ import type {
   Member,
   Payment,
   Plan,
+  PromoCode,
+  Referral,
   Player,
   Stream,
   Team,
@@ -158,6 +161,9 @@ const toTournament = (r: Row): Tournament => ({
   ballType: s(r.ball_type),
 });
 
+/** Payments with the club's name and the name of the club whose invite code was used. */
+const PAYMENT_COLS = "*, clubs!payment_requests_club_id_fkey(name), referrer:clubs!payment_requests_referrer_club_id_fkey(name)";
+
 const toPayment = (r: Row): Payment => ({
   id: r.id,
   clubId: r.club_id,
@@ -173,6 +179,11 @@ const toPayment = (r: Row): Payment => ({
   createdAt: r.created_at,
   decidedAt: r.decided_at,
   receiptPath: s(r.receipt_path),
+  listPrice: r.list_price_pkr == null ? n(r.amount_pkr) : n(r.list_price_pkr),
+  discount: n(r.discount_pkr),
+  code: s(r.code),
+  referrerName: s(r.referrer?.name),
+  reviewNotes: Array.isArray(r.review_notes) ? r.review_notes.map(s) : [],
 });
 
 const toBilling = (r: Row): BillingEvent => ({
@@ -263,7 +274,7 @@ export function supabaseBackend(db: SupabaseClient): Backend {
       const [members, matches, payments, tournaments, billing, teams] = await Promise.all([
         q(db.from("club_members").select("*, clubs(name)").eq("club_id", id).order("name")),
         q(db.from("matches").select(MATCH_COLS).eq("club_id", id).order("starts_at", { ascending: false }).limit(300)),
-        q(db.from("payment_requests").select("*, clubs(name)").eq("club_id", id).order("created_at", { ascending: false })),
+        q(db.from("payment_requests").select(PAYMENT_COLS).eq("club_id", id).order("created_at", { ascending: false })),
         q(db.from("tournaments").select(TOURNAMENT_COLS).eq("club_id", id).order("start_date", { ascending: false })),
         q(db.from("billing_events").select("*, clubs(name)").eq("club_id", id).order("at", { ascending: false }).limit(200)),
         q(db.from("teams").select("*, clubs(name), players(count)").eq("club_id", id).order("name")),
@@ -446,7 +457,7 @@ export function supabaseBackend(db: SupabaseClient): Backend {
       })),
     stopStream: (id) => rpc("admin_stop_stream", { p_id: id }),
 
-    payments: async () => (await q(db.from("payment_requests").select("*, clubs(name)").order("created_at", { ascending: false }).limit(LIMIT))).map(toPayment),
+    payments: async () => (await q(db.from("payment_requests").select(PAYMENT_COLS).order("created_at", { ascending: false }).limit(LIMIT))).map(toPayment),
     decidePayment: (id, approve, reason) => rpc("admin_decide_payment", { p_id: id, p_approve: approve, p_reason: reason }),
     receiptUrl: async (path) => {
       if (!path) return null;
@@ -511,6 +522,92 @@ export function supabaseBackend(db: SupabaseClient): Backend {
       );
       if (!rows.length) throw Object.assign(new Error("Only an owner can change payment accounts."), { status: 403 });
       await log("settings.pay_accounts", { type: "settings", id: "pay", name: "Payment accounts" }, format.count(p.methods.length, "account"));
+    },
+    promoCodes: async () => {
+      const [rows, uses] = await Promise.all([
+        q(db.from("promo_codes").select("*").order("created_at", { ascending: false })),
+        rpc("admin_promo_uses").catch(() => [] as Row[]),
+      ]);
+      const by = new Map((uses as Row[]).map((u) => [u.promo_id, u]));
+      return rows.map((r): PromoCode => ({
+        id: r.id,
+        code: s(r.code),
+        kind: r.kind,
+        value: n(r.value),
+        appliesTo: r.applies_to,
+        firstPaymentOnly: !!r.first_payment_only,
+        maxUses: r.max_uses == null ? null : n(r.max_uses),
+        expiresAt: r.expires_at,
+        active: !!r.active,
+        note: s(r.note),
+        createdAt: r.created_at,
+        used: n(by.get(r.id)?.used),
+        pending: n(by.get(r.id)?.pending),
+        given: n(by.get(r.id)?.discount_pkr),
+      }));
+    },
+    savePromo: async (p) => {
+      const code = p.code.trim().toUpperCase();
+      const id = await save("promo_codes", p.id, {
+        code,
+        kind: p.kind,
+        value: p.value,
+        applies_to: p.appliesTo,
+        first_payment_only: p.firstPaymentOnly,
+        max_uses: p.maxUses,
+        expires_at: p.expiresAt,
+        active: p.active,
+        note: p.note.trim(),
+      });
+      await log(p.id ? "promo.update" : "promo.add", { type: "promo", id, name: code }, promoSummary(p));
+    },
+    deletePromo: async (id) => {
+      const r = await q<Row | null>(db.from("promo_codes").select("code").eq("id", id).maybeSingle());
+      await del("promo_codes", id);
+      await log("promo.delete", { type: "promo", id, name: s(r?.code) }, "");
+    },
+    referrals: async () =>
+      ((await rpc("admin_referrals")) as Row[]).map((r): Referral => ({
+        id: r.id,
+        referrerId: r.referrer_id,
+        referrerName: s(r.referrer_name),
+        referredId: r.referred_id,
+        referredName: s(r.referred_name),
+        status: r.status,
+        discount: n(r.discount_pkr),
+        rewardDays: r.reward_days == null ? null : n(r.reward_days),
+        at: r.at,
+      })),
+    referralSettings: async () => {
+      const r = await q<Row | null>(
+        db.from("app_settings").select("referrals_on, referral_reward_days, referral_discount_pct, referral_max_per_year").eq("id", 1).maybeSingle(),
+      );
+      return {
+        on: r?.referrals_on !== false,
+        rewardDays: n(r?.referral_reward_days ?? 30),
+        discountPct: n(r?.referral_discount_pct ?? 10),
+        maxPerYear: n(r?.referral_max_per_year ?? 12),
+      };
+    },
+    saveReferralSettings: async (v) => {
+      const rows = await q(
+        db
+          .from("app_settings")
+          .update({
+            referrals_on: v.on,
+            referral_reward_days: v.rewardDays,
+            referral_discount_pct: v.discountPct,
+            referral_max_per_year: v.maxPerYear,
+          })
+          .eq("id", 1)
+          .select("id"),
+      );
+      if (!rows.length) throw Object.assign(new Error("Only an owner can change invite rewards."), { status: 403 });
+      await log(
+        "settings.referrals",
+        { type: "settings", id: "referrals", name: "Invite rewards" },
+        v.on ? `${v.rewardDays} days for the inviter · ${v.discountPct}% off for the new club` : "Switched off",
+      );
     },
     transactions: async () =>
       (await q(db.from("transactions").select("*, clubs(name)").order("created_at", { ascending: false }).limit(LIMIT))).map((r): Transaction => ({

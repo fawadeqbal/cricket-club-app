@@ -352,7 +352,7 @@ class _TeamSquadScreenState extends State<TeamSquadScreen> {
         actions: [
           IconButton(
             tooltip: context.tr('team_stats'),
-            icon: const Icon(Icons.insights_outlined),
+            icon: const ProIcon(Icons.insights_outlined, feature: 'player_stats'),
             onPressed: () async {
               if (!await requirePro(context, 'player_stats') || !context.mounted) return;
               Navigator.push(context, MaterialPageRoute(builder: (_) => TeamStatsScreen(teamId: t.id)));

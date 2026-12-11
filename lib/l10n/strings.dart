@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
+import 'strings_checkout.dart';
 import 'strings_fees.dart';
 import 'strings_golive.dart';
 import 'strings_home.dart';
@@ -780,6 +781,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       homeStrings[lang]?[key] ??
       scheduleStrings[lang]?[key] ??
       proStrings[lang]?[key] ??
+      checkoutStrings[lang]?[key] ??
       feeStrings[lang]?[key] ??
       securityStrings[lang]?[key] ??
       swipeStrings[lang]?[key] ??
@@ -794,6 +796,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       homeStrings['en']![key] ??
       scheduleStrings['en']![key] ??
       proStrings['en']![key] ??
+      checkoutStrings['en']![key] ??
       feeStrings['en']![key] ??
       securityStrings['en']![key] ??
       swipeStrings['en']![key] ??

@@ -1639,6 +1639,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
                 value: 'golive',
                 icon: Icons.sensors,
                 label: context.tr('go_live_fb'),
+                badge: const ProTag(feature: 'live_stream'),
               ),
             if (!streaming && _cam != null && _camOn)
               AppMenuItem(

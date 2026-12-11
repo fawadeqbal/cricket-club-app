@@ -540,7 +540,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
               const IconCircle(Icons.account_tree_outlined),
               const SizedBox(width: 12),
               Expanded(child: Text(context.tr('knockout_bracket'), style: T.title)),
-              if (!s.can('brackets')) const StatusBadge.pro() else const Icon(Icons.chevron_right),
+              if (!s.can('brackets')) const ProTag(feature: 'brackets') else const Icon(Icons.chevron_right),
             ]),
           ),
         ),

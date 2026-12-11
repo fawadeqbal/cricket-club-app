@@ -154,6 +154,56 @@ export interface Payment {
   createdAt: string;
   decidedAt: string | null;
   receiptPath: string;
+  /** Before the code: the plan price. */
+  listPrice: number;
+  discount: number;
+  /** The promo or invite code used, or "". */
+  code: string;
+  /** The club whose invite code was used. */
+  referrerName: string;
+  /** Things to look at before approving (same payer number as another club, ...). */
+  reviewNotes: string[];
+}
+
+/** A promo code made in the panel. */
+export interface PromoCode {
+  id: string;
+  code: string;
+  kind: "percent" | "amount" | "days";
+  value: number;
+  appliesTo: "month" | "year" | "both";
+  firstPaymentOnly: boolean;
+  maxUses: number | null;
+  expiresAt: string | null;
+  active: boolean;
+  note: string;
+  createdAt: string;
+  /** Approved payments and free-days uses. */
+  used: number;
+  pending: number;
+  /** PKR taken off approved payments. */
+  given: number;
+}
+
+/** A club that paid with another club's invite code. */
+export interface Referral {
+  id: string;
+  referrerId: string;
+  referrerName: string;
+  referredId: string;
+  referredName: string;
+  status: "pending" | "approved" | "rejected" | "rewarded";
+  discount: number;
+  rewardDays: number | null;
+  at: string;
+}
+
+export interface ReferralSettings {
+  on: boolean;
+  rewardDays: number;
+  discountPct: number;
+  /** Rewards a club can earn in a year. */
+  maxPerYear: number;
 }
 
 export interface Plan {
