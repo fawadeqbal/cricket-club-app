@@ -2,6 +2,7 @@ import { format } from "@/lib/format";
 
 import type { Backend } from "./backend";
 import * as D from "./demo";
+import * as S from "./demo-site";
 import type { AdminAction, UserDevices } from "./types";
 
 /** A little latency so loading states are real in the demo. */
@@ -31,6 +32,8 @@ const devices: Record<string, UserDevices> = {};
 export const demoBackend: Backend = {
   demo: true,
   dashboard: (days) => later(D.demoDashboard(days)),
+  siteReport: (days) => later(S.demoSiteReport(days)),
+  siteVisits: (q) => later(S.demoSiteVisits(q)),
   clubs: () => later(D.demoClubs),
   club: async (id) => {
     const club = D.demoClubs.find((c) => c.id === id);

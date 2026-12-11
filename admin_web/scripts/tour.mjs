@@ -22,6 +22,9 @@ const row = () => p.locator("tbody tr[tabindex]").first().click();
 const shots = [
   ["dashboard", "/"],
   ["live", "/live/"],
+  ["marketing", "/marketing/", null, true],
+  ["marketing-visits", "/marketing/visits/"],
+  ["marketing-channels", "/marketing/all/?list=channels"],
   ["clubs", "/clubs/"],
   ["club", "/club/?id=club_0003"],
   ["club-give-pro", "/club/?id=club_0003", () => p.getByRole("button", { name: /Give Pro|Extend Pro/ }).click()],
@@ -68,7 +71,7 @@ const shots = [
 for (const theme of (process.env.THEMES ?? "light,dark").split(",")) {
   await p.goto(`${BASE}/`);
   await p.evaluate((t) => localStorage.setItem("cricket-admin-theme", t), theme);
-  for (const [name, path, act] of shots) {
+  for (const [name, path, act, full] of shots) {
     if (ONLY && !ONLY.includes(name)) continue;
     await p.goto(`${BASE}${path}`);
     await p.waitForLoadState("networkidle");
@@ -77,7 +80,7 @@ for (const theme of (process.env.THEMES ?? "light,dark").split(",")) {
       await act();
       await p.waitForTimeout(600);
     }
-    await p.screenshot({ path: `${OUT}/${theme}-${name}.png` });
+    await p.screenshot({ path: `${OUT}/${theme}-${name}.png`, fullPage: !!full });
   }
 }
 console.log(errors.length ? errors.join("\n") : "no console errors");

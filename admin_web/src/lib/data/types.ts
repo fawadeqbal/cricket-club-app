@@ -344,3 +344,88 @@ export interface AdminAction {
   targetName: string;
   summary: string;
 }
+
+// ------------------------------------------------------- marketing site
+/** admin_site_report(days): admin → Marketing site (the same report as Vibe's). */
+export interface MarketingTotals {
+  visitors: number;
+  visits: number;
+  pageViews: number;
+  engagedVisits: number;
+  /** Visits that pressed a Download or Google Play button. */
+  clickedVisits: number;
+  clicks: number;
+  /** Visits where the APK download started or Google Play opened. */
+  downloadedVisits: number;
+  downloads: number;
+  medianSeconds: number;
+  /** Every new club in the app in the period, from the site or not. */
+  newClubs: number;
+}
+export interface MarketingNamed {
+  name: string;
+  visitors: number;
+}
+export type VisitOutcome = "downloaded" | "clicked" | "reading" | "left";
+export interface MarketingReport {
+  days: number;
+  generatedAt: string;
+  totals: MarketingTotals;
+  previous: MarketingTotals;
+  daily: { day: string; visitors: number; visits: number; clicked: number; downloaded: number }[];
+  sources: { source: string; medium: string; visitors: number; visits: number; clicked: number; downloaded: number }[];
+  campaigns: { campaign: string; source: string; medium: string; visitors: number; visits: number; clicked: number; downloaded: number }[];
+  pages: { path: string; visits: number; clicked: number; downloaded: number }[];
+  buttons: { button: string; target: string | null; clicks: number; downloaded: number }[];
+  countries: { country: string; visitors: number; regions: MarketingNamed[] }[];
+  cities: { city: string; country: string | null; visitors: number }[];
+  devices: { device: MarketingNamed[]; os: MarketingNamed[]; browser: MarketingNamed[]; lang: MarketingNamed[]; site: MarketingNamed[] };
+  live: {
+    now: number;
+    recent: {
+      at: string;
+      country: string | null;
+      region: string | null;
+      city: string | null;
+      source: string;
+      path: string;
+      did: VisitOutcome;
+      button: string | null;
+    }[];
+  };
+}
+export interface MarketingVisit {
+  at: string;
+  startedAt: string;
+  country: string | null;
+  region: string | null;
+  city: string | null;
+  source: string;
+  medium: string;
+  campaign: string | null;
+  path: string;
+  device: string;
+  os: string;
+  browser: string;
+  lang: string | null;
+  pages: number;
+  seconds: number;
+  did: VisitOutcome;
+  button: string | null;
+}
+export interface MarketingVisitsPage {
+  items: MarketingVisit[];
+  total: number;
+  page: number;
+  pageSize: number;
+  counts: Record<"all" | VisitOutcome, number>;
+  sources: string[];
+}
+export interface MarketingVisitsQuery {
+  days: number;
+  page: number;
+  pageSize: number;
+  did?: VisitOutcome;
+  source?: string;
+  q?: string;
+}
