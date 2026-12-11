@@ -633,10 +633,6 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
       _ => (context.tr('cam_waiting'), C.g700),
     };
     final heard = l.seenAt != null && (st != CameraStatus.waiting || now.difference(l.seenAt!).inSeconds <= 10);
-    // Battery, sound and Facebook only while the camera is being heard from:
-    // a reading from half an hour ago would look like now. A row is shown
-    // only when it has something to say.
-    final fresh = heard && now.difference(l.seenAt!).inSeconds <= 60;
     final b = l.battery;
     final otherPhone = l.director != null && c.deviceId != null && l.director != c.deviceId;
     final rows = <(String, String)>[
@@ -644,20 +640,22 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
       if (l.director != null)
         (context.tr('cam_directing'), otherPhone ? (l.directorName ?? '') : context.tr('cam_this_phone')),
       if (heard) (context.tr('cam_device'), [_device(context, l), if (l.lens.isNotEmpty) l.lens].join(' · ')),
-      if (fresh && b != null)
+      if (heard)
         (
           context.tr('cam_battery'),
-          l.charging
-              ? context.trr('cam_charging', {'n': '$b'})
-              : l.batteryLow
-                  ? '$b%. ${context.tr('cam_battery_low')}'
-                  : '$b%'
+          b == null
+              ? context.tr('cam_battery_unknown')
+              : l.charging
+                  ? context.trr('cam_charging', {'n': '$b'})
+                  : l.batteryLow
+                      ? '$b%. ${context.tr('cam_battery_low')}'
+                      : '$b%'
         ),
       if (st == CameraStatus.live) (context.tr('cam_quality'), _quality(context, l)),
       if (st == CameraStatus.live && l.kbps > 0)
         (context.tr('cam_upload'), ['${(l.kbps / 1000).toStringAsFixed(1)} Mbps', if (l.fps > 0) '${l.fps} fps'].join(' · ')),
-      if (fresh && l.mic != null) (context.tr('cam_sound'), context.tr(l.mic! ? 'cam_sound_on' : 'cam_no_sound')),
-      if (fresh && st != CameraStatus.waiting)
+      if (heard && l.mic != null) (context.tr('cam_sound'), context.tr(l.mic! ? 'cam_sound_on' : 'cam_no_sound')),
+      if (st != CameraStatus.waiting)
         (
           context.tr('cam_facebook'),
           switch (l.relayState) {
@@ -667,6 +665,7 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
           }
         ),
       if (l.reconnects > 0) (context.tr('cam_reconnects'), '${l.reconnects}'),
+      // How old the readings above are, in plain words ("31m ago").
       if (heard) (context.tr('cam_updated'), context.since(l.seenAt!, now: now, suffix: true)),
     ];
     final places = l.places;

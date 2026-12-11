@@ -305,8 +305,8 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(find.text('Pairing QR'));
       }));
-  // A camera last heard from half an hour ago: no battery, sound or
-  // Facebook rows that would read as now, and the time in minutes.
+  // A camera last heard from half an hour ago: every reading still shows,
+  // with how long ago it came in ("31m ago").
   testWidgets('camera_manage_stale', (t) => camera(t, 'camera_manage_stale',
       row: {
         'state': 'live',
