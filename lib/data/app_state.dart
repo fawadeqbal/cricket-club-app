@@ -701,9 +701,45 @@ class AppState extends ChangeNotifier {
     resolveBracket(t);
     _upsert(data.tournaments, t, (x) => x.id);
     _refreshTournamentCard(t);
+    final added = _clubTeamsFor(t);
     final synced = _syncFixtureMatches(t);
     notifyListeners();
-    return _after(Future.wait([repo!.saveTournament(t), for (final m in synced) repo!.saveMatch(m)]));
+    return _after(Future.wait([
+      for (final x in added) repo!.saveTeam(x),
+      repo!.saveTournament(t),
+      for (final m in synced) repo!.saveMatch(m),
+    ]));
+  }
+
+  /// Every tournament team is also one of the club's teams, so it can be
+  /// picked for any later match and its squad and stats build up over time.
+  /// Adds the teams the club doesn't have yet (matched by name) and returns them.
+  List<Team> _clubTeamsFor(Tournament t) {
+    final have = {for (final x in data.teams) x.name.trim().toLowerCase()};
+    final out = <Team>[];
+    for (final tm in t.teams) {
+      final name = tm.name.trim();
+      if (name.isEmpty || !have.add(name.toLowerCase())) continue;
+      final x = Team(id: newId(), name: name, color: teamColors[data.teams.length % teamColors.length]);
+      data.teams.add(x);
+      out.add(x);
+    }
+    return out;
+  }
+
+  /// A tournament team was renamed (usually a typo fix). The club team made
+  /// for the old name follows, as long as it has no players or matches yet
+  /// and the new name isn't taken; otherwise the old team is left alone.
+  Future<void> renameUnusedTeam(String from, String to) async {
+    final old = teams.where((x) => !x.isOwn && x.name.trim().toLowerCase() == from.trim().toLowerCase()).firstOrNull;
+    if (old == null || to.trim().isEmpty) return;
+    if (teams.any((x) => x.id != old.id && x.name.trim().toLowerCase() == to.trim().toLowerCase())) return;
+    if (data.players.any((p) => p.teamId == old.id)) return;
+    if (data.matches.any((m) => m.teamAId == old.id || m.teamBId == old.id)) return;
+    old
+      ..name = to.trim()
+      ..shortName = shortNameOf(to.trim());
+    await saveTeam(old);
   }
 
   /// Scheduled matches made for a tournament fixture follow it: its date,
