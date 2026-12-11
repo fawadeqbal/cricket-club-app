@@ -60,7 +60,15 @@ export const BUTTON_LABELS: Record<string, string> = {
 };
 /** Not a button: the download page starting the APK by itself. */
 export const AUTO_BUTTONS = new Set(["download_auto"]);
-export const buttonLabel = (b: string) => BUTTON_LABELS[b] ?? (b === "download_auto" ? "Download page · started by itself" : b);
+/** Other pages name their buttons "<page>_hero", "<page>_bottom": "cricket_scoring_app_hero" → "Cricket scoring app · top". */
+function pageButton(b: string) {
+  const m = /^([a-z0-9_]+?)_(hero|bottom|top|cta|play)$/.exec(b);
+  if (!m) return b;
+  const page = m[1].replace(/_/g, " ");
+  const where = { hero: "top", bottom: "bottom", top: "top", cta: "button", play: "Google Play" }[m[2]];
+  return `${page[0].toUpperCase()}${page.slice(1)} · ${where}`;
+}
+export const buttonLabel = (b: string) => BUTTON_LABELS[b] ?? (b === "download_auto" ? "Download page · started by itself" : pageButton(b));
 export const targetLabel = (t: string | null) =>
   t === "play" ? "opens Google Play" : t === "apk" ? "starts the APK download" : t === "download" ? "opens the download page" : " ";
 

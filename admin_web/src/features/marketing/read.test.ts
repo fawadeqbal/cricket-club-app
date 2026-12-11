@@ -100,6 +100,8 @@ describe("buttons", () => {
     expect(pressedButtons(b).map((x) => x.button)).toEqual(["home_hero"]);
     expect(neverPressed(b)).not.toContain(buttonLabel("home_hero"));
     expect(neverPressed(b)).toContain("Header · Download");
+    expect(buttonLabel("cricket_scoring_app_hero")).toBe("Cricket scoring app · top");
+    expect(buttonLabel("odd-id")).toBe("odd-id");
   });
 });
 
