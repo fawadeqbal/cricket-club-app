@@ -375,7 +375,8 @@ class StandardMatchCard extends StatelessWidget {
               const SizedBox(height: 10),
           ]),
         ),
-        _Footer(d, now: now, lang: lang, links: links),
+        // No ground and no date leaves the footer nothing to show.
+        if (d.ground.isNotEmpty || !d.noDate) _Footer(d, now: now, lang: lang, links: links),
         if (action != null) ...[
           const Divider(height: 1, thickness: 1, color: C.line),
           Padding(padding: const EdgeInsets.fromLTRB(14, 6, 10, 6), child: action),
@@ -506,7 +507,8 @@ class _SideRow extends StatelessWidget {
         Flexible(
             child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Text(sd.note, style: T.inter(13, 500, C.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+          child: Text(sd.note,
+              textAlign: TextAlign.end, style: T.inter(13, 500, C.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
         )),
     ]);
   }
