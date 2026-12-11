@@ -99,6 +99,8 @@ class _TournamentCard extends StatelessWidget {
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TournamentScreen(tournamentId: t.id))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
+            Avatar(initialsOf(t.name), pic: PicRef.tournament(t.id), size: 36),
+            const SizedBox(width: Sp.m),
             Expanded(child: Text(t.name, style: T.h2)),
             if (!t.organiser && t.entryFee > 0) StatusBadge('ENTRY DUE', BadgeKind.due),
           ]),

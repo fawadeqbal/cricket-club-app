@@ -5,7 +5,11 @@ import 'package:intl/intl.dart' hide TextDirection;
 
 import '../l10n/strings.dart';
 import '../live/ball_fit.dart';
+import '../services/pictures.dart';
 import '../theme/tokens.dart';
+
+// Part of [Avatar]'s interface, so every screen can name a picture.
+export '../services/pictures.dart' show PicRef, PicKind, PicKindX;
 
 final _fmt = NumberFormat('#,##0', 'en');
 String pkr(int v) => _fmt.format(v);
@@ -108,28 +112,69 @@ class StatusBadge extends StatelessWidget {
   }
 }
 
+/// A round picture: [pic]'s photo or logo when there is one (see
+/// [Pictures]), else [text] (initials) on a tint. Every person, team,
+/// club, tournament and sponsor in the app shows through this one widget,
+/// so a picture added anywhere shows everywhere.
 class Avatar extends StatelessWidget {
   final String text;
   final Color bg, fg;
   final double size;
+  final PicRef? pic;
   const Avatar(
     this.text, {
     super.key,
     this.bg = C.g100,
     this.fg = C.g700,
     this.size = 40,
+    this.pic,
   });
-  const Avatar.out(this.text, {super.key, this.size = 40})
+  const Avatar.out(this.text, {super.key, this.size = 40, this.pic})
     : bg = C.overBg,
       fg = C.overFg;
-  @override
-  Widget build(BuildContext context) => Container(
+
+  Widget _initials() => Container(
     width: size,
     height: size,
     alignment: Alignment.center,
     decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-    child: Text(text, style: T.inter(size * 0.35, 700, fg)),
+    child: Text(text, style: T.inter(size * (text.length > 2 ? 0.28 : 0.35), 700, fg)),
   );
+
+  @override
+  Widget build(BuildContext context) {
+    final r = pic;
+    if (r == null) return _initials();
+    return ListenableBuilder(
+      listenable: Pictures.instance,
+      builder: (context, _) {
+        final img = Pictures.instance.image(r);
+        if (img == null) return _initials();
+        final logo = r.kind.isLogo;
+        // A logo sits whole on white with a little room; a photo fills it.
+        return Container(
+          width: size,
+          height: size,
+          padding: EdgeInsets.all(logo ? size * 0.1 : 0),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            border: logo ? Border.all(color: C.line) : null,
+          ),
+          child: ClipOval(
+            child: Image(
+              image: img,
+              width: size,
+              height: size,
+              fit: logo ? BoxFit.contain : BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => _initials(),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// White grouped list with hairline dividers.
@@ -787,6 +832,12 @@ class NumText extends StatelessWidget {
       Text(text, style: T.grotesk(size, 700, color));
 }
 
+/// The bottom sheet for the whole app. The sheet is as tall as what it
+/// holds, so build [child] to size itself: a Column with
+/// `mainAxisSize: MainAxisSize.min` (or a scroll view for long content).
+/// A Column left at its default fills all the height it is given, and the
+/// sheet grows into a tall, mostly empty box. The width is always the
+/// sheet's full width, so centred content can't shrink it to a narrow card.
 Future<V?> showAppSheet<V>(BuildContext context, Widget child) =>
     showModalBottomSheet<V>(
       context: context,
@@ -796,7 +847,7 @@ Future<V?> showAppSheet<V>(BuildContext context, Widget child) =>
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(context).viewInsets.bottom,
         ),
-        child: child,
+        child: SizedBox(width: double.infinity, child: child),
       ),
     );
 

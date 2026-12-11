@@ -2,14 +2,16 @@ import 'dart:math' as math;
 
 import '../models/models.dart';
 import '../scoring/engine.dart';
+import 'sponsors.dart';
 
 /// Full-size graphics the scorer can put on the live stream on demand, like
 /// a TV broadcast: scorecards, the end-of-over card, projections, the chase
-/// tracker and the win predictor. The score strip stays on under them.
+/// tracker, the win predictor and a sponsor's card. The score strip stays
+/// on under them.
 ///
 /// Each graphic is plain data ([OverlayGraphic.toJson]) drawn by the camera
 /// page (web_public/pub/strip.js).
-enum GraphicKind { batting, bowling, over, projected, chase, predictor, partnership, batter, wicket, summary }
+enum GraphicKind { batting, bowling, over, projected, chase, predictor, partnership, batter, wicket, summary, sponsor }
 
 class OverlayGraphic {
   final GraphicKind kind;
@@ -20,6 +22,8 @@ class OverlayGraphic {
 
   /// Whether [kind] has something to show for innings [n] of [m] now.
   static bool available(GraphicKind kind, MatchRecord m, int n) {
+    // A sponsor's card needs no score, only a sponsor (see [Sponsors]).
+    if (kind == GraphicKind.sponsor) return Sponsors.instance.current != null;
     if (m.innings.isEmpty && kind != GraphicKind.summary) return false;
     final inn = m.inningsAt(n);
     final limited = inn.rules.overs > 0 && !MatchRecord.isSuperOver(n);
@@ -34,6 +38,7 @@ class OverlayGraphic {
       GraphicKind.batter => inn.batters.values.any((c) => c.balls > 0),
       GraphicKind.wicket => inn.fow.isNotEmpty,
       GraphicKind.summary => m.innings.isNotEmpty && m.inningsAt(0).log.isNotEmpty,
+      GraphicKind.sponsor => true,
     };
   }
 
@@ -54,6 +59,10 @@ class OverlayGraphic {
       GraphicKind.batter => batter(m, n, playerId: playerId, career: career),
       GraphicKind.wicket => wicket(m, n),
       GraphicKind.summary => summary(m),
+      GraphicKind.sponsor => switch (Sponsors.instance.card()) {
+          final d? => OverlayGraphic(GraphicKind.sponsor, d),
+          _ => null,
+        },
     };
   }
 

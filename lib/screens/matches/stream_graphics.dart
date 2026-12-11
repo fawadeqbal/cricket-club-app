@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../l10n/strings.dart';
 import '../../live/graphics.dart';
+import '../../live/sponsors.dart';
 import '../../models/models.dart';
 import '../../scoring/engine.dart';
 import '../../theme/tokens.dart';
@@ -40,6 +41,7 @@ class GraphicsSettings {
     GraphicKind.batter: AutoRule.milestone,
     GraphicKind.wicket: AutoRule.eachWicket,
     GraphicKind.summary: AutoRule.matchEnd,
+    GraphicKind.sponsor: AutoRule.every5Overs,
   };
 
   /// The automatic rule [kind] can switch to (manual is the other choice).
@@ -50,6 +52,7 @@ class GraphicsSettings {
         GraphicKind.batter => AutoRule.milestone,
         GraphicKind.wicket => AutoRule.eachWicket,
         GraphicKind.summary => AutoRule.matchEnd,
+        GraphicKind.sponsor => AutoRule.every5Overs,
         GraphicKind.partnership => null,
       };
 
@@ -161,10 +164,19 @@ class GraphicsDirector extends ChangeNotifier {
   /// Seconds the card has been on air, for a kept card.
   int get secondsOn => shownAt == null ? 0 : DateTime.now().difference(shownAt!).inSeconds;
 
+  /// How long the card on air stays: the scorer's choice, and never more
+  /// than [Sponsors.cardSeconds] for a sponsor (Facebook's rule).
+  int get _length => showing == GraphicKind.sponsor
+      ? math.min(settings.seconds, Sponsors.cardSeconds)
+      : settings.seconds;
+
+  /// A sponsor's card can't be kept on: it would become a banner.
+  bool get canKeep => showing != GraphicKind.sponsor;
+
   /// Lets a kept card go after the usual time.
   void unpin() {
     if (showing == null || until != null) return;
-    until = DateTime.now().add(Duration(seconds: settings.seconds));
+    until = DateTime.now().add(Duration(seconds: _length));
     _run();
   }
 
@@ -179,7 +191,7 @@ class GraphicsDirector extends ChangeNotifier {
   double get progress {
     final now = DateTime.now();
     if (showing != null && until != null) {
-      return (until!.difference(now).inMilliseconds / (settings.seconds * 1000)).clamp(0.0, 1.0);
+      return (until!.difference(now).inMilliseconds / (_length * 1000)).clamp(0.0, 1.0);
     }
     if (suggested != null && suggestedAt != null) {
       return (suggestedAt!.difference(now).inMilliseconds / suggestDelay.inMilliseconds).clamp(0.0, 1.0);
@@ -199,21 +211,24 @@ class GraphicsDirector extends ChangeNotifier {
     }
     this.player = who;
     if (!series.contains(k)) series = const [];
+    if (showing == GraphicKind.sponsor && k != GraphicKind.sponsor) Sponsors.instance.advance();
     showing = k;
     shownAt = DateTime.now();
-    until = DateTime.now().add(Duration(seconds: settings.seconds));
+    until = DateTime.now().add(Duration(seconds: _length));
     _run();
     onAir();
   }
 
   void keep() {
-    if (showing == null) return;
+    if (showing == null || !canKeep) return;
     until = null;
     _run();
   }
 
   void hide() {
     if (showing == null) return;
+    // The next sponsor's turn next time.
+    if (showing == GraphicKind.sponsor) Sponsors.instance.advance();
     showing = null;
     player = null;
     until = null;
@@ -252,7 +267,7 @@ class GraphicsDirector extends ChangeNotifier {
       }
     } else if (last != null && last.endOfOver && !inn.isComplete) {
       final overs = inn.legalBalls ~/ inn.rules.ballsPerOver;
-      for (final k in [GraphicKind.projected, GraphicKind.chase, GraphicKind.predictor]) {
+      for (final k in [GraphicKind.projected, GraphicKind.chase, GraphicKind.predictor, GraphicKind.sponsor]) {
         if (overs % 5 == 0 && on(k, AutoRule.every5Overs)) {
           wants.add(k);
           whys[k] = UpNextWhy.fiveOvers;
@@ -374,6 +389,7 @@ IconData graphicIcon(GraphicKind k) => switch (k) {
       GraphicKind.batter => Icons.person_outline,
       GraphicKind.wicket => Icons.close,
       GraphicKind.summary => Icons.emoji_events_outlined,
+      GraphicKind.sponsor => Icons.campaign_outlined,
     };
 
 Color graphicTint(GraphicKind k) => switch (k) {
@@ -443,7 +459,7 @@ class StreamRail extends StatelessWidget {
             count: d.kept ? null : '${d.secondsLeft}s',
             sub: context.tr('gfx_on_stream'),
             actions: [
-              if (!d.kept) _pill(context, context.tr('gfx_keep'), d.keep, icon: Icons.push_pin_outlined),
+              if (!d.kept && d.canKeep) _pill(context, context.tr('gfx_keep'), d.keep, icon: Icons.push_pin_outlined),
               _pill(context, context.tr('gfx_hide'), d.hide, solid: true),
             ],
           );

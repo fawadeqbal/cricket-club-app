@@ -8,6 +8,7 @@ import 'strings_fees.dart';
 import 'strings_golive.dart';
 import 'strings_home.dart';
 import 'strings_live.dart';
+import 'strings_pictures.dart';
 import 'strings_pro.dart';
 import 'strings_public.dart';
 import 'strings_schedule.dart';
@@ -782,6 +783,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       feeStrings[lang]?[key] ??
       securityStrings[lang]?[key] ??
       swipeStrings[lang]?[key] ??
+      pictureStrings[lang]?[key] ??
       _strings['en']![key] ??
       teamStrings['en']![key] ??
       publicStrings['en']![key] ??
@@ -795,6 +797,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       feeStrings['en']![key] ??
       securityStrings['en']![key] ??
       swipeStrings['en']![key] ??
+      pictureStrings['en']![key] ??
       key;
   args?.forEach((k, v) => s = s.replaceAll('{$k}', '$v'));
   return s;
@@ -815,4 +818,18 @@ extension Tr on BuildContext {
 
   String trr(String key, [Map<String, Object>? args]) =>
       translate(read<AppState>().lang, key, args);
+
+  /// How long ago [at] was, written the same short way on every screen:
+  /// "Just now", "4m", "2h", "3d". [suffix] adds "ago" ("4m ago");
+  /// [floor] gives at least "1m" where "Just now" would read wrong.
+  String since(DateTime at, {DateTime? now, bool suffix = false, bool floor = false}) {
+    final d = (now ?? DateTime.now()).difference(at);
+    if (d.inMinutes < 1 && !floor) return tr('ago_now');
+    final t = d.inHours < 1
+        ? tr('ago_min', {'n': d.inMinutes < 1 ? 1 : d.inMinutes})
+        : d.inDays < 1
+            ? tr('ago_hour', {'n': d.inHours})
+            : tr('ago_day', {'n': d.inDays});
+    return suffix ? tr('ago_suffix', {'t': t}) : t;
+  }
 }

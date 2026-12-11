@@ -156,6 +156,11 @@ class EntryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final e = entry;
     final initials = initialsOf(e.partyName);
+    final pic = e.partyType == PartyType.sponsor
+        ? PicRef.sponsor(e.partyName)
+        : e.memberId == null
+            ? null
+            : PicRef.person(e.memberId!);
     final canWrite = const ['owner', 'admin', 'treasurer'].contains(context.read<AppState>().myRole);
     return SwipeRow(
       start: e.voided || !canWrite
@@ -166,7 +171,7 @@ class EntryRow extends StatelessWidget {
         if (!e.voided && canWrite) SwipeAction.voidEntry(context, () => voidEntryAsking(context, e)),
       ],
       child: ListRow(
-        leading: e.isIn ? Avatar(initials) : Avatar.out(initials),
+        leading: e.isIn ? Avatar(initials, pic: pic) : Avatar.out(initials, pic: pic),
         title: e.partyType == PartyType.donor
             ? '${e.partyName} (${context.tr('donor').toLowerCase()})'
             : e.partyType == PartyType.sponsor

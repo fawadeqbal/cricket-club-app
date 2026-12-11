@@ -69,7 +69,8 @@ class _PlayerOfMatchScreenState extends State<PlayerOfMatchScreen> {
           ListGroup(children: [
             for (final l in rank)
               ListRow(
-                leading: Avatar(initialsOf(m.playerName(l.playerId)), size: 36),
+                leading: Avatar(initialsOf(m.playerName(l.playerId)), size: 36,
+                    pic: context.read<AppState>().personPic(l.playerId)),
                 title: m.playerName(l.playerId),
                 subtitle: '${m.team(l.side)} · ${l.summary}',
                 onTap: () => Navigator.pop(context, l.playerId),
@@ -150,7 +151,8 @@ class _PlayerOfMatchScreenState extends State<PlayerOfMatchScreen> {
                     Icon(pom == l.playerId ? Icons.radio_button_checked : Icons.radio_button_off,
                         color: pom == l.playerId ? C.g700 : C.muted),
                     const SizedBox(width: 12),
-                    Avatar(initialsOf(m.playerName(l.playerId)), size: 40),
+                    Avatar(initialsOf(m.playerName(l.playerId)), size: 40,
+                        pic: context.read<AppState>().personPic(l.playerId)),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -460,7 +462,8 @@ class AwardCardScreen extends StatelessWidget {
                   style: T.inter(12, 700, C.gold).copyWith(letterSpacing: 1.2)),
               const SizedBox(height: 12),
               if (pomId != null) ...[
-                Avatar(initialsOf(name), size: 72, bg: Colors.white, fg: C.g700),
+                Avatar(initialsOf(name), size: 72, bg: Colors.white, fg: C.g700,
+                    pic: context.read<AppState>().personPic(pomId)),
                 const SizedBox(height: 10),
                 Text(name, style: T.grotesk(26, 700, Colors.white), textAlign: TextAlign.center),
                 const SizedBox(height: 16),
@@ -596,7 +599,7 @@ class _TournamentAwardsScreenState extends State<TournamentAwardsScreen> {
                 ),
               for (final p in ranked)
                 ListRow(
-                  leading: Avatar(initialsOf(s.playerName(p.playerId)), size: 36),
+                  leading: Avatar(initialsOf(s.playerName(p.playerId)), size: 36, pic: s.personPic(p.playerId)),
                   title: s.playerName(p.playerId),
                   subtitle: '${s.teamNameOf(p.playerId)} · ${detail(key, p.playerId)}',
                   onTap: () => Navigator.pop(context, p.playerId),

@@ -526,7 +526,7 @@ class _ComparePlayersScreenState extends State<ComparePlayersScreen> {
             for (final p in ids)
               if (p.playerId != (first ? b : a))
                 ListRow(
-                  leading: Avatar(initialsOf(s.playerName(p.playerId)), size: 34),
+                  leading: Avatar(initialsOf(s.playerName(p.playerId)), size: 34, pic: s.personPic(p.playerId)),
                   title: s.playerName(p.playerId),
                   subtitle: '${s.teamNameOf(p.playerId)} · ${p.matches} M · ${p.runs} R · ${p.wickets} W',
                   onTap: () => Navigator.pop(context, p.playerId),
@@ -555,7 +555,8 @@ class _ComparePlayersScreenState extends State<ComparePlayersScreen> {
               child: Row(children: [
                 Container(
                   decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: c, width: 2)),
-                  child: Avatar(id == null ? '+' : initialsOf(s.playerName(id)), size: 38),
+                  child: Avatar(id == null ? '+' : initialsOf(s.playerName(id)), size: 38,
+                      pic: id == null ? null : s.personPic(id)),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -794,7 +795,8 @@ class Podium extends StatelessWidget {
             child: Column(children: [
               Container(
                 decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: ring[i], width: 3)),
-                child: Avatar(initialsOf(top[i].$1), size: i == 0 ? 54 : 44),
+                child: Avatar(initialsOf(top[i].$1), size: i == 0 ? 54 : 44,
+                    pic: context.read<AppState>().personPic(top[i].$3)),
               ),
               const SizedBox(height: 4),
               Text(top[i].$1,

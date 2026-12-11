@@ -272,6 +272,7 @@ class _NewMatchScreenState extends State<NewMatchScreen> {
       final ok = await livePlan.start(repo, m.id,
           overlay: OverlayData.fromMatch(m, 0,
                   club: s.club.name,
+                  clubPic: PicRef.club(s.club.id),
                   event: tour.isEmpty ? null : tour,
                   link: m.isPublic ? publicLink('m', m.id) : null)
               .toJson(),

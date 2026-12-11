@@ -10,6 +10,7 @@ import '../../services/export_service.dart';
 import '../../stats/stats.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/picture_sheet.dart';
 import '../../widgets/pro_gate.dart';
 import '../matches/scorecard_screen.dart';
 import '../teams/teams_screens.dart';
@@ -123,7 +124,8 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  Avatar(initialsOf(name), size: 56),
+                  // Tap to add or change the photo (one photo per person).
+                  EditableAvatar(initialsOf(name), pic: s.personPic(id), size: 56, canEdit: s.canEditPictures),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -332,7 +334,10 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
               const SizedBox(height: 12),
               ListGroup(children: [
                 for (final p in s.squadOf(cp.teamId).where((p) => p.id != cp.id))
-                  ListRow(leading: Avatar(p.initials, size: 32), title: p.name, onTap: () => Navigator.pop(context, p)),
+                  ListRow(
+                      leading: Avatar(p.initials, size: 32, pic: s.personPic(p.id)),
+                      title: p.name,
+                      onTap: () => Navigator.pop(context, p)),
               ]),
             ]),
           ),
@@ -436,7 +441,7 @@ class _EditPlayerSheetState extends State<EditPlayerSheet> {
           ListGroup(children: [
             for (final p in link.take(3))
               ListRow(
-                leading: Avatar(p.initials, size: 32),
+                leading: Avatar(p.initials, size: 32, pic: s.personPic(p.id)),
                 title: context.tr('link_to', {'name': p.name, 'team': s.team(p.teamId)?.name ?? ''}),
                 trailing: TextButton(
                   onPressed: () async {
@@ -561,7 +566,7 @@ class _LeaderboardsScreenState extends State<LeaderboardsScreen> {
                 width: 68,
                 child: Row(children: [
                   SizedBox(width: 22, child: Text('${i + 1}', style: T.inter(15, 700, i < 3 ? C.g700 : C.muted))),
-                  Avatar(initialsOf(s.playerName(l[i].playerId)), size: 40),
+                  Avatar(initialsOf(s.playerName(l[i].playerId)), size: 40, pic: s.personPic(l[i].playerId)),
                 ]),
               ),
               title: s.playerName(l[i].playerId),

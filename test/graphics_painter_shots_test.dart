@@ -7,10 +7,12 @@ library;
 import 'dart:io';
 
 import 'package:cricket_club/live/overlay.dart';
+import 'package:cricket_club/live/sponsors.dart';
 import 'package:cricket_club/models/models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'live_graphics_test.dart' as sample;
 
@@ -68,4 +70,14 @@ void main() {
   testWidgets('batter', (t) => shot(t, 'batter', full, 1, GraphicKind.batter));
   testWidgets('wicket', (t) => shot(t, 'wicket', full, 1, GraphicKind.wicket));
   testWidgets('summary', (t) => shot(t, 'summary', full, 1, GraphicKind.summary));
+  testWidgets('sponsor', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    Sponsors.instance.book = () => [
+          MoneyEntry(id: 's1', direction: Direction.inflow, amount: 25000, partyType: PartyType.sponsor,
+              partyName: 'Malik Sports', category: 'Sponsorship', date: DateTime(2026, 12, 2)),
+        ];
+    await Sponsors.instance.set(Sponsors.instance.all.first, line: 'Sports goods · Model Town');
+    addTearDown(Sponsors.instance.debugReset);
+    await shot(t, 'sponsor', first, 0, GraphicKind.sponsor);
+  });
 }

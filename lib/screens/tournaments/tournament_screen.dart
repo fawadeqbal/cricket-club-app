@@ -14,6 +14,7 @@ import '../../tournament/bracket.dart';
 import '../../tournament/stages.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/match_card.dart';
+import '../../widgets/picture_sheet.dart';
 import '../../widgets/pro_gate.dart';
 import '../matches/awards_screens.dart';
 import '../matches/schedule_match_screen.dart';
@@ -181,9 +182,17 @@ class _TournamentScreenState extends State<TournamentScreen> {
           appBar: AppBar(
             // Two lines of Urdu need more room than the usual bar.
             toolbarHeight: s.isUrdu ? 84 : null,
-            title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(t.name, overflow: TextOverflow.ellipsis),
-              Text(sub, style: T.inter(12.5, 500, Colors.white.withValues(alpha: .8)), overflow: TextOverflow.ellipsis),
+            title: Row(children: [
+              // The tournament's logo: the organiser taps to change it.
+              EditableAvatar(initialsOf(t.name),
+                  pic: PicRef.tournament(t.id), size: 36, bg: Colors.white, canEdit: t.organiser && s.canEditPictures),
+              const SizedBox(width: Sp.m),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(t.name, overflow: TextOverflow.ellipsis),
+                  Text(sub, style: T.inter(12.5, 500, Colors.white.withValues(alpha: .8)), overflow: TextOverflow.ellipsis),
+                ]),
+              ),
             ]),
             actions: [
               IconButton(

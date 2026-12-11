@@ -143,6 +143,40 @@
     c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2);
     if (stroke) { c.strokeStyle = color; c.lineWidth = 1; c.stroke(); } else { c.fillStyle = color; c.fill(); }
   }
+  // Logos by address, each loaded once. Null until it has loaded, and where
+  // there are no browser images (the relay's studio): initials show then.
+  // The storage sends them with CORS, so the canvas stays fit to stream.
+  var LOGOS = {};
+  function logo(url) {
+    if (!url || typeof Image === 'undefined') return null;
+    var im = LOGOS[url];
+    if (!im) {
+      im = LOGOS[url] = new Image();
+      im.crossOrigin = 'anonymous';
+      im.src = url;
+    }
+    return im.complete && im.naturalWidth > 0 ? im : null;
+  }
+
+  // A round badge: the logo, whole on white, once it has loaded; until
+  // then [ini] (initials) in [fg] on [bg]. One badge for every logo drawn.
+  function badge(c, cx, cy, r, ini, url, bg, fg) {
+    var im = logo(url);
+    if (!im) {
+      circle(c, cx, cy, r, bg);
+      textM(c, ini, inter(Math.round(r * (String(ini).length > 2 ? 0.62 : 0.8)), 800), fg, cx, cy);
+      return;
+    }
+    circle(c, cx, cy, r, K.white);
+    var box = r * 1.6, k = Math.min(box / im.naturalWidth, box / im.naturalHeight);
+    var w = im.naturalWidth * k, h = im.naturalHeight * k;
+    c.save();
+    c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.clip();
+    c.drawImage(im, cx - w / 2, cy - h / 2, w, h);
+    c.restore();
+    circle(c, cx, cy, r, K.line, true);
+  }
+
   function shadowed(c, x, y, w, h, r) {
     c.save();
     c.shadowColor = 'rgba(0,0,0,0.35)'; c.shadowBlur = 16; c.shadowOffsetY = 4;
@@ -162,8 +196,7 @@
       var ct = fit(c, d.club, 220), cw = c.measureText(ct).width;
       var bw = 4 + 24 + 8 + cw + 12, x2 = right - bw;
       rect(c, x2, y, bw, h, GLASS, 15);
-      circle(c, x2 + 4 + 12, y + h / 2, 12, K.white);
-      textM(c, initials(d.club), inter(10, 800), K.g700, x2 + 16, y + h / 2);
+      badge(c, x2 + 4 + 12, y + h / 2, 12, initials(d.club), d.clubLogo, K.white, K.g700);
       textC(c, ct, inter(13, 600), K.white, x2 + 4 + 24 + 8, y + h / 2);
       right = x2 - 8;
     }
@@ -1570,6 +1603,20 @@
     gFoot(c, x, yy + bodyH, w, g.foot, '', false);
   }
 
+  // A sponsor: logo, name and a line, small and centred above the strip.
+  // On air for 5 seconds at most (Facebook's branded content rules).
+  function gSponsor(c, x0, w0, g) {
+    var w = 640, h = 124, x = (W - w) / 2, y = GBOTTOM - h, r = 44;
+    gPanel(c, x, y, w, h);
+    rect(c, x, y, 8, h, K.gold);
+    badge(c, x + 32 + r, y + h / 2, r, g.initials || initials(g.name || ''), g.logo, K.g700, K.white);
+    var tx = x + 32 + 2 * r + 24, tw = x + w - 28 - tx, line = g.line || '';
+    var top = y + h / 2 - (line ? 44 : 32);
+    text(c, (g.tag || 'SPONSOR'), inter(12, 700), K.muted, tx, top, tw, 1.5);
+    text(c, g.name || '', grot(30, 700), K.ink, tx, top + 20, tw);
+    if (line) text(c, line, inter(17, 500), K.muted, tx, top + 60, tw);
+  }
+
   function gPanel(c, x, y, w, h) {
     c.save();
     c.shadowColor = 'rgba(0,0,0,0.35)'; c.shadowBlur = 36; c.shadowOffsetY = 12;
@@ -1589,7 +1636,7 @@
     c.globalAlpha = p; c.translate(0, (1 - p) * 40);
     var f = { batting: gBatting, bowling: gBowling, over: gOver, projected: gProjected,
       chase: gChase, predictor: gPredictor, summary: gSummary, partnership: gPartnership,
-      batter: gBatter, wicket: function (c, x, w, g) { gBatter(c, x, w, g, true); } }[g.kind];
+      batter: gBatter, wicket: function (c, x, w, g) { gBatter(c, x, w, g, true); }, sponsor: gSponsor }[g.kind];
     if (f) { f(c, GX, GW, g); c.restore(); }
     c.restore();
   }

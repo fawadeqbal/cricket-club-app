@@ -7,6 +7,7 @@ import '../../l10n/strings.dart';
 import '../../live/camera_link.dart';
 import '../../live/graphics.dart';
 import '../../live/graphics_painter.dart';
+import '../../live/sponsors.dart';
 import '../../models/models.dart';
 import '../../scoring/engine.dart';
 import '../../theme/tokens.dart';
@@ -535,7 +536,7 @@ class _StreamDockState extends State<StreamDock> {
         ? context.tr('gfx_kept_note')
         : at > 0 && next != null
             ? context.tr('gfx_then_card', {'card': graphicName(context, next)})
-            : context.tr('gfx_keep_note');
+            : context.tr(d.canKeep ? 'gfx_keep_note' : 'gfx_sponsor_note');
     return _panel(
       key: const ValueKey('on'),
       bg: _redBg,
@@ -565,9 +566,11 @@ class _StreamDockState extends State<StreamDock> {
         Row(children: [
           _btn(context.tr(at > 0 ? 'gfx_stop' : 'gfx_hide_now'), d.hide, bg: C.danger, fg: Colors.white, icon: Icons.close),
           const SizedBox(width: 8),
-          kept
-              ? _btn(context.tr('gfx_unpin'), d.unpin)
-              : _btn(context.tr('gfx_keep_on'), d.keep, icon: Icons.push_pin_outlined),
+          if (kept)
+            _btn(context.tr('gfx_unpin'), d.unpin)
+          // A sponsor's card goes after a few seconds: no keeping it on.
+          else if (d.canKeep)
+            _btn(context.tr('gfx_keep_on'), d.keep, icon: Icons.push_pin_outlined),
           if (next != null) ...[
             const SizedBox(width: 8),
             _btn(
@@ -912,6 +915,12 @@ String graphicDetail(BuildContext context, GraphicKind k, MatchRecord m, int n, 
       return '${nm(c.id)} ${c.runs} (${c.balls}) · ${inn.fow.last.score}/${inn.fow.last.wicket}';
     case GraphicKind.summary:
       if (m.result.isNotEmpty) return m.result;
+    case GraphicKind.sponsor:
+      // Whose turn it is, and how many take turns.
+      final s = Sponsors.instance.current;
+      if (s == null) break;
+      final n = Sponsors.instance.onStream.length;
+      return n > 1 ? context.tr('gfx_d_sponsor', {'name': s.name, 'n': n}) : s.name;
   }
   return graphicSub(context, k, m);
 }
@@ -940,6 +949,7 @@ class AutoShowSheet extends StatelessWidget {
     ('break', [GraphicKind.batting, GraphicKind.bowling], AutoRule.inningsBreak),
     ('50', [GraphicKind.batter], AutoRule.milestone),
     ('end', [GraphicKind.summary], AutoRule.matchEnd),
+    ('sponsor', [GraphicKind.sponsor], AutoRule.every5Overs),
   ];
 
   @override
@@ -955,6 +965,8 @@ class AutoShowSheet extends StatelessWidget {
             const SizedBox(height: 4),
             // Each switch names the cards it brings on; nothing else to read.
             for (final (key, kinds, rule) in rules)
+              // No sponsors in the money book: nothing to turn on.
+              if (key != 'sponsor' || Sponsors.instance.all.isNotEmpty)
               _switch(
                 context,
                 context.tr('gfx_auto_$key'),

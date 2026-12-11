@@ -43,7 +43,7 @@ class HomeScreen extends StatelessWidget {
       appBar: AppBar(
         titleSpacing: 8,
         title: Row(children: [
-          Avatar(s.club.initials, bg: Colors.white, size: 36),
+          Avatar(s.club.initials, bg: Colors.white, size: 36, pic: PicRef.club(s.club.id)),
           const SizedBox(width: 12),
           Expanded(child: Text(s.club.name, overflow: TextOverflow.ellipsis)),
         ]),

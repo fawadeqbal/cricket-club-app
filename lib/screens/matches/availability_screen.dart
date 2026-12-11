@@ -61,7 +61,7 @@ class AvailabilityScreen extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Row(children: [
-                Avatar(mem.initials, size: 36),
+                Avatar(mem.initials, size: 36, pic: PicRef.person(mem.id)),
                 const SizedBox(width: 10),
                 Expanded(child: Text(mem.name, style: T.title, overflow: TextOverflow.ellipsis)),
                 for (final (a, label) in [('yes', context.tr('yes')), ('maybe', '?'), ('no', context.tr('no'))])

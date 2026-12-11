@@ -181,7 +181,8 @@ class StripPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final d = OverlayData.fromMatch(match, innings, club: club);
+    final d = OverlayData.fromMatch(match, innings,
+        club: club, clubPic: PicRef.club(context.read<AppState>().club.id));
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: AspectRatio(

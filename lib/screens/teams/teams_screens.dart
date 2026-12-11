@@ -9,6 +9,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/picture_sheet.dart';
 import '../../widgets/pro_gate.dart';
 import '../../widgets/swipe_row.dart';
 import '../../widgets/tap_guard.dart';
@@ -17,21 +18,18 @@ import '../players/stats_views.dart';
 
 const teamColors = [0xFF0F5C46, 0xFF1F5FD1, 0xFFC2570C, 0xFF5B3FA6, 0xFFB3261E, 0xFF0B3D2E, 0xFF6B4E16, 0xFF0E7490];
 
-/// Round badge with a team's short name in its colour.
+/// A team's logo, or its short name in its colour (the shared [Avatar]).
 class TeamBadge extends StatelessWidget {
   final Team team;
   final double size;
   const TeamBadge(this.team, {super.key, this.size = 40});
   @override
-  Widget build(BuildContext context) => Container(
-        width: size,
-        height: size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(color: Color(team.color), shape: BoxShape.circle),
-        child: Text(
-          team.shortName.isEmpty ? initialsOf(team.name) : team.shortName,
-          style: T.inter(size * (team.shortName.length > 2 ? 0.28 : 0.34), 700, Colors.white),
-        ),
+  Widget build(BuildContext context) => Avatar(
+        team.shortName.isEmpty ? initialsOf(team.name) : team.shortName,
+        pic: team.id.isEmpty ? null : PicRef.team(team.id),
+        bg: Color(team.color),
+        fg: Colors.white,
+        size: size,
       );
 }
 
@@ -134,6 +132,12 @@ Future<void> editTeamSheet(BuildContext context, Team t) async {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(context.tr('edit_team'), style: T.h2),
           const SizedBox(height: 12),
+          Center(
+            child: EditableAvatar(t.shortName.isEmpty ? initialsOf(t.name) : t.shortName,
+                pic: PicRef.team(t.id), bg: Color(color), fg: Colors.white,
+                canEdit: context.read<AppState>().canEditPictures),
+          ),
+          const SizedBox(height: 12),
           FieldBlock(label: context.tr('team_name'), child: TextField(controller: name)),
           const SizedBox(height: 12),
           FieldBlock(label: context.tr('short_name'), child: TextField(controller: short, maxLength: 4)),
@@ -204,6 +208,8 @@ class NewTeamScreen extends StatefulWidget {
 }
 
 class _NewTeamScreenState extends State<NewTeamScreen> {
+  /// The new team's id from the start, so its logo can be picked first.
+  final _id = newId();
   late final name = TextEditingController(text: widget.initialName ?? '');
   late final short = TextEditingController(text: shortNameOf(widget.initialName ?? ''));
   bool shortEdited = false;
@@ -219,7 +225,7 @@ class _NewTeamScreenState extends State<NewTeamScreen> {
       toast(context, context.trr('team_exists', {'name': n}));
       return;
     }
-    final t = Team(id: newId(), name: n, shortName: short.text.trim().toUpperCase(), color: color);
+    final t = Team(id: _id, name: n, shortName: short.text.trim().toUpperCase(), color: color);
     await s.saveTeam(t);
     if (!mounted) return;
     if (how == 'type') {
@@ -232,7 +238,7 @@ class _NewTeamScreenState extends State<NewTeamScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final preview = Team(id: '', name: name.text.isEmpty ? '?' : name.text, shortName: short.text, color: color);
+    final preview = Team(id: _id, name: name.text.isEmpty ? '?' : name.text, shortName: short.text, color: color);
     final ok = name.text.trim().isNotEmpty;
     Widget option(IconData icon, String title, String sub, String how) => ListRow(
           leading: IconCircle(icon),
@@ -244,7 +250,10 @@ class _NewTeamScreenState extends State<NewTeamScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('new_team'))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        Center(child: TeamBadge(preview, size: 72)),
+        Center(
+          child: EditableAvatar(preview.shortName.isEmpty ? initialsOf(preview.name) : preview.shortName,
+              pic: PicRef.team(_id), bg: Color(color), fg: Colors.white),
+        ),
         const SizedBox(height: 4),
         Center(child: Text(context.tr('logo_optional'), style: T.help)),
         const SizedBox(height: 16),
@@ -420,7 +429,7 @@ class _TeamSquadScreenState extends State<TeamSquadScreen> {
                       context,
                       p,
                       child: ListRow(
-                          leading: Avatar(p.initials),
+                          leading: Avatar(p.initials, pic: s.personPic(p.id)),
                           title: p.name,
                           subtitle: [
                             roleLabel(context, p.role),
@@ -442,7 +451,7 @@ class _TeamSquadScreenState extends State<TeamSquadScreen> {
                 ListGroup(children: [
                   for (final p in merged)
                     ListRow(
-                      leading: Avatar(p.initials),
+                      leading: Avatar(p.initials, pic: s.personPic(p.id)),
                       title: p.name,
                       subtitle: context.tr('merged_into', {'name': s.playerName(p.mergedInto!)}),
                       trailing: TextButton(

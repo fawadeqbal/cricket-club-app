@@ -1,8 +1,31 @@
 import 'dart:math' as math;
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/rendering.dart';
 
+import '../services/pictures.dart';
 import 'ball_fit.dart';
+
+/// Draws [img] whole on a white circle of radius [r] at [o], with a thin
+/// ring: a logo on the stream. False when there is no image yet, for the
+/// caller to draw initials instead (strip.js: badge).
+bool paintLogo(Canvas c, Offset o, double r, ui.Image? img) {
+  if (img == null) return false;
+  c.drawCircle(o, r, Paint()..color = const Color(0xFFFFFFFF));
+  final box = r * 1.6, k = math.min(box / img.width, box / img.height);
+  final w = img.width * k, h = img.height * k;
+  c.save();
+  c.clipPath(Path()..addOval(Rect.fromCircle(center: o, radius: r)));
+  c.drawImageRect(img, Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
+      Rect.fromCenter(center: o, width: w, height: h), Paint()..filterQuality = FilterQuality.medium);
+  c.restore();
+  c.drawCircle(o, r, Paint()
+    ..color = const Color(0xFFD9E1DC)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1);
+  return true;
+}
 
 /// Draws a stream graphic ([OverlayGraphic.toJson]) onto the 1280 × 720
 /// overlay, above the score strip. This is the same drawing as the camera
@@ -46,7 +69,30 @@ class GraphicPainter {
         _batter(g, true);
       case 'summary':
         _summary(g);
+      case 'sponsor':
+        _sponsor(g);
     }
+  }
+
+  /// A sponsor: logo, name and a line, small and centred above the strip,
+  /// as strip.js draws it (gSponsor).
+  void _sponsor(Map<String, dynamic> g) {
+    const w = 640.0, h = 124.0, r = 44.0, x = (1280 - w) / 2, y = _bottom - h;
+    _panel(x, y, w, h);
+    _rect(x, y, 8, h, _gold);
+    final ini = '${g['initials'] ?? ''}';
+    final logo = Pictures.instance.decoded(PicRef.parse(g['pic']));
+    if (!paintLogo(c, const Offset(x + 32 + r, y + h / 2), r, logo)) {
+      _circle(x + 32 + r, y + h / 2, r, _g700);
+      _textM(ini, _inter(ini.length > 2 ? 27 : 35, 800, _white), x + 32 + r, y + h / 2);
+    }
+    const tx = x + 32 + 2 * r + 24, tw = x + w - 28 - tx;
+    final line = '${g['line'] ?? ''}';
+    final top = y + h / 2 - (line.isEmpty ? 32 : 44);
+    _text('${g['tag'] ?? 'SPONSOR'}', _inter(12, 700, _muted, 1.5), tx, top, tw);
+    _text(g['name'], _grot(30, 700, _ink), tx, top + 20, tw);
+    if (line.isNotEmpty) _text(line, _inter(17, 500, _muted), tx, top + 60, tw);
+    c.restore();
   }
 
   // ------------------------------------------------------------ text
