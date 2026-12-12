@@ -409,6 +409,17 @@ class Pusher {
     try { p.kill('SIGTERM'); } catch (e) { /* gone */ }
     setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) { /* gone */ } }, 3000);
   }
+
+  /** For a relay restart: cut the connection without saying goodbye. A clean
+   *  stop tells Facebook the broadcast is over, and it ends the video; a cut
+   *  one is kept open for a few minutes, so the studio that comes back up
+   *  carries on in the same video instead of posting a new one. */
+  drop() {
+    const p = this.proc;
+    this.proc = null;
+    if (!p) return;
+    try { p.kill('SIGKILL'); } catch (e) { /* gone */ }
+  }
 }
 
 // ------------------------------------------------------------------ fans
@@ -1193,7 +1204,7 @@ function main() {
   sup();
   const bye = () => {
     stopping = true;
-    for (const s of studios.values()) { s.camera.stop(); if (s.drone) s.drone.stop(); s.encoder.stop(); for (const p of s.pushers.values()) p.stop(); }
+    for (const s of studios.values()) { s.camera.stop(); if (s.drone) s.drone.stop(); s.encoder.stop(); for (const p of s.pushers.values()) p.drop(); }
     for (const s of standIns.values()) s.encoder.stop();
     setTimeout(() => process.exit(0), 300);
   };
