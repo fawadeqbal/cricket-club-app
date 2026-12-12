@@ -191,3 +191,24 @@ class _DestinationListState extends State<DestinationList> {
     ]);
   }
 }
+
+/// Where a connected account's login stands: fine, ending within a week, or
+/// already ended (Facebook asks for a new login about every 60 days).
+enum LoginState { ok, soon, over }
+
+LoginState loginState(DateTime? ends, DateTime now) {
+  if (ends == null) return LoginState.ok;
+  if (!ends.isAfter(now)) return LoginState.over;
+  return ends.difference(now) <= const Duration(days: 7) ? LoginState.soon : LoginState.ok;
+}
+
+/// When the login behind [g] ends: the earliest of its places, from the
+/// server's accounts ([logins], by account id, page id or place id).
+DateTime? loginEnds(FbAccountGroup g, Map<String, DateTime> logins) {
+  DateTime? first;
+  for (final d in g.items) {
+    final t = logins[d.accountId ?? d.fbPageId ?? d.id];
+    if (t != null && (first == null || t.isBefore(first))) first = t;
+  }
+  return first;
+}

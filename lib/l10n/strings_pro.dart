@@ -3,7 +3,7 @@
 const Map<String, Map<String, String>> proStrings = {
   'en': {
     'pro_title2': 'Go live and run your club like the pros',
-    'pf_live': 'Facebook Live with the score on the video',
+    'pf_live': 'Live streams with the score on the video',
     'pf_cards': 'Stream cards, pop-ups, fan polls and a second camera',
     'pf_tour': 'Unlimited tournaments, groups and knockout brackets',
     'pf_stats': 'Player career charts, compare players, team stats',
@@ -52,7 +52,7 @@ const Map<String, Map<String, String>> proStrings = {
   },
   'ur': {
     'pro_title2': 'لائیو جائیں اور اپنا کلب پروفیشنل طریقے سے چلائیں',
-    'pf_live': 'فیس بک لائیو، ویڈیو پر اسکور کے ساتھ',
+    'pf_live': 'لائیو اسٹریم، ویڈیو پر اسکور کے ساتھ',
     'pf_cards': 'اسٹریم کارڈز، پاپ اپس، فین پولز اور دوسرا کیمرا',
     'pf_tour': 'لامحدود ٹورنامنٹس، گروپس اور ناک آؤٹ بریکٹ',
     'pf_stats': 'کھلاڑیوں کے کیریئر چارٹس، موازنہ اور ٹیم اعداد',

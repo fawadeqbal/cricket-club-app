@@ -587,6 +587,17 @@ class SupabaseRepository extends Repository {
   @override
   Future<bool> cameraStudio() async => await db.rpc('camera_studio') == true;
 
+  @override
+  Future<List<Map<String, dynamic>>> liveAccounts(String clubId) async {
+    try {
+      final r = await db.rpc('live_accounts', params: {'p_club': clubId});
+      return [for (final x in r as List) Map<String, dynamic>.from(x as Map)];
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202') return const []; // a server from before accounts
+      rethrow;
+    }
+  }
+
   static const _clubLiveCols = 'destination_id, auto_start, show_strip, show_popups, end_after_result, '
       'camera_token, camera, camera_seen_at, extra_destinations, website_only';
 

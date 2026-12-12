@@ -44,8 +44,8 @@ import '../../widgets/touch.dart' show withTick;
 class ScoringScreen extends StatefulWidget {
   final String matchId;
 
-  /// Started with Live on Facebook, needing this phone: stream from its
-  /// camera, or send another phone the camera link.
+  /// Started with a live: film from this phone, start with the score
+  /// screen, or send another phone the camera link.
   final LiveStart? start;
   const ScoringScreen({super.key, required this.matchId, this.start});
   @override
@@ -499,7 +499,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     );
   }
 
-  /// Go live on Facebook during the match: the same card and pickers as
+  /// Go live during the match: the same card and pickers as
   /// Start match, and Go live now.
   Future<void> _goLiveSheet() async {
     final cam = _cam;
