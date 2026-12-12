@@ -326,9 +326,21 @@ export interface Announcement {
   id: string;
   title: string;
   body: string;
-  audience: "all" | "free" | "pro";
+  /** news: a feature or tip; offer: a deal, with a button and maybe a code. */
+  kind: "news" | "offer";
+  /** Clubs on a Pro trial count as "trial", not "pro". */
+  audience: "all" | "free" | "trial" | "pro";
+  /** Only the club owner, admins and treasurer (the people who pay). */
+  ownersOnly: boolean;
+  /** The alert's button: Get Pro, Invite clubs, a web page, or none. */
+  action: "" | "pro" | "invite" | "url";
+  url: string;
+  promoCode: string;
   published: boolean;
   createdAt: string;
+  /** People it reached when published; null until then. */
+  sentCount: number | null;
+  sentAt: string | null;
 }
 
 export interface SiteSettings {

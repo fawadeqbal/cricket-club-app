@@ -335,6 +335,10 @@ class InningsRules {
 }
 
 class Innings {
+  /// Stands in for a bowler or batter a saved ball has none for (balls an
+  /// older app lost while syncing): the ball still counts in the score.
+  static const unknown = '?';
+
   final InningsRules rules;
   final List<ScoreEvent> events;
 
@@ -594,8 +598,9 @@ class Innings {
   }
 
   void _applyBall(Ball b) {
-    final s = striker!;
-    final bw = _bowl(bowler!);
+    final s = striker ?? unknown;
+    final bowledBy = bowler ?? unknown;
+    final bw = _bowl(bowledBy);
     final sc = _bat(s);
     final freeHit = freeHitNext;
     final p = currentPartnership;
@@ -690,7 +695,7 @@ class Innings {
     }
 
     final endOver = b.legal && legalBalls % rules.ballsPerOver == 0;
-    log.add(BallLog(b, s, bowler!, score, wickets, ballsBefore, freeHit, endOver));
+    log.add(BallLog(b, s, bowledBy, score, wickets, ballsBefore, freeHit, endOver));
 
     // End of over
     if (endOver) {

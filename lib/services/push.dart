@@ -6,19 +6,24 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/firebase_config.dart';
 import '../l10n/strings.dart';
 import 'deep_links.dart';
+import 'live_follow.dart';
 import 'notifications.dart';
+import 'push_tray.dart';
 
 /// Push alerts through Firebase Cloud Messaging.
 ///
 /// The server sends each new notification to every phone of the person
-/// (supabase/functions/push-send). When the app is closed or in the
-/// background Android shows it by itself; when it's open this shows it.
-/// A tap opens what it's about ([DeepLinks]).
+/// (supabase/functions/push-send), as data that [PushTray] draws: stacked
+/// club alerts with buttons, and the pinned score of followed matches
+/// ([LiveFollow]). It runs in the background isolate when the app is
+/// closed ([pushInBackground]) and here when it's open. A tap opens what
+/// it's about ([DeepLinks]).
 ///
 /// One Android channel per settings group, so people can also change the
 /// sound of each kind in the phone's own settings, plus a silent one for
@@ -31,6 +36,10 @@ class Push extends ChangeNotifier {
   bool _started = false;
   bool available = false;
 
+  /// Done once [start] has finished (or found nothing to start).
+  final _ready = Completer<void>();
+  static const _kAsked = 'push.asked';
+
   /// Alerts allowed by the phone (Android 13 asks once). Null: not known yet.
   bool? allowed;
 
@@ -38,6 +47,7 @@ class Push extends ChangeNotifier {
   StreamSubscription<String>? _tokenSub;
 
   static const _icon = 'ic_stat_notify';
+  static const _device = 'Android rich';
 
   static const _channels = {
     'reminders': Importance.high,
@@ -54,19 +64,28 @@ class Push extends ChangeNotifier {
   /// Once, at app start. Quietly does nothing on the web, in tests, or when
   /// Firebase isn't set up for this build.
   Future<void> start(String lang) async {
-    if (_started || kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
-    if (Platform.environment.containsKey('FLUTTER_TEST')) return; // widget tests
+    if (_started) return;
     _started = true;
+    try {
+      await _start(lang);
+    } finally {
+      if (!_ready.isCompleted) _ready.complete();
+    }
+  }
+
+  Future<void> _start(String lang) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return; // widget tests
     try {
       await _local.initialize(
         settings: const InitializationSettings(android: AndroidInitializationSettings(_icon)),
-        onDidReceiveNotificationResponse: (r) => DeepLinks.instance.openLink(r.payload ?? ''),
+        onDidReceiveNotificationResponse: _tap,
+        onDidReceiveBackgroundNotificationResponse: pushActionInBackground,
       );
       await makeChannels(lang);
       final launch = await _local.getNotificationAppLaunchDetails();
-      if (launch?.didNotificationLaunchApp == true) {
-        DeepLinks.instance.openLink(launch!.notificationResponse?.payload ?? '');
-      }
+      final r = launch?.notificationResponse;
+      if (launch?.didNotificationLaunchApp == true && r != null) _tap(r);
       allowed = await _android?.areNotificationsEnabled();
     } catch (e) {
       debugPrint('local notifications: $e');
@@ -79,6 +98,7 @@ class Push extends ChangeNotifier {
       await Firebase.initializeApp(options: FirebaseConfig.options);
       available = true;
       final fm = FirebaseMessaging.instance;
+      FirebaseMessaging.onBackgroundMessage(pushInBackground);
       FirebaseMessaging.onMessage.listen(_foreground);
       FirebaseMessaging.onMessageOpenedApp.listen((m) => DeepLinks.instance.openLink(m.data['link'] ?? 'news:'));
       final first = await fm.getInitialMessage();
@@ -87,10 +107,34 @@ class Push extends ChangeNotifier {
       debugPrint('firebase: $e');
     }
     notifyListeners();
+    unawaited(LiveFollow.instance.load());
   }
 
-  /// Channel names follow the app language.
+  /// A tap on an alert or one of its buttons.
+  void _tap(NotificationResponse r) {
+    final link = r.payload ?? '';
+    final a = r.actionId;
+    if (a == 'stop') {
+      PushTray.stopFromTray(link).then((_) => LiveFollow.instance.load());
+      return;
+    }
+    if (a == 'yes' || a == 'no') {
+      final t = targetOfLink(link);
+      if (t is MatchTarget && t.id != null) {
+        DeepLinks.instance.open(MatchTarget(id: t.id, answer: a));
+        return;
+      }
+    }
+    DeepLinks.instance.openLink(PushTray.linkForAction(a, link));
+  }
+
+  /// Channel names follow the app language; the background isolate reads
+  /// the language from here too.
   Future<void> makeChannels(String lang) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString(PushTray.kLang, lang);
+    } catch (_) {}
     final a = _android;
     if (a == null) return;
     for (final e in _channels.entries) {
@@ -109,17 +153,70 @@ class Push extends ChangeNotifier {
     ));
   }
 
+  /// With a club open: the first time on this phone, the phone's own
+  /// "Allow notifications?" comes up by itself; after that the inbox and
+  /// Notification settings offer it. Then this phone's token goes to the
+  /// server.
+  Future<void> askFirstTime() async {
+    try {
+      await _ready.future.timeout(const Duration(seconds: 20));
+    } catch (_) {}
+    if (!available) return;
+    if (allowed == false) {
+      final sp = await SharedPreferences.getInstance();
+      if (sp.getBool(_kAsked) != true) {
+        await sp.setBool(_kAsked, true);
+        await ask();
+        return;
+      }
+    }
+    await register();
+  }
+
   /// The phone's own "Allow notifications?" (Android 13 and newer).
-  Future<bool> ask() async {
+  Future<bool> ask({bool register = true}) async {
     try {
       final ok = await _android?.requestNotificationsPermission() ?? false;
       allowed = ok;
       notifyListeners();
-      if (ok) await register();
+      if (ok && register) await this.register();
       return ok;
     } catch (_) {
       return false;
     }
+  }
+
+  /// This phone's Firebase token, also kept for the background isolate.
+  Future<String?> token() async {
+    if (!available) return null;
+    try {
+      // ignore: deprecated_member_use
+      final t = _token ?? await FirebaseMessaging.instance.getToken();
+      if (t == null) return null;
+      _token = t;
+      final sp = await SharedPreferences.getInstance();
+      if (sp.getString(PushTray.kToken) != t) await sp.setString(PushTray.kToken, t);
+      return t;
+    } catch (e) {
+      debugPrint('push token: $e');
+      return null;
+    }
+  }
+
+  /// Pins a followed match's score now (right after following).
+  Future<void> showLive(LiveView v, String lang) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await PushTray.live(_local, v, lang, sp);
+    } catch (e) {
+      debugPrint('show live: $e');
+    }
+  }
+
+  Future<void> cancelLive(String code) async {
+    try {
+      await _local.cancel(id: PushTray.liveId(code));
+    } catch (_) {}
   }
 
   /// Tells the server this phone's token, after sign-in or when it changes.
@@ -130,16 +227,18 @@ class Push extends ChangeNotifier {
       if (db.auth.currentUser == null) return;
       // The registration token (FCM HTTP v1 sends to it). The newer FID
       // API needs a different send call; tokens keep working.
-      // ignore: deprecated_member_use
-      final t = await FirebaseMessaging.instance.getToken();
+      final t = await token();
       if (t == null) return;
-      _token = t;
-      await db.rpc('register_push_token', params: {'p_token': t, 'p_device': 'Android'});
+      // "rich": this version draws alerts itself (stacked, with buttons),
+      // so push-send sends it data instead of a ready-made notification.
+      await db.rpc('register_push_token', params: {'p_token': t, 'p_device': _device});
       // ignore: deprecated_member_use
       _tokenSub ??= FirebaseMessaging.instance.onTokenRefresh.listen((t) async {
         _token = t;
         try {
-          await Supabase.instance.client.rpc('register_push_token', params: {'p_token': t, 'p_device': 'Android'});
+          final sp = await SharedPreferences.getInstance();
+          await sp.setString(PushTray.kToken, t);
+          await Supabase.instance.client.rpc('register_push_token', params: {'p_token': t, 'p_device': _device});
         } catch (_) {}
       });
     } catch (e) {
@@ -161,7 +260,13 @@ class Push extends ChangeNotifier {
   /// The app is open: Android doesn't show it, so this does, and the inbox
   /// picks it up.
   Future<void> _foreground(RemoteMessage m) async {
-    NotificationCenter.instance.pushed();
+    if (m.data['type'] != 'live') NotificationCenter.instance.pushed();
+    try {
+      if (await PushTray.handle(m.data, plugin: _local)) return;
+    } catch (e) {
+      debugPrint('show push: $e');
+      return;
+    }
     final n = m.notification;
     if (n == null) return;
     final group = m.data['group'] as String? ?? 'club';
@@ -190,10 +295,11 @@ class Push extends ChangeNotifier {
     }
   }
 
-  /// Opening the inbox clears the alerts in the phone's tray.
+  /// Opening the inbox clears the club alerts in the phone's tray; pinned
+  /// live scores stay.
   Future<void> clearTray() async {
     try {
-      await _local.cancelAll();
+      await PushTray.clearNotices(_local);
     } catch (_) {}
   }
 }

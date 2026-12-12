@@ -10,6 +10,7 @@ import '../../services/app_links.dart';
 import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import 'follow_match.dart';
 import 'new_match_screen.dart';
 
 /// "Who's coming Sunday?" Yes / No / Maybe per member.
@@ -32,6 +33,8 @@ class AvailabilityScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('availability')), actions: [
+        if (m.isPublic && m.status != MatchStatus.completed && s.connected)
+          FollowMatchButton(code: shortCode(m.id), card: m.publicCard, live: m.status == MatchStatus.live),
         IconButton(
           tooltip: context.tr('share_link'),
           icon: const Icon(Icons.link),

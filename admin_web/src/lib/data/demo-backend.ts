@@ -290,7 +290,8 @@ export const demoBackend: Backend = {
   announcements: () => later(D.demoAnnouncements),
   saveAnnouncement: async (a) => {
     const existing = D.demoAnnouncements.find((x) => x.id === a.id);
-    upsert(D.demoAnnouncements, { createdAt: now(), ...existing, ...a, id: a.id ?? newId("an") });
+    const sent = a.published && !existing?.published ? { sentCount: a.ownersOnly ? 46 : 184, sentAt: now() } : {};
+    upsert(D.demoAnnouncements, { createdAt: now(), sentCount: null, sentAt: null, ...existing, ...a, ...sent, id: a.id ?? newId("an") });
     log(a.published ? "announcement.publish" : "announcement.save", "announcement", a.id ?? "", a.title, `For ${a.audience}`);
     return done();
   },
@@ -300,6 +301,11 @@ export const demoBackend: Backend = {
     D.demoAnnouncements.splice(i, 1);
     return done();
   },
+  announcementReach: async (audience, ownersOnly) => {
+    const per = { all: 184, free: 96, trial: 31, pro: 57 }[audience];
+    return later(ownersOnly ? Math.round(per / 4) : per);
+  },
+  testAnnouncement: async () => done(),
   siteSettings: () => later(D.demoSite),
   saveSiteSettings: async (s) => {
     Object.assign(D.demoSite, s, { updatedAt: now() });

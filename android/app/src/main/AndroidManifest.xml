@@ -64,6 +64,11 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="club" />
+        <!-- Buttons on the app's own alerts (Stop on the pinned live score
+             works without opening the app). -->
+        <receiver
+            android:exported="false"
+            android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
         <!-- Facebook Login opens in a tab in the app; when Facebook is done the
              server sends the tab to com.cricketclubmanager.app://facebook and
              this closes it and hands the answer back (flutter_web_auth_2). -->

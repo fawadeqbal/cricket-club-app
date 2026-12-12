@@ -43,6 +43,8 @@
     fs: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
     fsx: '<path d="M9 4v5H4M15 4v5h5M20 15h-5v5M4 15h5v5"/>',
     pip: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="6" height="4" rx="1"/>',
+    bell: '<path d="M6 9a6 6 0 0 1 12 0c0 6.5 2.5 8.5 2.5 8.5h-17S6 15.5 6 9M10 20.5a2.2 2.2 0 0 0 4 0"/>',
+    belloff: '<path d="M2 2l20 20M8.2 4.2A6 6 0 0 1 18 9c0 2.4.4 4.2.9 5.5M17 17.5H3.5S6 15.5 6 9M10 20.5a2.2 2.2 0 0 0 4 0"/>',
     camoff: '<path d="M2 2l20 20M15 15.5V17a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h2M10 7h4a1 1 0 0 1 1 1v3l5-3v9"/>'
   };
   function icon(n, cls) { return '<svg class="i ' + (cls || 's') + '" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '</svg>'; }
@@ -383,6 +385,7 @@
         '<div class="between"><span class="comp">' + esc(c.comp) + '</span>' + badgeFor(c) + '</div>' +
         '<div class="vs">' + side(A) + '<span class="mid">vs</span>' + side(B) + '</div>' +
         '<div class="line">' + esc(c.no_date ? 'Date to be announced' : when(c.starts_at)) + (c.venue ? ' · ' + esc(c.venue) : '') + '</div>' +
+        (followPill(c) ? '<div>' + followPill(c) + '</div>' : '') +
         '</div></section>';
     }
     var lead = (c.summary && c.summary.lead) || 'A';
@@ -401,7 +404,7 @@
       var otherLine = i2 ? esc(teamName(c, other)) + ' ' + esc(i2.score + '/' + i2.wkts) + ' (' + esc(i2.overs) + ')' : '';
       var ln = heroLine(c).replace('<div class="line">', '<div class="line">' + (otherLine ? otherLine + ' · ' : ''));
       return '<section class="hero"><div class="in"><div class="main">' +
-        '<div class="row" style="gap:10px;flex-wrap:wrap"><span class="comp">' + esc(comp) + (c.venue ? ' · ' + esc(c.venue) : '') + '</span>' + badgeFor(c) + '</div>' +
+        '<div class="row" style="gap:10px;flex-wrap:wrap"><span class="comp">' + esc(comp) + (c.venue ? ' · ' + esc(c.venue) : '') + '</span>' + badgeFor(c) + followPill(c) + '</div>' +
         '<div class="big"><span class="team">' + esc(teamName(c, lead)) + '</span>' +
         (i1 ? '<span class="score num">' + esc(i1.score + '/' + i1.wkts) + '</span><span class="ov">(' + esc(i1.overs) + ' ov)</span>' : '<span class="ov">' + notBatted + '</span>') +
         '</div>' + ln + (l ? '' : upd) + '</div>' + box + '</div></section>';
@@ -412,7 +415,8 @@
     }
     return '<section class="hero"><div class="in">' +
       '<div class="between"><span class="comp">' + esc(comp) + '</span>' + badgeFor(c) + '</div>' +
-      teamRow(lead, i1, '') + teamRow(other, i2, 'second') + heroLine(c) + upd +
+      teamRow(lead, i1, '') + teamRow(other, i2, 'second') + heroLine(c) +
+      (followPill(c) ? '<div class="between">' + (upd || '<span></span>') + followPill(c) + '</div>' : upd) +
       '</div></section>';
   }
 
@@ -528,6 +532,7 @@
       out += '<div class="label">Commentary</div><div class="list">' + commentaryRows(c.commentary, 6) + '</div>';
       if (c.commentary.length > 6) out += '<button type="button" class="btn ghost" data-tab="commentary">All commentary ›</button>';
     }
+    if (!S.wide) out += followCard(c);
     out += shareButtons(c, 'Share live score');
     out += getCard();
     return out;
@@ -691,7 +696,7 @@
     if (c.squads) out += squadsCard(c, false);
     if (c.h2h) out += '<div class="card stack" style="gap:6px"><div class="t">Head to head</div><div class="sub">' + esc(c.h2h) + '</div></div>';
     if (c.toss) out += '<div class="card"><div class="sub ink">' + esc(c.toss) + '</div></div>';
-    if (!S.wide) out += shareButtons(c, 'Share this match') + getCard();
+    if (!S.wide) out += followCard(c) + shareButtons(c, 'Share this match') + getCard();
     return out;
   }
 
@@ -730,7 +735,7 @@
   }
 
   function asideHtml(c) {
-    var out = '';
+    var out = followCard(c);
     if (c.status === 'live' && c.commentary && S.tab !== 'commentary') {
       out += '<div class="card stack" style="gap:10px"><div class="t">Commentary</div>' +
         '<div class="list" style="border:0;border-radius:0">' + commentaryRows(c.commentary, 5) + '</div>' +
@@ -1311,6 +1316,217 @@
     setTimeout(function () { t.remove(); }, 2500);
   }
 
+  // ------------------------------------------------------------- follow
+  // Follow a live or upcoming match: alerts in this browser (Chrome on
+  // Android, desktop browsers, or an iPhone with the page on the home
+  // screen). The worker (pub/live-sw.js) gets an empty push each time
+  // something happens and fetches the score itself. In the app, the score
+  // is pinned to the phone's notifications instead.
+  var FW = { busy: false, msg: '', on: null };
+  var FOLLOW_KEY = 'cc.follow';
+
+  function canPush() {
+    return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext !== false;
+  }
+  function isIOS() { return /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function homeScreen() { return navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches); }
+  function isAndroid() { return /Android/i.test(navigator.userAgent); }
+  function followed() {
+    try { return JSON.parse(localStorage.getItem(FOLLOW_KEY) || '[]'); } catch (e) { return []; }
+  }
+  // Where the match is now, so the first alert after following doesn't buzz
+  // about things that happened before (same keys as live-sw.js).
+  function seedOf(c) {
+    var t = (c.commentary || []).filter(function (e) { return e.kind !== 'fan'; })[0];
+    return {
+      st: c.status,
+      wk: (c.innings || []).reduce(function (a, i) { return a + (+i.wkts || 0); }, 0),
+      inn: (c.innings || []).length,
+      top: t ? [t.inn, t.over, t.label, t.text].join('|') : ''
+    };
+  }
+  function setFollowed(list, seed) {
+    try { localStorage.setItem(FOLLOW_KEY, JSON.stringify(list.slice(0, 10))); } catch (e) { /* private mode */ }
+    // The worker reads the same list, with where to fetch scores from.
+    if (!('caches' in window)) return Promise.resolve();
+    return caches.open('live-follow').then(function (c) {
+      return c.match(site() + 'pub/state').then(function (r) { return r ? r.json() : {}; }).catch(function () { return {}; }).then(function (st) {
+        st.codes = list.slice(0, 10);
+        st.last = st.last || {};
+        Object.keys(st.last).forEach(function (k) { if (st.codes.indexOf(k) < 0) delete st.last[k]; });
+        if (seed) st.last[seed.code] = seed.at;
+        st.url = CFG.url; st.key = CFG.key; st.site = site();
+        return c.put(new Request(site() + 'pub/state'), new Response(JSON.stringify(st), { headers: { 'content-type': 'application/json' } }));
+      });
+    }).catch(function () { /* ignore */ });
+  }
+  function matchCode() { return (S.data && S.data.code) || S.r.code; }
+  function following() {
+    if (FW.on == null) FW.on = followed().indexOf(matchCode()) >= 0 && canPush() && Notification.permission === 'granted';
+    return FW.on;
+  }
+  function keyBytes(b64) {
+    var s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4));
+    var out = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  }
+  function sameKey(sub, key) {
+    try {
+      var a = new Uint8Array(sub.options.applicationServerKey), b = keyBytes(key);
+      if (a.length !== b.length) return false;
+      for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+      return true;
+    } catch (e) { return true; }
+  }
+  function ready(reg) {
+    if (reg.active) return Promise.resolve(reg);
+    return new Promise(function (ok) {
+      var w = reg.installing || reg.waiting;
+      if (!w) return ok(reg);
+      w.addEventListener('statechange', function () { if (w.state === 'activated') ok(reg); });
+      setTimeout(function () { ok(reg); }, 4000);
+    });
+  }
+  function rpcVoid(fn, args) {
+    return fetch(CFG.url + '/rest/v1/rpc/' + fn, {
+      method: 'POST', headers: { apikey: CFG.key, 'Content-Type': 'application/json' }, body: JSON.stringify(args)
+    }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); });
+  }
+
+  function follow() {
+    if (FW.busy) return;
+    var code = matchCode();
+    FW.busy = true; FW.msg = ''; render();
+    Notification.requestPermission().then(function (p) {
+      if (p !== 'granted') throw new Error(p === 'denied' ? 'blocked' : 'later');
+      return Promise.all([
+        navigator.serviceWorker.register(site() + 'pub/live-sw.js', { scope: site() + 'pub/' }).then(ready),
+        rpc('web_push_key', {})
+      ]);
+    }).then(function (r) {
+      var reg = r[0], key = r[1];
+      if (!key) throw new Error('off');
+      return reg.pushManager.getSubscription().then(function (sub) {
+        if (sub && sameKey(sub, key)) return sub;
+        return (sub ? sub.unsubscribe() : Promise.resolve()).then(function () {
+          return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
+        });
+      }).then(function (sub) {
+        return rpc('follow_match', { p_code: code, p_token: sub.endpoint, p_platform: 'web' });
+      }).then(function (res) {
+        if (!res || !res.ok) throw new Error((res && res.why) || 'error');
+        var list = followed().filter(function (c) { return c !== code; });
+        list.unshift(code);
+        return setFollowed(list, card() ? { code: code, at: seedOf(card()) } : null).then(function () {
+          // Shows the alert straight away, so people see what they'll get.
+          var w = reg.active || navigator.serviceWorker.controller;
+          if (w) w.postMessage({ type: 'refresh' });
+        });
+      });
+    }).then(function () {
+      FW.busy = false; FW.on = true; FW.msg = '';
+      render();
+      toast(card() && card().status === 'live' ? 'Following. The score is in your notifications.' : 'Following. You\'ll get the score when it starts.');
+    }).catch(function (e) {
+      FW.busy = false;
+      FW.msg = String(e && e.message || e);
+      render();
+      toFollowCard();
+    });
+  }
+
+  function unfollow() {
+    var code = matchCode();
+    FW.on = false; FW.msg = ''; render();
+    setFollowed(followed().filter(function (c) { return c !== code; }));
+    navigator.serviceWorker.getRegistration(site() + 'pub/').then(function (reg) {
+      if (!reg) return null;
+      reg.getNotifications({ tag: 'live-' + code }).then(function (l) { l.forEach(function (n) { n.close(); }); });
+      return reg.pushManager.getSubscription().then(function (sub) {
+        return sub ? rpcVoid('unfollow_match', { p_code: code, p_token: sub.endpoint }) : null;
+      });
+    }).catch(function () { /* the server drops it after the match anyway */ });
+    toast('Alerts off for this match');
+  }
+
+  // The small Follow button in the score header.
+  function followPill(c) {
+    if (!c || (c.status !== 'live' && c.status !== 'upcoming') || !CFG.url) return '';
+    var on = following();
+    var direct = !on && canPush() && !(isIOS() && !homeScreen());
+    return '<button type="button" class="hfollow' + (on ? ' on' : '') + '" data-act="' + (direct ? 'follow' : 'tofollow') + '"' +
+      (FW.busy ? ' disabled' : '') + '>' + icon(on ? 'check' : 'bell') + (on ? 'Following' : FW.busy ? 'Turning on…' : 'Follow') + '</button>';
+  }
+  function toFollowCard() {
+    var f = document.getElementById('follow');
+    if (f) f.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  // On an iPhone, alerts need the page on the Home Screen as a web app: give
+  // Safari a manifest that opens this very match.
+  var manifestDone = false;
+  function iosManifest(c) {
+    if (manifestDone || !isIOS() || homeScreen()) return;
+    manifestDone = true;
+    try {
+      var s = c.summary || {}, a = s.a || {}, b = s.b || {};
+      var m = {
+        name: (a.name || 'Match') + ' v ' + (b.name || '') + ' · Live score',
+        short_name: 'Live score',
+        start_url: location.href.split('#')[0],
+        scope: site(),
+        display: 'standalone',
+        background_color: '#F4F6F5',
+        theme_color: '#0F5C46',
+        icons: [{ src: site() + 'img/app-icon.png', sizes: '168x168', type: 'image/png' }]
+      };
+      var l = document.createElement('link');
+      l.rel = 'manifest';
+      l.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify(m));
+      document.head.appendChild(l);
+    } catch (e) { /* ignore */ }
+  }
+
+  function followCard(c) {
+    if (!c || (c.status !== 'live' && c.status !== 'upcoming') || !CFG.url) return '';
+    iosManifest(c);
+    var on = following();
+    var bell = '<span class="fico' + (on ? ' on' : '') + '">' + icon(on ? 'check' : 'bell') + '</span>';
+    var title, sub, btn = '', note = '';
+    if (on) {
+      title = 'Following this match';
+      sub = c.status === 'live' ? 'The score is in your notifications. Wickets, fifties and the result will buzz.' : 'You\'ll get the score here when the first ball is bowled.';
+      btn = '<button type="button" class="btn ghost sm fstop" data-act="unfollow">' + icon('belloff') + 'Stop alerts</button>';
+    } else {
+      title = 'Live score alerts';
+      sub = 'Wickets, fifties and the result. One alert that updates itself, no app needed.';
+      if (isIOS() && !homeScreen()) {
+        note = '<div class="fnote">On iPhone, add this page to your Home Screen first: tap ' +
+          '<b>Share</b>, then <b>Add to Home Screen</b>. Open it from there and tap Follow.</div>';
+      } else if (!canPush()) {
+        note = '<div class="fnote">This browser can\'t show alerts. Open the link in Chrome to follow.</div>';
+      } else {
+        var m = FW.msg;
+        if (m === 'blocked' || (Notification.permission === 'denied' && !FW.busy)) {
+          note = '<div class="fnote warn">Notifications are blocked for this site. Allow them in your browser\'s site settings, then try again.</div>';
+        } else if (m === 'later') {
+          note = '<div class="fnote">Tap Allow when your browser asks, so the score can reach you.</div>';
+        } else if (m === 'ended') {
+          note = '<div class="fnote">This match has ended.</div>';
+        } else if (m) {
+          note = '<div class="fnote warn">Couldn\'t turn on alerts. Check your connection and try again.</div>';
+        }
+        btn = '<button type="button" class="btn primary block" data-act="follow"' + (FW.busy ? ' disabled' : '') + '>' +
+          icon('bell') + (FW.busy ? 'Turning on…' : 'Follow this match') + '</button>';
+      }
+    }
+    var app = isAndroid() && !on ? '<div class="fapp">In the app, the score stays pinned. <a href="' + esc(apk()) + '">Get the app</a></div>' : '';
+    return '<div class="card follow stack" id="follow"><div class="row" style="gap:12px;align-items:flex-start">' + bell +
+      '<div class="grow"><div class="t">' + esc(title) + '</div><div class="sub">' + esc(sub) + '</div></div>' +
+      (on ? btn : '') + '</div>' + note + (on ? '' : btn) + app + '</div>';
+  }
+
   function copyLink() {
     var url = shareUrl();
     var done = function () { toast('Link copied'); };
@@ -1389,6 +1605,9 @@
       else if (a === 'copy') copyLink();
       else if (a === 'image') resultImage();
       else if (a === 'ics') ics();
+      else if (a === 'follow') follow();
+      else if (a === 'unfollow') unfollow();
+      else if (a === 'tofollow') toFollowCard();
     }
   });
 

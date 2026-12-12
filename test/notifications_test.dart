@@ -55,6 +55,12 @@ void main() {
     expect(n('pro_reward').filter, NoticeFilter.pro);
     expect(n('announcement').group, 'news');
     expect(n('member_joined').filter, NoticeFilter.club);
+    // What the admin panel does to a club, and its offers.
+    for (final k in ['plan_changed', 'trial_extended', 'payment_approved', 'payment_rejected']) {
+      expect(n(k).group, 'pro', reason: k);
+    }
+    expect(n('club_status').group, 'club');
+    expect(n('offer').group, 'news');
   });
 
   testWidgets('the bell counts unread, the inbox marks read', (t) async {

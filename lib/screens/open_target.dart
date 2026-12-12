@@ -10,6 +10,7 @@ import '../services/deep_links.dart';
 import '../widgets/ds.dart';
 import '../widgets/motion.dart';
 import 'matches/availability_screen.dart';
+import 'matches/follow_match.dart';
 import 'matches/awards_screens.dart' show MatchResultScreen;
 import 'matches/scorecard_screen.dart';
 import 'money/dues_screen.dart';
@@ -44,13 +45,23 @@ Future<void> openTarget(BuildContext context, AppTarget t, {String? clubId}) asy
       context, grow ? GrowRoute<void>(builder: (_) => w) : MaterialPageRoute<void>(builder: (_) => w));
 
   switch (t) {
-    case MatchTarget(:final id, :final code):
+    case MatchTarget(:final id, :final code, :final answer):
       final m = s.data.matches.where((m) => id != null ? m.id == id : shortCode(m.id) == code).firstOrNull;
       if (m == null) {
-        if (code != null) return _web(context, 'm/$code');
+        // Another club's match from a shared link: its score, and Follow.
+        if (code != null) return showPublicMatchSheet(context, code);
         return toast(context, context.trr('nt_not_found'));
       }
-      if (m.status == MatchStatus.upcoming) return push(AvailabilityScreen(matchId: m.id));
+      if (m.status == MatchStatus.upcoming) {
+        // I'm playing / Can't make it on a reminder.
+        if (answer != null) {
+          final ok = await s.answerAvailability(m.id, answer);
+          if (!context.mounted) return;
+          final vs = '${m.teamA} vs ${m.teamB}';
+          toast(context, ok ? context.trr(answer == 'yes' ? 'pt_said_yes' : 'pt_said_no', {'match': vs}) : context.trr('pt_said_failed'));
+        }
+        return push(AvailabilityScreen(matchId: m.id));
+      }
       if (m.status == MatchStatus.live && !m.isManual && m.innings.isNotEmpty) {
         return push(ScorecardScreen(matchId: m.id), grow: true);
       }
