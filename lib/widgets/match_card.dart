@@ -380,7 +380,7 @@ class StandardMatchCard extends StatelessWidget {
         if (d.ground.isNotEmpty || !d.noDate) _Footer(d, now: now, lang: lang, links: links),
         if (action != null) ...[
           const Divider(height: 1, thickness: 1, color: C.line),
-          Padding(padding: const EdgeInsets.fromLTRB(14, 6, 10, 6), child: action),
+          Padding(padding: const EdgeInsets.fromLTRB(14, 8, 12, 8), child: action),
         ],
       ]),
     );
@@ -565,26 +565,30 @@ class _Footer extends StatelessWidget {
       if (d.ground.isNotEmpty) d.ground,
       if (finished && !d.noDate) DateFormat('d MMM', lang).format(d.startsAt),
     ].join(' · ');
-    return Container(
-      decoration: const BoxDecoration(border: Border(top: BorderSide(color: C.line))),
-      padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
-      constraints: const BoxConstraints(minHeight: 36),
-      child: Row(children: [
-        if (place.isNotEmpty) ...[
-          const Icon(Icons.place_outlined, size: 15, color: C.muted),
-          const SizedBox(width: 4),
-        ],
-        Expanded(child: Text(place, style: T.inter(12, 500, C.muted), maxLines: 1, overflow: TextOverflow.ellipsis)),
-        if (!d.noDate)
-          ListenableBuilder(
-            listenable: WeatherStore.instance,
-            builder: (context, _) {
-              final w = WeatherStore.instance.weather;
-              if (w == null) return const SizedBox();
-              final cue = cricketCue(w, d.startsAt, matchLength(d.overs),
-                  now: at, finished: finished, noResult: d.phase == MatchPhase.abandoned);
-              if (cue == null) return const SizedBox();
-              return Padding(
+    final noResult = d.phase == MatchPhase.abandoned;
+    // The footer only shows when it has something to say: a ground, a date
+    // on a finished match, or a weather chip. Never an empty row.
+    return ListenableBuilder(
+      listenable: WeatherStore.instance,
+      builder: (context, _) {
+        final w = d.noDate ? null : WeatherStore.instance.weather;
+        final cue = w == null
+            ? null
+            : cricketCue(w, d.startsAt, matchLength(d.overs), now: at, finished: finished, noResult: noResult);
+        if (place.isEmpty && cue == null) return const SizedBox.shrink();
+        return Container(
+          decoration: const BoxDecoration(border: Border(top: BorderSide(color: C.line))),
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+          constraints: const BoxConstraints(minHeight: 36),
+          child: Row(children: [
+            if (place.isNotEmpty) ...[
+              const Icon(Icons.place_outlined, size: 15, color: C.muted),
+              const SizedBox(width: 4),
+            ],
+            Expanded(
+                child: Text(place, style: T.inter(12, 500, C.muted), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            if (cue != null)
+              Padding(
                 padding: const EdgeInsetsDirectional.only(start: 8),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 210),
@@ -595,12 +599,33 @@ class _Footer extends StatelessWidget {
                     child: WeatherCueChip(cue, lang: lang),
                   ),
                 ),
-              );
-            },
-          ),
-      ]),
+              ),
+          ]),
+        );
+      },
     );
   }
+}
+
+/// The small filled button in a match card's action row: Open scorer,
+/// Start. Sized to sit in a slim row, not to fill it.
+class MatchCardButton extends StatelessWidget {
+  final String label;
+  final VoidCallback? onPressed;
+  const MatchCardButton({super.key, required this.label, this.onPressed});
+  @override
+  Widget build(BuildContext context) => FilledButton(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(64, 34),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.compact,
+          textStyle: T.inter(13.5, 600),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(R.button - 2)),
+        ),
+        onPressed: onPressed,
+        child: Text(label, maxLines: 1),
+      );
 }
 
 /// The small weather chip on a match card.

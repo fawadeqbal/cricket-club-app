@@ -45,14 +45,14 @@ List<(String, MatchCardData, Widget?)> _cards(DateTime now) {
       null
     ),
     (
-      'Upcoming, today, with action',
+      'Upcoming, today, with Start',
       MatchCardData(
           phase: MatchPhase.upcoming,
           topLine: 'Practice',
           sides: [hawks, panthers],
           startsAt: now.add(const Duration(hours: 4)),
           ground: 'Johar Town ground'),
-      Row(children: [const Spacer(), FilledButton(onPressed: () {}, child: const Text('Open scorer'))])
+      Row(children: [const Expanded(child: Text('6 coming')), MatchCardButton(label: 'Start', onPressed: () {})])
     ),
     (
       'Upcoming, starting soon, no top line',
@@ -97,6 +97,33 @@ List<(String, MatchCardData, Widget?)> _cards(DateTime now) {
           startsAt: now.subtract(const Duration(hours: 1)),
           ground: 'Model Town ground'),
       null
+    ),
+    (
+      'Live, no ground, Open scorer (Home Live now)',
+      MatchCardData(
+          phase: MatchPhase.live,
+          topLine: 'T10',
+          sides: [
+            side('Ghazan Star', 'GS', _a, score: '43/2', overs: '1.5 ov', batting: true),
+            side('Fawad', 'FAW', _b, note: 'Yet to bat')
+          ],
+          status: '1st innings · CRR 23.45 · 3 0* · 1 13*',
+          startsAt: now.subtract(const Duration(minutes: 20))),
+      Row(children: [const Spacer(), MatchCardButton(label: 'Open scorer', onPressed: () {})])
+    ),
+    (
+      'Live, with ground, Open scorer',
+      MatchCardData(
+          phase: MatchPhase.live,
+          topLine: 'T20 · Winter Cup',
+          sides: [
+            side('Hawks', 'HAW', _a, score: '96/3', overs: '11.2 ov', batting: true),
+            side('Panthers', 'PAN', _b, note: 'Yet to bat')
+          ],
+          status: 'First innings · CRR 8.47 · Ali 41* · Usman 12*',
+          startsAt: now.subtract(const Duration(hours: 1)),
+          ground: 'Model Town ground'),
+      Row(children: [const Spacer(), MatchCardButton(label: 'Open scorer', onPressed: () {})])
     ),
     (
       'Live, chase',
@@ -150,6 +177,30 @@ List<(String, MatchCardData, Widget?)> _cards(DateTime now) {
       null
     ),
     (
+      'Innings break, no ground, Open scorer',
+      MatchCardData(
+          phase: MatchPhase.inningsBreak,
+          topLine: 'T10',
+          sides: [side('Hawks', 'HAW', _a, score: '98/4', overs: '10 ov'), side('Panthers', 'PAN', _b, note: 'Yet to bat', dim: true)],
+          status: 'Panthers need 99 to win',
+          startsAt: now.subtract(const Duration(minutes: 50))),
+      Row(children: [const Spacer(), MatchCardButton(label: 'Open scorer', onPressed: () {})])
+    ),
+    (
+      'Result, no ground',
+      MatchCardData(
+          phase: MatchPhase.result,
+          topLine: 'T10',
+          sides: [
+            side('Hawks', 'HAW', _a, score: '98/4', overs: '10 ov', dim: true),
+            side('Panthers', 'PAN', _b, score: '99/0', overs: '7.1 ov', won: true)
+          ],
+          status: 'Panthers won by 10 wickets',
+          startsAt: now.subtract(const Duration(days: 1)),
+          noDate: true),
+      null
+    ),
+    (
       'Abandoned',
       MatchCardData(
           phase: MatchPhase.abandoned,
@@ -172,17 +223,19 @@ void main() {
     await _font('MaterialIcons', '$sdk/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
   });
 
-  for (final lang in ['en', 'ur']) {
-    testWidgets('every state $lang', (t) async {
+  for (final (lang, weather) in [('en', true), ('ur', true), ('en', false)]) {
+    final tag = weather ? lang : '${lang}_no_weather';
+    testWidgets('every state $tag', (t) async {
       final now = DateTime.now();
       WeatherStore.instance.reset();
       WeatherStore.fetcher = (place) async => fakeWeather(now, place: place, rainFrom: 5);
       addTearDown(() => WeatherStore.fetcher = null);
+      if (!weather) WeatherStore.fetcher = (place) async => null;
       SharedPreferences.setMockInitialValues({'demo': true, 'lang': lang});
       final s = AppState();
       await t.runAsync(() => s.init());
       await t.runAsync(() => WeatherStore.instance.load('Lahore'));
-      t.view.physicalSize = const Size(1080, 11200);
+      t.view.physicalSize = const Size(1080, 14400);
       t.view.devicePixelRatio = 2.75;
       addTearDown(t.view.reset);
       final cards = _cards(now);
@@ -213,7 +266,7 @@ void main() {
         ),
       ));
       await t.pumpAndSettle();
-      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/match_card_states_$lang.png'));
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/match_card_states_$tag.png'));
     });
   }
 }

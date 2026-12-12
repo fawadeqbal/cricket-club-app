@@ -125,10 +125,9 @@ class HomeScreen extends StatelessWidget {
                   onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ScoringScreen(matchId: m.id))),
                   action: Row(children: [
                     const Spacer(),
-                    FilledButton(
-                      style: FilledButton.styleFrom(minimumSize: const Size(80, 38), padding: const EdgeInsets.symmetric(horizontal: 16)),
+                    MatchCardButton(
+                      label: context.tr('open_scorer'),
                       onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ScoringScreen(matchId: m.id))),
-                      child: Text(context.tr('open_scorer')),
                     ),
                   ]),
                 ),

@@ -280,12 +280,11 @@ class UpcomingMatchCard extends StatelessWidget {
             onPressed: () => openMatchActions(context, m),
           ),
           if (m.kind == 'match')
-            FilledButton(
-              style: FilledButton.styleFrom(minimumSize: const Size(80, 38), padding: const EdgeInsets.symmetric(horizontal: 14)),
+            MatchCardButton(
+              label: context.tr('start'),
               onPressed: known
                   ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => NewMatchScreen(existing: m)))
                   : null,
-              child: Text(context.tr('start')),
             ),
         ]),
       ),
