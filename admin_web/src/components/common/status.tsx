@@ -23,6 +23,17 @@ const TONE: Record<string, Tone> = {
   UPCOMING: "info",
   LIVE: "bad",
   COMPLETED: "neutral",
+  // support tickets
+  OPEN: "info",
+  IN_PROGRESS: "trust",
+  WAITING_ON_USER: "money",
+  RESOLVED: "ok",
+  CLOSED: "neutral",
+  // support priorities
+  URGENT: "bad",
+  HIGH: "warn",
+  NORMAL: "neutral",
+  LOW: "outline",
   // announcements
   DRAFT: "neutral",
   PUBLISHED: "ok",

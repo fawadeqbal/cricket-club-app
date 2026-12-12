@@ -49,6 +49,8 @@ export const keys = {
   team: ["team"] as const,
   audit: ["audit"] as const,
   devices: ["devices"] as const,
+  support: ["support"] as const,
+  supportThread: (id: string) => ["support-thread", id] as const,
 };
 
 /** Everything a club change can show up in. */
@@ -94,6 +96,13 @@ export const useGoals = () => useQuery({ queryKey: keys.goals, queryFn: () => ba
 export const useAnnouncements = () => useQuery({ queryKey: keys.announcements, queryFn: () => backend().announcements() });
 export const useSite = () => useQuery({ queryKey: keys.site, queryFn: () => backend().siteSettings() });
 export const useTeam = () => useQuery({ queryKey: keys.team, queryFn: () => backend().team() });
+/** Help and support. The list refreshes every minute, an open ticket every 15 seconds. */
+export const useSupportTickets = () => useQuery({ queryKey: keys.support, queryFn: () => backend().supportTickets(), refetchInterval: 60_000 });
+export const useSupportThread = (id: string) =>
+  useQuery({ queryKey: keys.supportThread(id), queryFn: () => backend().supportThread(id), enabled: !!id, refetchInterval: 15_000 });
+/** A short-lived link to a ticket's file (signed for an hour; asked again after 30 minutes). */
+export const useSupportFileUrl = (path: string) =>
+  useQuery({ queryKey: ["support-file", path], queryFn: () => backend().supportFileUrl(path), staleTime: 30 * 60_000, enabled: !!path });
 export const useAudit = () => useQuery({ queryKey: keys.audit, queryFn: () => backend().auditLog() });
 
 /** Club picker options for forms. */

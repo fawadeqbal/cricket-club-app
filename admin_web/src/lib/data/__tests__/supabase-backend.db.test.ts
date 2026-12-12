@@ -30,9 +30,9 @@ function token(sub: string) {
   return `${body}.${createHmac("sha256", SECRET).update(body).digest("base64url")}`;
 }
 
-function as(who: keyof typeof PEOPLE): Backend {
+function clientAs(who: keyof typeof PEOPLE) {
   const jwt = token(PEOPLE[who]);
-  const db = createClient(BASE, "local-anon-key", {
+  return createClient(BASE, "local-anon-key", {
     accessToken: async () => jwt,
     global: {
       // /rest/v1 → PostgREST; storage only signs receipt links here.
@@ -45,8 +45,8 @@ function as(who: keyof typeof PEOPLE): Backend {
       },
     },
   });
-  return supabaseBackend(db);
 }
+const as = (who: keyof typeof PEOPLE): Backend => supabaseBackend(clientAs(who));
 
 const inAMonth = () => new Date(Date.now() + 30 * 86_400_000).toISOString();
 
@@ -235,6 +235,50 @@ describe.skipIf(!PGRST)("Supabase backend on a local copy of the database", () =
     expect((await billing.payments())[0].status).toBe("approved");
     expect((await owner.clubs()).find((c) => c.id === kings)?.plan).toBe("pro");
     await expect(billing.decidePayment(p.id, false, "late")).rejects.toThrow(/already/);
+  });
+
+  it("support: a ticket from the app, read, answered, moved along and reopened by any admin", async () => {
+    const { data: opened, error } = await clientAs("club").rpc("support_open", {
+      p_subject: "Can't go live",
+      p_body: "The Go live button stays grey.",
+      p_category: "live",
+      p_club: lions,
+    });
+    expect(error).toBeNull();
+    const id = (opened as { id: string }).id;
+    const row = (await billing.supportTickets()).find((t) => t.id === id)!;
+    expect(row).toMatchObject({ status: "open", source: "app", category: "live", clubId: lions, adminUnread: 1, messages: 1, lastFrom: "user" });
+    expect(row.clubName).toMatch(/Lahore Lions/);
+    expect(row.preview).toBe("The Go live button stays grey.");
+    expect(row.number).toBeGreaterThan(0);
+    expect((await billing.dashboard(7)).queues.supportToAnswer).toBeGreaterThanOrEqual(1);
+    expect(await club.supportTickets()).toEqual([]);
+
+    const t = await support.supportThread(id);
+    expect(t).toMatchObject({ subject: "Can't go live", status: "open", clubId: lions, fileKey: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(t.messages[0]).toMatchObject({ kind: "message", fromAdmin: false, body: "The Go live button stays grey.", files: [] });
+    expect((await support.supportTickets()).find((x) => x.id === id)!.adminUnread).toBe(0);
+
+    let r = await support.supportReply(id, "Please update the camera phone.", []);
+    expect(r.status).toBe("waiting_on_user");
+    expect(r.messages.slice(-2).map((m) => [m.kind, m.fromAdmin, m.body])).toEqual([
+      ["message", true, "Please update the camera phone."],
+      ["event", true, "waiting_on_user"],
+    ]);
+    r = await billing.supportSet(id, { priority: "urgent" });
+    expect(r.priority).toBe("urgent");
+    r = await support.supportReply(id, "Sorted.", [], "resolved");
+    expect(r.status).toBe("resolved");
+    expect(r.resolvedAt).toBeTruthy();
+    await expect(support.supportSet(id, { status: "in_progress" })).rejects.toThrow(/can't be moved/);
+    r = await owner.supportSet(id, { status: "closed" });
+    expect(r.closedAt).toBeTruthy();
+    await expect(support.supportReply(id, "One more thing", [])).rejects.toThrow(/Reopen the ticket/);
+    r = await support.supportSet(id, { status: "open" });
+    expect(r).toMatchObject({ status: "open", resolvedAt: null, closedAt: null });
+    expect(await support.supportFileUrl(`t/${r.fileKey}/x.png`)).toContain("token=");
+    const actions = (await owner.auditLog()).filter((a) => a.targetId === id).map((a) => a.action);
+    expect(actions).toEqual(expect.arrayContaining(["support_reply", "support_priority", "support_status"]));
   });
 
   it("plans, payment accounts and the download link: owner only", async () => {

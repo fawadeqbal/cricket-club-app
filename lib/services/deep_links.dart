@@ -41,6 +41,13 @@ class ScreenTarget extends AppTarget {
   const ScreenTarget(this.name);
 }
 
+/// A support ticket of this person's (support_reply / support_resolved
+/// alerts link to `support:<ticket id>`).
+class SupportTarget extends AppTarget {
+  final String id;
+  const SupportTarget(this.id);
+}
+
 /// A club's invite page (/invite/?c=CODE): the code for a new club's sign-up.
 class InviteTarget extends AppTarget {
   final String code;
@@ -55,7 +62,7 @@ class UrlTarget extends AppTarget {
 
 /// Reads a notification's link: `match:<id>`, `tournament:<id>`,
 /// `entry:<id>`, `member:<id>`, money, pro, invite, `news:<id>`,
-/// `url:<https link>`.
+/// `url:<https link>`, `support:<ticket id>`.
 AppTarget? targetOfLink(String link) {
   if (link.isEmpty) return null;
   final i = link.indexOf(':');
@@ -66,6 +73,7 @@ AppTarget? targetOfLink(String link) {
     'tournament' when rest.isNotEmpty => TournamentTarget(id: rest),
     'entry' when rest.isNotEmpty => EntryTarget(rest),
     'member' when rest.isNotEmpty => MemberTarget(rest),
+    'support' when rest.isNotEmpty => SupportTarget(rest),
     'money' || 'pro' || 'invite' => ScreenTarget(kind),
     'news' => const ScreenTarget('notifications'),
     'url' => switch (Uri.tryParse(rest)) {

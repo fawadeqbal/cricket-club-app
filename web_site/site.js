@@ -368,3 +368,625 @@
     cache: 'no-store'
   }).then(function (r) { return r.ok ? r.json() : null; }).then(show).catch(function () {});
 })();
+
+// Contact us (contact/). The form opens a support ticket with supabase
+// support_web_open and gets back a private link token; contact/#t=<token> is
+// the ticket's page, where the visitor reads our replies and answers
+// (support_web_ticket, _reply, _attach, _close). The token stays in the #hash,
+// so it never reaches a server log. Files go to the private bucket
+// support-files first (t/<fileKey>/...) and the message then lists them. This
+// browser keeps the links (localStorage cm.tickets) to list them on the page.
+// Everything from the server or the visitor goes in with textContent.
+(function () {
+  var doc = document, root = doc.documentElement;
+  var box = doc.querySelector('[data-contact]');
+  if (!box) return;
+  var UR = root.lang === 'ur';
+  var CFG = window.SITE_CFG || {};
+  var ON = !!(CFG.url && CFG.key && window.fetch && window.Promise);
+  var KEY = 'cm.tickets', MAX_FILES = 5, MAX_SIZE = 10 * 1048576, MAX_BODY = 5000, POLL = 20000;
+  var EXT = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heic',
+    gif: 'image/gif', pdf: 'application/pdf', txt: 'text/plain', mp4: 'video/mp4' };
+  var TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/gif', 'application/pdf', 'text/plain', 'video/mp4'];
+  var T = UR ? {
+    st: { open: 'کھلا', in_progress: 'کام جاری ہے', waiting_on_user: 'آپ کے جواب کا انتظار', resolved: 'حل ہو گیا', closed: 'بند' },
+    ex: {
+      open: 'آپ کا پیغام ہمیں مل گیا ہے۔ ہم یہیں جواب دیں گے۔',
+      in_progress: 'سپورٹ ٹیم اس پر کام کر رہی ہے۔',
+      waiting_on_user: 'ہم نے جواب دے دیا ہے۔ نیچے پڑھیں، اور اگر کچھ پوچھا ہے تو جواب دیں۔ 14 دن تک جواب نہ آیا تو یہ خود بند ہو جائے گا۔',
+      resolved: 'ہمارے خیال میں مسئلہ حل ہو گیا ہے۔ جواب نہ آیا تو یہ 7 دن بعد خود بند ہو جائے گا۔',
+      closed: 'یہ ٹکٹ بند ہو چکا ہے اور اس پر مزید جواب نہیں دیے جا سکتے۔'
+    },
+    cat: { general: 'عام سوال', account: 'اکاؤنٹ یا سائن اِن', billing: 'پرو اور ادائیگی', scoring: 'اسکورنگ اور میچ',
+      live: 'لائیو اسٹریمنگ', bug: 'کچھ کام نہیں کر رہا', other: 'کچھ اور' },
+    ticket: 'ٹکٹ \u2066#{n}\u2069', open: 'ٹکٹ \u2066#{n}\u2069 کھل گیا', opened: '{d} کو کھولا', topic: 'موضوع: {c}', you: 'آپ',
+    support: 'Club Manager سپورٹ', evMoved: 'حالت: {s}', evReopened: 'ٹکٹ دوبارہ کھلا', evYouClosed: 'آپ نے ٹکٹ بند کیا',
+    need: { name: 'اپنا نام لکھیں', email: 'اپنا ای میل لکھیں', subject: 'عنوان لکھیں', body: 'اپنا پیغام لکھیں' },
+    badEmail: 'یہ ای میل درست نہیں لگتا، دوبارہ دیکھیں', badPhone: 'فون نمبر دوبارہ دیکھیں، یا خالی چھوڑ دیں',
+    tooMany: 'زیادہ سے زیادہ 5 فائلیں لگ سکتی ہیں', badType: '{f}: یہ فائل نہیں لگ سکتی۔ تصویر، پی ڈی ایف، ٹیکسٹ یا ایم پی 4 لگائیں',
+    tooBig: '{f} 10 ایم بی سے بڑی ہے', empty: '{f} خالی ہے', remove: '{f} ہٹائیں', forget: 'اس براؤزر سے ہٹائیں',
+    filesNote: '{n} میں سے {m} فائلیں', sending: 'بھیجا جا رہا ہے…', uploading: 'فائلیں اپ لوڈ ہو رہی ہیں ({i} / {n})…',
+    filesFailed: 'آپ کا پیغام چلا گیا، مگر {n} فائلیں نہیں لگ سکیں۔ انہیں اپنے ٹکٹ کے صفحے سے دوبارہ لگائیں۔',
+    replyFailed: '{n} فائلیں اپ لوڈ نہیں ہو سکیں۔', write: 'جواب لکھیں یا فائل لگائیں',
+    confirmClose: 'یہ ٹکٹ بند کریں؟ بند ہونے کے بعد اس پر جواب نہیں دیا جا سکتا۔', loading: 'لوڈ ہو رہا ہے…', noMsgs: 'ابھی کوئی پیغام نہیں۔',
+    copied: 'کاپی ہو گیا',
+    err: {
+      'Too many messages. Try again in a while.': 'بہت زیادہ پیغامات۔ کچھ دیر بعد دوبارہ کوشش کریں۔',
+      'Check your email address': 'اپنا ای میل دوبارہ دیکھیں',
+      'Write your name, a subject and a message': 'اپنا نام، عنوان اور پیغام لکھیں',
+      'This ticket is closed. Open a new one if you still need help.': 'یہ ٹکٹ بند ہے۔ مزید مدد چاہیے تو نیا پیغام بھیجیں۔',
+      'Write a message or add a file': 'جواب لکھیں یا فائل لگائیں',
+      'Up to 5 files in one message': 'ایک پیغام میں زیادہ سے زیادہ 5 فائلیں',
+      'File not found': 'ایک فائل اپ لوڈ نہیں ہوئی۔ اسے ہٹا کر دوبارہ کوشش کریں۔',
+      generic: 'کچھ غلط ہو گیا۔ اپنا انٹرنیٹ دیکھیں اور دوبارہ کوشش کریں۔'
+    }
+  } : {
+    st: { open: 'Open', in_progress: 'In progress', waiting_on_user: 'Waiting on you', resolved: 'Resolved', closed: 'Closed' },
+    ex: {
+      open: 'We have your message and will reply here.',
+      in_progress: 'Someone from support is working on it.',
+      waiting_on_user: "We replied. Read it below and answer if we asked something. With no answer, it closes by itself after 14 days.",
+      resolved: "We think this is sorted. If you don't reply, it closes by itself after 7 days.",
+      closed: "This ticket is finished and can't take new replies."
+    },
+    cat: { general: 'General question', account: 'Account or signing in', billing: 'Pro and payments', scoring: 'Scoring and matches',
+      live: 'Live streaming', bug: "Something isn't working", other: 'Something else' },
+    ticket: 'Ticket #{n}', open: 'Ticket #{n} is open', opened: 'Opened {d}', topic: 'Topic: {c}', you: 'You',
+    support: 'Club Manager support', evMoved: 'Moved to {s}', evReopened: 'Ticket reopened', evYouClosed: 'You closed this ticket',
+    need: { name: 'Write your name', email: 'Write your email address', subject: 'Write a subject', body: 'Write your message' },
+    badEmail: "That email address doesn't look right", badPhone: 'Check the phone number, or leave it empty',
+    tooMany: 'You can add up to 5 files', badType: "{f} can't be added. Add a photo, PDF, text file or MP4 video",
+    tooBig: '{f} is larger than 10 MB', empty: '{f} is empty', remove: 'Remove {f}', forget: 'Forget on this browser',
+    filesNote: '{m} of {n} files added', sending: 'Sending…', uploading: 'Uploading files ({i} of {n})…',
+    filesFailed: "Your message was sent, but {n} file(s) couldn't be attached. Add them again from your ticket's page.",
+    replyFailed: "{n} file(s) couldn't be uploaded.", write: 'Write a reply or add a file',
+    confirmClose: "Close this ticket? You won't be able to reply to it after that.", loading: 'Loading…', noMsgs: 'No messages yet.',
+    copied: 'Copied',
+    err: {
+      'Too many messages. Try again in a while.': 'Too many messages. Try again in a while.',
+      'Check your email address': 'Check your email address',
+      'Write your name, a subject and a message': 'Write your name, a subject and a message',
+      'This ticket is closed. Open a new one if you still need help.': 'This ticket is closed. Send a new message if you still need help.',
+      'Write a message or add a file': 'Write a reply or add a file',
+      'Up to 5 files in one message': 'Up to 5 files in one message',
+      'File not found': "A file didn't upload. Remove it and try again.",
+      generic: 'Something went wrong. Check your internet connection and try again.'
+    }
+  };
+
+  function $(sel, el) { return (el || box).querySelector(sel); }
+  function $$(sel, el) { return Array.prototype.slice.call((el || box).querySelectorAll(sel)); }
+  function fmt(s, o) { return s.replace(/\{(\w+)\}/g, function (m, k) { return k in o ? o[k] : m; }); }
+  function num(n) { return Number(n).toLocaleString('en-US'); }
+  function tpl(name) { return $('template[data-tpl="' + name + '"]').content.firstElementChild.cloneNode(true); }
+  function f(node, k) { return node.querySelector('[data-f="' + k + '"]'); }
+  function size(b) { return b < 1024 ? b + ' B' : b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toFixed(1) + ' MB'; }
+  function date(iso, time) {
+    var d = new Date(iso);
+    if (isNaN(d)) return '';
+    var o = { day: 'numeric', month: 'short' };
+    if (d.getFullYear() !== new Date().getFullYear()) o.year = 'numeric';
+    if (time) { o.hour = '2-digit'; o.minute = '2-digit'; o.hour12 = false; }
+    try { return d.toLocaleString(UR ? 'ur-PK' : 'en-GB', o); } catch (e) { return d.toLocaleString(); }
+  }
+  function cleanType(t) { return TYPES.indexOf(t) >= 0 ? t : ''; }
+  function kindOf(file) {
+    var ext = (/\.([A-Za-z0-9]+)$/.exec(file.name) || [])[1];
+    return cleanType(file.type) || (!file.type || /^application\/octet-stream$/.test(file.type) ? EXT[(ext || '').toLowerCase()] || '' : '');
+  }
+  function iconFor(type) { return tpl(/^image\//.test(type) ? 'i-image' : /^video\//.test(type) ? 'i-video' : 'i-file'); }
+  function showErr(p, msg) { if (!p) return; p.textContent = msg || ''; p.hidden = !msg; }
+  function badge(el, s) {
+    el.hidden = !T.st[s];
+    el.setAttribute('data-s', s);
+    el.textContent = T.st[s] || '';
+  }
+
+  // ---------------------------------------------------------------- server
+  function storageHeaders(type) {
+    var h = { apikey: CFG.key };
+    if (/^eyJ/.test(CFG.key)) h.Authorization = 'Bearer ' + CFG.key;
+    if (type) h['Content-Type'] = type;
+    return h;
+  }
+  function rpc(fn, args) {
+    return fetch(CFG.url + '/rest/v1/rpc/' + fn, {
+      method: 'POST', cache: 'no-store',
+      headers: { apikey: CFG.key, 'Content-Type': 'application/json' },
+      body: JSON.stringify(args)
+    }).then(function (r) {
+      return r.text().then(function (s) {
+        var d = null;
+        try { d = s ? JSON.parse(s) : null; } catch (e) {}
+        if (!r.ok) {
+          var err = new Error(d && d.message ? String(d.message) : 'HTTP ' + r.status);
+          err.server = !!(d && d.message);
+          throw err;
+        }
+        return d;
+      });
+    });
+  }
+  // Only the server's own sentences for people are shown; anything else
+  // (a network error, a database message) becomes the general one.
+  function say(e) {
+    var m = e && e.server ? e.message : '';
+    return T.err[m] || T.err.generic;
+  }
+  function rand() {
+    var a = new Uint8Array(6), s = '';
+    (window.crypto || window.msCrypto).getRandomValues(a);
+    for (var i = 0; i < a.length; i++) s += ('0' + a[i].toString(16)).slice(-2);
+    return s;
+  }
+  function safeName(name) {
+    var m = /^(.*?)(\.[A-Za-z0-9]{1,5})?$/.exec(String(name || ''));
+    var base = (m[1] || '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60) || 'file';
+    return base + (m[2] || '').toLowerCase();
+  }
+  // Uploads one after another; resolves with the ones that made it.
+  function uploadAll(fileKey, items, step) {
+    var done = [], failed = 0, i = 0;
+    if (!/^[0-9a-f-]{36}$/.test(String(fileKey || ''))) return Promise.resolve({ ok: [], failed: items.length });
+    function next() {
+      if (i >= items.length) return Promise.resolve({ ok: done, failed: failed });
+      var it = items[i++];
+      if (step) step(i, items.length);
+      var path = 't/' + fileKey + '/' + rand() + '-' + safeName(it.file.name);
+      return fetch(CFG.url + '/storage/v1/object/support-files/' + path, {
+        method: 'POST', headers: storageHeaders(it.kind), body: it.file
+      }).then(function (r) {
+        if (r.ok) done.push({ path: path, name: String(it.file.name).slice(0, 120) });
+        else failed++;
+      }, function () { failed++; }).then(next);
+    }
+    return next();
+  }
+  // Signed links to read a ticket's files, kept for most of their hour.
+  var signed = {};
+  function sign(path) {
+    var c = signed[path];
+    if (c && c.until > Date.now()) return c.p;
+    var p = fetch(CFG.url + '/storage/v1/object/sign/support-files/' + path.split('/').map(encodeURIComponent).join('/'), {
+      method: 'POST', headers: storageHeaders('application/json'), body: JSON.stringify({ expiresIn: 3600 })
+    }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      var u = j && (j.signedURL || j.signedUrl);
+      if (!u || typeof u !== 'string') throw new Error('no link');
+      if (u.charAt(0) === '/') u = CFG.url + '/storage/v1' + u;
+      if (u.indexOf(CFG.url + '/') !== 0) throw new Error('unexpected link');
+      return u;
+    });
+    signed[path] = { p: p, until: Date.now() + 50 * 60000 };
+    p.then(null, function () { delete signed[path]; });
+    return p;
+  }
+
+  // ------------------------------------------------- tickets on this browser
+  function saved() {
+    try {
+      var a = JSON.parse(localStorage.getItem(KEY) || '[]');
+      return Array.isArray(a) ? a.filter(function (x) { return x && /^[0-9a-f]{64}$/.test(x.t); }) : [];
+    } catch (e) { return []; }
+  }
+  function store(a) { try { localStorage.setItem(KEY, JSON.stringify(a.slice(0, 20))); } catch (e) {} }
+  function keep(token, info, front) {
+    var a = saved(), at = -1;
+    for (var i = 0; i < a.length; i++) if (a[i].t === token) at = i;
+    var item = at >= 0 ? a[at] : { t: token };
+    for (var k in info) if (info[k] !== undefined && info[k] !== null) item[k] = info[k];
+    if (at >= 0 && !front) a[at] = item;
+    else { if (at >= 0) a.splice(at, 1); a.unshift(item); }
+    store(a);
+  }
+  function forget(token) { store(saved().filter(function (x) { return x.t !== token; })); }
+  var here = location.pathname;
+  function linkTo(token) { return here + '#t=' + token; }
+  function drawSaved() {
+    var list = saved(), wrap = $('[data-saved]'), ul = $('[data-saved-list]');
+    ul.textContent = '';
+    list.forEach(function (x) {
+      var li = tpl('saved');
+      var a = f(li, 'link');
+      a.href = linkTo(x.t);
+      f(li, 'number').textContent = x.n ? '#' + x.n : '#';
+      f(li, 'subject').textContent = x.s || '';
+      f(li, 'date').textContent = x.at ? fmt(T.opened, { d: date(x.at) }) : '';
+      if (x.st) badge(f(li, 'badge'), x.st);
+      var b = f(li, 'forget');
+      b.setAttribute('aria-label', T.forget);
+      b.title = T.forget;
+      b.addEventListener('click', function () { forget(x.t); drawSaved(); });
+      ul.appendChild(li);
+    });
+    wrap.hidden = !list.length;
+  }
+
+  // ------------------------------------------------------------ file picker
+  function Picker(input, list, err, note) {
+    var items = [];
+    var noteText = note ? note.textContent : '';
+    function draw() {
+      list.textContent = '';
+      items.forEach(function (it) {
+        var li = tpl('pick'), th = f(li, 'thumb');
+        if (/^image\/(jpeg|png|webp|gif)$/.test(it.kind) && window.URL && URL.createObjectURL) {
+          var img = doc.createElement('img');
+          img.alt = '';
+          img.src = it.url || (it.url = URL.createObjectURL(it.file));
+          th.appendChild(img);
+        } else th.appendChild(iconFor(it.kind));
+        f(li, 'name').textContent = it.file.name;
+        f(li, 'size').textContent = size(it.file.size);
+        var x = f(li, 'remove');
+        x.setAttribute('aria-label', fmt(T.remove, { f: it.file.name }));
+        x.title = x.getAttribute('aria-label');
+        x.addEventListener('click', function () {
+          if (it.url) URL.revokeObjectURL(it.url);
+          items.splice(items.indexOf(it), 1);
+          showErr(err, '');
+          draw();
+          input.focus();
+        });
+        list.appendChild(li);
+      });
+      list.hidden = !items.length;
+      if (note) note.textContent = items.length ? fmt(T.filesNote, { m: items.length, n: MAX_FILES }) : noteText;
+    }
+    input.addEventListener('change', function () {
+      var bad = [];
+      Array.prototype.forEach.call(input.files || [], function (file) {
+        var kind = kindOf(file);
+        if (items.length >= MAX_FILES) { if (bad.indexOf(T.tooMany) < 0) bad.push(T.tooMany); }
+        else if (!kind) bad.push(fmt(T.badType, { f: file.name }));
+        else if (file.size > MAX_SIZE) bad.push(fmt(T.tooBig, { f: file.name }));
+        else if (!file.size) bad.push(fmt(T.empty, { f: file.name }));
+        else items.push({ file: file, kind: kind });
+      });
+      input.value = '';
+      showErr(err, bad.join('. '));
+      draw();
+    });
+    return {
+      items: function () { return items.slice(); },
+      clear: function () {
+        items.forEach(function (it) { if (it.url) URL.revokeObjectURL(it.url); });
+        items = [];
+        draw();
+      }
+    };
+  }
+  function counter(area, out) {
+    function upd() {
+      var n = area.value.length;
+      out.textContent = num(n) + ' / ' + num(MAX_BODY);
+      out.className = 'ct-count' + (n >= MAX_BODY ? ' full' : n > MAX_BODY * 0.9 ? ' near' : '');
+    }
+    area.addEventListener('input', upd);
+    upd();
+  }
+  function busy(btn, on, label) {
+    var l = btn.querySelector('[data-send-l]');
+    if (!btn.getAttribute('data-label')) btn.setAttribute('data-label', l.textContent);
+    btn.classList.toggle('busy', on);
+    btn.setAttribute('aria-busy', on ? 'true' : 'false');
+    l.textContent = on && label ? label : btn.getAttribute('data-label');
+  }
+
+  // ------------------------------------------------------------------ views
+  var views = $$('[data-view]'), head = doc.querySelector('[data-ct-head]');
+  function show(name) {
+    views.forEach(function (v) { v.hidden = v.getAttribute('data-view') !== name; });
+    if (head) head.hidden = name !== 'form';
+    $('[data-saved]').hidden = true;
+    if (name === 'form') drawSaved();
+    box.classList.toggle('ct-solo', name !== 'form');
+  }
+  // The language switch keeps the open ticket.
+  function langLinks(token) {
+    Array.prototype.forEach.call(doc.querySelectorAll('a[hreflang]'), function (a) {
+      var h = a.getAttribute('href') || '';
+      if (/contact\/(#.*)?$/.test(h)) a.setAttribute('href', h.replace(/#.*$/, '') + (token ? '#t=' + token : ''));
+    });
+  }
+
+  // ------------------------------------------------------------------- form
+  var form = doc.getElementById('ct-form');
+  var fields = $('[data-fields]');
+  if (!ON) {
+    $('[data-nocfg]').hidden = false;
+  } else {
+    fields.disabled = false;
+  }
+  var inp = {
+    name: doc.getElementById('ct-name'), email: doc.getElementById('ct-email'), phone: doc.getElementById('ct-phone'),
+    category: doc.getElementById('ct-category'), subject: doc.getElementById('ct-subject'), body: doc.getElementById('ct-body'),
+    website: doc.getElementById('ct-website')
+  };
+  var formErr = $('[data-form-err]', form), sendBtn = $('[data-send]', form);
+  var pick = Picker(doc.getElementById('ct-files'), $('[data-picks]', form), doc.getElementById('ct-files-err'), $('[data-drop-note]', form));
+  counter(inp.body, $('[data-count]', form));
+  var drop = $('[data-drop]', form);
+  ['dragenter', 'dragover'].forEach(function (e) { drop.addEventListener(e, function () { drop.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function (e) { drop.addEventListener(e, function () { drop.classList.remove('over'); }); });
+
+  function check(k) {
+    var v = (inp[k].value || '').trim(), msg = '';
+    if (k === 'name' || k === 'subject' || k === 'body' || k === 'email') { if (!v) msg = T.need[k]; }
+    if (!msg && k === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) msg = T.badEmail;
+    if (!msg && k === 'phone' && v && !/^\+?[0-9 ()\-]{6,30}$/.test(v)) msg = T.badPhone;
+    var p = doc.getElementById('ct-' + k + '-err');
+    showErr(p, msg);
+    inp[k].setAttribute('aria-invalid', msg ? 'true' : 'false');
+    var d = (inp[k].getAttribute('aria-describedby') || '').split(' ').filter(function (x) { return x && x !== p.id; });
+    if (msg) d.push(p.id);
+    if (d.length) inp[k].setAttribute('aria-describedby', d.join(' ')); else inp[k].removeAttribute('aria-describedby');
+    inp[k].closest('.ct-field').classList.toggle('bad', !!msg);
+    return !msg;
+  }
+  var CHECKED = ['name', 'email', 'phone', 'subject', 'body'];
+  CHECKED.forEach(function (k) {
+    inp[k].addEventListener('blur', function () { if (inp[k].value || inp[k].getAttribute('aria-invalid') === 'true') check(k); });
+    inp[k].addEventListener('input', function () { if (inp[k].getAttribute('aria-invalid') === 'true') check(k); });
+  });
+
+  function sent(r, failed) {
+    var link = location.origin + linkTo(r.token);
+    $('[data-sent-title]').textContent = fmt(T.open, { n: r.number });
+    $('[data-sent-link]').value = link;
+    $('[data-sent-open]').href = linkTo(r.token);
+    showErr($('[data-sent-err]'), failed ? fmt(T.filesFailed, { n: failed }) : '');
+    show('sent');
+    window.scrollTo(0, 0);
+    $('[data-sent-title]').focus();
+  }
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!ON || sendBtn.classList.contains('busy')) return;
+    showErr(formErr, '');
+    var bad = CHECKED.filter(function (k) { return !check(k); });
+    if (bad.length) { inp[bad[0]].focus(); return; }
+    var v = {};
+    for (var k in inp) v[k] = inp[k].value.trim();
+    var files = pick.items();
+    busy(sendBtn, true, T.sending);
+    rpc('support_web_open', {
+      p_name: v.name, p_email: v.email, p_subject: v.subject, p_body: inp.body.value.replace(/\s+$/, ''),
+      p_category: v.category, p_phone: v.phone, p_website: inp.website.value
+    }).then(function (r) {
+      if (!r || !/^[0-9a-f]{64}$/.test(r.token || '')) throw new Error('no token');
+      // Kept before the files go, so a failed upload can't lose the link.
+      keep(r.token, { n: r.number, s: v.subject, at: new Date().toISOString(), st: 'open' }, true);
+      if (!files.length) return { r: r, failed: 0 };
+      return uploadAll(r.fileKey, files, function (i, n) { busy(sendBtn, true, fmt(T.uploading, { i: i, n: n })); }).then(function (up) {
+        if (!up.ok.length) return { r: r, failed: up.failed };
+        return rpc('support_web_attach', { p_token: r.token, p_message: r.messageId, p_files: up.ok })
+          .then(function () { return { r: r, failed: up.failed }; }, function () { return { r: r, failed: files.length }; });
+      });
+    }).then(function (o) {
+      busy(sendBtn, false);
+      form.reset();
+      pick.clear();
+      inp.body.dispatchEvent(new Event('input'));
+      sent(o.r, o.failed);
+    }, function (err) {
+      busy(sendBtn, false);
+      var msg = say(err);
+      if (err && err.server && err.message === 'Check your email address') {
+        showErr(doc.getElementById('ct-email-err'), msg);
+        inp.email.closest('.ct-field').classList.add('bad');
+        inp.email.focus();
+      } else showErr(formErr, msg);
+    });
+  });
+
+  $$('[data-copy]').forEach(function (b) {
+    var l = b.querySelector('[data-copy-l]'), label = l.textContent;
+    b.addEventListener('click', function () {
+      var input = $('[data-sent-link]');
+      function done() { l.textContent = b.getAttribute('data-copied') || T.copied; setTimeout(function () { l.textContent = label; }, 1800); }
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(input.value).then(done, function () { input.select(); });
+      else { input.select(); try { doc.execCommand('copy'); done(); } catch (e) {} }
+    });
+  });
+  $('[data-sent-link]').addEventListener('focus', function () { this.select(); });
+
+  // ---------------------------------------------------------------- ticket
+  var tk = { token: '', data: null, stamp: '', timer: null, seq: 0 };
+  var tv = $('[data-view="ticket"]');
+  function part(k) { return tv.querySelector('[data-tk="' + k + '"]'); }
+  var reply = part('reply'), replyBody = doc.getElementById('tk-body'), replyErr = $('[data-reply-err]', reply), replyBtn = $('[data-send]', reply);
+  var replyPick = Picker($('input[type=file]', reply), $('[data-picks]', reply), replyErr, null);
+  counter(replyBody, $('[data-count]', reply));
+
+  function fileEl(file) {
+    var type = String(file.type || ''), path = String(file.path || ''), name = String(file.name || path.replace(/^.*\//, ''));
+    var a = doc.createElement('a');
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.title = name;
+    if (/^image\/(jpeg|png|webp|gif)$/.test(type)) {
+      a.className = 'tk-thumb';
+      var img = doc.createElement('img');
+      img.alt = name;
+      img.loading = 'lazy';
+      a.appendChild(img);
+      a.appendChild(iconFor(type));
+    } else {
+      a.className = 'tk-file';
+      a.appendChild(iconFor(type));
+      var s = doc.createElement('span');
+      s.textContent = name;
+      s.dir = 'auto';
+      a.appendChild(s);
+      if (file.size) { var z = doc.createElement('small'); z.textContent = size(file.size); a.appendChild(z); }
+    }
+    if (/^t\/[0-9a-f-]{36}\/[^/]+$/.test(path)) {
+      sign(path).then(function (u) {
+        a.href = u;
+        if (img) img.src = u;
+      }, function () { a.classList.add('gone'); });
+    } else a.classList.add('gone');
+    return a;
+  }
+  function eventText(m) {
+    if (m.body === 'closed' && !m.fromAdmin) return T.evYouClosed;
+    if (m.body === 'open') return T.evReopened;
+    return fmt(T.evMoved, { s: T.st[m.body] || m.body });
+  }
+  function drawThread(d) {
+    var th = part('thread');
+    th.textContent = '';
+    (d.messages || []).forEach(function (m) {
+      var node;
+      if (m.kind === 'event') {
+        node = tpl('event');
+        f(node, 'text').textContent = eventText(m);
+        f(node, 'at').textContent = date(m.at, true);
+        f(node, 'at').setAttribute('datetime', m.at || '');
+        th.appendChild(node);
+        return;
+      }
+      node = tpl('msg');
+      if (!m.fromAdmin) node.classList.add('me');
+      var av = f(node, 'av');
+      if (m.fromAdmin) { av.appendChild(tpl('logo')); av.classList.add('sup'); }
+      else av.textContent = (String(d.name || T.you).trim().charAt(0) || '?').toUpperCase();
+      f(node, 'author').textContent = m.fromAdmin ? T.support : (m.author || d.name || T.you);
+      if (m.fromAdmin) f(node, 'author').dir = UR ? 'rtl' : 'ltr';
+      f(node, 'at').textContent = date(m.at, true);
+      f(node, 'at').setAttribute('datetime', m.at || '');
+      var body = f(node, 'body');
+      body.textContent = m.body || '';
+      body.hidden = !m.body;
+      var files = Array.isArray(m.files) ? m.files : [];
+      var fl = f(node, 'files');
+      files.forEach(function (x) { if (x) fl.appendChild(fileEl(x)); });
+      fl.hidden = !files.length;
+      th.appendChild(node);
+    });
+    if (!th.children.length) { var p = doc.createElement('p'); p.className = 'tk-empty'; p.textContent = T.noMsgs; th.appendChild(p); }
+  }
+  function draw(d) {
+    tk.data = d;
+    var s = T.st[d.status] ? d.status : 'open';
+    part('number').textContent = fmt(T.ticket, { n: d.number });
+    part('subject').textContent = d.subject || '';
+    part('meta').textContent = [fmt(T.opened, { d: date(d.createdAt) }), T.cat[d.category] ? fmt(T.topic, { c: T.cat[d.category] }) : '']
+      .filter(Boolean).join(' · ');
+    badge(part('badge'), s);
+    part('status').hidden = false;
+    var order = ['open', 'in_progress', 'waiting_on_user', 'resolved', 'closed'], at = order.indexOf(s);
+    $$('.tk-steps li', tv).forEach(function (li, i) {
+      li.className = i < at ? 'done' : i === at ? 'on' : '';
+      if (i === at) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+    });
+    part('explain').textContent = T.ex[s];
+    part('resolved').hidden = s !== 'resolved';
+    reply.hidden = s === 'closed';
+    $('.tk-bar [data-close]', tv).hidden = s === 'resolved';
+    part('closed').hidden = s !== 'closed';
+    doc.title = fmt(T.ticket, { n: d.number }) + ' · Club Manager';
+    // Polling redraws the conversation only when something changed.
+    var stamp = [d.updatedAt, d.lastMessageAt, (d.messages || []).length, d.status].join('|');
+    if (stamp !== tk.stamp) { tk.stamp = stamp; drawThread(d); }
+    keep(tk.token, { n: d.number, s: d.subject, at: d.createdAt, st: s }, false);
+  }
+  function schedule() {
+    clearTimeout(tk.timer);
+    tk.timer = null;
+    if (tk.token && doc.visibilityState !== 'hidden' && !(tk.data && tk.data.status === 'closed')) tk.timer = setTimeout(load, POLL);
+  }
+  function load(first) {
+    var token = tk.token, seq = ++tk.seq;
+    if (!token) return;
+    if (!ON) { show('error'); return; }
+    rpc('support_web_ticket', { p_token: token }).then(function (d) {
+      if (seq !== tk.seq) return;
+      if (!d || !d.id) { forget(token); langLinks(''); show('missing'); return; }
+      if (first) show('ticket');
+      draw(d);
+      schedule();
+    }, function () {
+      if (seq !== tk.seq) return;
+      if (first) show('error'); else schedule();
+    });
+  }
+  function act(btn, fn, args) {
+    showErr(replyErr, '');
+    return rpc(fn, args).then(function (d) {
+      if (d && d.id) draw(d);
+      return d;
+    }, function (e) { showErr(replyErr, say(e)); if (!reply.hidden) replyErr.scrollIntoView({ block: 'nearest' }); throw e; });
+  }
+  reply.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (replyBtn.classList.contains('busy') || !tk.data) return;
+    var text = replyBody.value.replace(/\s+$/, ''), files = replyPick.items();
+    if (!text.trim() && !files.length) { showErr(replyErr, T.write); replyBody.focus(); return; }
+    showErr(replyErr, '');
+    busy(replyBtn, true, T.sending);
+    var token = tk.token;
+    var up = files.length
+      ? uploadAll(tk.data.fileKey, files, function (i, n) { busy(replyBtn, true, fmt(T.uploading, { i: i, n: n })); })
+      : Promise.resolve({ ok: [], failed: 0 });
+    up.then(function (u) {
+      if (!text.trim() && !u.ok.length) { var x = new Error('files'); x.failed = u.failed; throw x; }
+      return act(replyBtn, 'support_web_reply', { p_token: token, p_body: text, p_files: u.ok }).then(function () { return u; });
+    }).then(function (u) {
+      busy(replyBtn, false);
+      replyBody.value = '';
+      replyBody.dispatchEvent(new Event('input'));
+      replyPick.clear();
+      if (u.failed) showErr(replyErr, fmt(T.replyFailed, { n: u.failed }));
+      var th = part('thread');
+      if (th.lastElementChild) th.lastElementChild.scrollIntoView({ block: 'nearest' });
+      schedule();
+    }, function (err) {
+      busy(replyBtn, false);
+      if (err && err.failed) showErr(replyErr, fmt(T.replyFailed, { n: err.failed }));
+    });
+  });
+  $$('[data-close]', tv).forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (!tk.data || b.disabled || !window.confirm(T.confirmClose)) return;
+      b.disabled = true;
+      act(b, 'support_web_close', { p_token: tk.token }).then(function () { b.disabled = false; schedule(); }, function () { b.disabled = false; });
+    });
+  });
+  $('[data-retry]').addEventListener('click', function () { load(true); });
+  doc.addEventListener('visibilitychange', function () {
+    if (doc.visibilityState === 'hidden') { clearTimeout(tk.timer); tk.timer = null; }
+    else if (tk.token && tk.data && !tk.timer) load();
+  });
+
+  // ---------------------------------------------------------------- routing
+  function route() {
+    var h = location.hash, m = /^#t=([0-9a-fA-F]{64})$/.exec(h);
+    clearTimeout(tk.timer);
+    tk.timer = null;
+    tk.seq++;
+    if (!/^#t=/.test(h)) { tk.token = ''; tk.data = null; langLinks(''); show($('[data-view="sent"]').hidden ? 'form' : 'sent'); return; }
+    if (!m) { tk.token = ''; langLinks(''); show('missing'); return; }
+    tk.token = m[1].toLowerCase();
+    tk.data = null;
+    tk.stamp = '';
+    langLinks(tk.token);
+    replyBody.value = '';
+    replyPick.clear();
+    showErr(replyErr, '');
+    part('number').textContent = '';
+    part('subject').textContent = T.loading;
+    part('meta').textContent = '';
+    part('badge').hidden = true;
+    part('status').hidden = true;
+    part('resolved').hidden = true;
+    part('closed').hidden = true;
+    reply.hidden = true;
+    part('thread').textContent = '';
+    show('ticket');
+    window.scrollTo(0, 0);
+    load(true);
+  }
+  window.addEventListener('hashchange', route);
+  route();
+})();

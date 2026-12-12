@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../data/app_state.dart';
 import '../l10n/strings.dart';
 import '../models/models.dart';
+import 'support.dart';
 import '../widgets/ds.dart' show pkr;
 
 /// The groups a person can mute, in the order the settings show them.
@@ -50,6 +51,8 @@ class AppNotice {
         'trial_ending' || 'pro_ending' || 'pro_expired' || 'pro_reward' || 'invite_used' => 'pro',
         'plan_changed' || 'trial_extended' || 'payment_approved' || 'payment_rejected' => 'pro',
         'announcement' || 'offer' => 'news',
+        // Replies from Help and support: the person asked, so with club news.
+        'support_reply' || 'support_resolved' => 'club',
         _ => 'club',
       };
 
@@ -224,6 +227,7 @@ class NotificationCenter extends ChangeNotifier {
             if (items.any((x) => x.id == n.id)) return;
             items = [n, ...items];
             notifyListeners();
+            if (n.kind.startsWith('support_')) SupportCenter.instance.pushed();
             unawaited(_writeCache(user));
           },
         )

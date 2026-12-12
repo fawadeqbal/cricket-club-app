@@ -1,0 +1,137 @@
+<!--page {"lang":"ur","page":"contact","path":"ur/contact/","title":"ہم سے رابطہ · Club Manager کرکٹ ایپ","description":"کرکٹ ایپ، اپنے کلب کے اکاؤنٹ، پرو کی ادائیگی یا کسی مسئلے کے بارے میں Club Manager سپورٹ کو پیغام بھیجیں۔ ہمارا جواب اپنے ٹکٹ کے نجی صفحے پر پڑھیں۔","crumb":"ہم سے رابطہ"}-->
+<main id="main">
+<section class="phead ct-phead" data-ct-head>
+<div class="wrap">
+<span class="eyebrow">سپورٹ</span>
+<h1 class="h1">ہم سے رابطہ</h1>
+<p class="lede">ایپ، اپنے کلب یا پرو کے بارے میں پوچھیں۔ ایپ سے لکھیں تو جواب ایپ کے ٹکٹ میں آتا ہے، ورنہ اس ویب سائٹ کے ایک نجی صفحے پر، جس کا لنک ہم بھیجنے کے بعد دیتے ہیں۔</p>
+</div>
+</section>
+
+<section class="sec sec-tight ct" data-contact>
+<div class="wrap">
+
+<div class="card ct-saved" data-saved hidden>
+<div class="ct-saved-head"><h2 class="ct-h">اس براؤزر میں آپ کے ٹکٹ</h2><p class="small muted">یہ صرف اسی براؤزر میں محفوظ ہیں۔ لنک کہیں اور بھی سنبھال کر رکھیں۔</p></div>
+<ul class="ct-saved-list" data-saved-list></ul>
+</div>
+
+<div class="ct-grid" data-view="form">
+<form class="card ct-card" id="ct-form" novalidate>
+<noscript><p class="ct-alert">{{i:info}}<span>یہ فارم جاوا اسکرپٹ کے بغیر نہیں چلتا۔ اسے آن کر کے صفحہ دوبارہ کھولیں، یا <a href="__CONTACT_HREF__">کسی اور طریقے سے ہمیں لکھیں</a>۔</span></p></noscript>
+<p class="ct-alert" data-nocfg hidden>{{i:info}}<span>یہ فارم ابھی دستیاب نہیں۔ <a href="__CONTACT_HREF__">کسی اور طریقے سے ہمیں لکھیں</a>۔</span></p>
+<fieldset class="ct-fields" data-fields disabled>
+<legend class="sr">آپ کا پیغام</legend>
+<div class="ct-row2">
+<div class="ct-field" data-field="name"><label for="ct-name">آپ کا نام</label><input class="ct-input" id="ct-name" name="name" autocomplete="name" maxlength="80" required dir="auto"><p class="ct-err" id="ct-name-err" hidden></p></div>
+<div class="ct-field" data-field="email"><label for="ct-email">ای میل</label><input class="ct-input" id="ct-email" name="email" type="email" inputmode="email" autocomplete="email" maxlength="160" required dir="ltr" aria-describedby="ct-email-hint"><p class="ct-hint" id="ct-email-hint">اکاؤنٹ کا معاملہ ہے؟ وہی ای میل لکھیں جس سے آپ سائن اِن کرتے ہیں۔</p><p class="ct-err" id="ct-email-err" hidden></p></div>
+</div>
+<div class="ct-row2">
+<div class="ct-field" data-field="phone"><label for="ct-phone">فون یا واٹس ایپ <span class="ct-opt">اختیاری</span></label><input class="ct-input" id="ct-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="30" dir="ltr" placeholder="+92 300 1234567"><p class="ct-err" id="ct-phone-err" hidden></p></div>
+<div class="ct-field" data-field="category"><label for="ct-category">موضوع</label><select class="ct-input" id="ct-category" name="category">
+<option value="general">عام سوال</option>
+<option value="account">میرا اکاؤنٹ یا سائن اِن</option>
+<option value="billing">پرو اور ادائیگی</option>
+<option value="scoring">اسکورنگ اور میچ</option>
+<option value="live">لائیو اسٹریمنگ</option>
+<option value="bug">کچھ کام نہیں کر رہا</option>
+<option value="other">کچھ اور</option>
+</select></div>
+</div>
+<div class="ct-field" data-field="subject"><label for="ct-subject">عنوان</label><input class="ct-input" id="ct-subject" name="subject" maxlength="140" required dir="auto" placeholder="مثلاً: دوسرا اسکورر شامل نہیں ہو رہا"><p class="ct-err" id="ct-subject-err" hidden></p></div>
+<div class="ct-field" data-field="body"><label for="ct-body">پیغام</label><textarea class="ct-input" id="ct-body" name="body" rows="7" maxlength="5000" required dir="auto" aria-describedby="ct-body-count" placeholder="کیا ہوا، اور آپ کیا توقع کر رہے تھے؟ کلب کا نام لکھنے سے ہمیں ڈھونڈنے میں آسانی ہوتی ہے۔"></textarea><div class="ct-foot"><p class="ct-err" id="ct-body-err" hidden></p><span class="ct-count" id="ct-body-count" data-count aria-live="polite">0 / 5,000</span></div></div>
+<div class="ct-field" data-field="files">
+<span class="ct-label" id="ct-files-l">تصویریں یا فائلیں <span class="ct-opt">اختیاری</span></span>
+<div class="ct-drop" data-drop>{{i:clip}}<span><b>اسکرین شاٹ یا پی ڈی ایف شامل کریں</b><small data-drop-note>زیادہ سے زیادہ 5 فائلیں، ہر ایک 10 ایم بی تک</small></span><input id="ct-files" type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/gif,application/pdf,text/plain,video/mp4,.heic,.heif" aria-labelledby="ct-files-l" aria-describedby="ct-files-err"></div>
+<ul class="ct-picks" data-picks hidden></ul>
+<p class="ct-err" id="ct-files-err" hidden></p>
+</div>
+<div class="ct-hp" aria-hidden="true"><label for="ct-website">Website</label><input id="ct-website" name="website" tabindex="-1" autocomplete="off"></div>
+<p class="ct-alert ct-alert-err" data-form-err role="alert" hidden></p>
+<div class="ct-actions">
+<button class="btn btn-primary btn-lg" type="submit" data-send><span class="ct-spin" aria-hidden="true"></span>{{i:send:i-dir}}<span data-send-l>پیغام بھیجیں</span></button>
+<p class="small muted">یہ تفصیلات صرف آپ کو جواب دینے کے لیے استعمال ہوتی ہیں۔ <a href="privacy/">پرائیویسی پالیسی</a></p>
+</div>
+</fieldset>
+</form>
+
+<aside class="ct-side" aria-label="لکھنے سے پہلے">
+<div class="ct-tip"><span class="ico">{{i:link}}</span><div><b>جواب ایک نجی صفحے پر آتا ہے</b><p>بھیجنے کے بعد آپ کو اپنے ٹکٹ کا لنک ملتا ہے۔ ہمارا جواب پڑھنے اور ہمیں جواب دینے کے لیے اسے کبھی بھی کھولیں۔</p></div></div>
+<div class="ct-tip"><span class="ico">{{i:mail}}</span><div><b>اکاؤنٹ کے بارے میں سوال</b><p>وہی ای میل لکھیں جس سے آپ ایپ میں سائن اِن کرتے ہیں، تاکہ ہم آپ کا کلب ڈھونڈ سکیں۔</p></div></div>
+<div class="ct-tip"><span class="ico">{{i:phone}}</span><div><b>ایپ استعمال کر رہے ہیں؟</b><p>آپ <b class="ct-path">مزید ← مدد اور سپورٹ</b> سے بھی ٹکٹ کھول سکتے ہیں، اور ہمارے جواب نوٹیفکیشن میں آئیں گے۔</p></div></div>
+<a class="link-arrow" href="{{href:help}}">مدد کے جوابات دیکھیں{{i:arrow:i-dir}}</a>
+</aside>
+</div>
+
+<div class="card ct-done" data-view="sent" hidden>
+<span class="ct-done-ico">{{i:check}}</span>
+<h2 class="h2" data-sent-title tabindex="-1">ٹکٹ کھل گیا</h2>
+<p class="ct-done-p">شکریہ۔ آپ کا پیغام ہمیں مل گیا ہے، ہم آپ کے ٹکٹ کے نجی صفحے پر جواب دیں گے۔</p>
+<div class="ct-link"><label class="sr" for="ct-link">آپ کے ٹکٹ کا نجی لنک</label><input id="ct-link" readonly dir="ltr" data-sent-link><button class="btn btn-secondary btn-sm" type="button" data-copy data-copied="کاپی ہو گیا">{{i:copy}}<span data-copy-l>لنک کاپی کریں</span></button></div>
+<div class="ct-warn">{{i:alert}}<p><b>یہ لنک سنبھال کر رکھیں۔</b> ایپ کے بغیر ہمارا جواب دیکھنے کا یہی واحد طریقہ ہے۔ یہ براؤزر بھی اسے یاد رکھتا ہے، جب تک اس کا محفوظ ڈیٹا صاف نہ ہو۔ جس کے پاس یہ لنک ہو وہ ٹکٹ پڑھ سکتا ہے، اس لیے اسے عام جگہ پر شیئر نہ کریں۔</p></div>
+<p class="ct-alert ct-alert-err" data-sent-err hidden></p>
+<div class="ct-done-actions"><a class="btn btn-primary btn-lg" href="ur/contact/" data-sent-open>اپنا ٹکٹ کھولیں{{i:arrow:i-dir}}</a><a class="btn btn-secondary btn-lg" href="ur/contact/">ایک اور پیغام بھیجیں</a></div>
+</div>
+
+<div class="card ct-done" data-view="missing" hidden>
+<span class="ct-done-ico ct-done-muted">{{i:search}}</span>
+<h2 class="h2">یہ ٹکٹ نہیں ملا</h2>
+<p class="ct-done-p">ہو سکتا ہے لنک ادھورا یا غلط ہو۔ دیکھ لیں کہ پورا لنک کاپی ہوا ہے۔ نہ ملے تو ٹکٹ نمبر کے ساتھ ہمیں نیا پیغام بھیجیں۔</p>
+<div class="ct-done-actions"><a class="btn btn-primary btn-lg" href="ur/contact/">نیا پیغام بھیجیں</a></div>
+</div>
+
+<div class="card ct-done" data-view="error" hidden>
+<span class="ct-done-ico ct-done-muted">{{i:wifi}}</span>
+<h2 class="h2">ٹکٹ نہیں کھل سکا</h2>
+<p class="ct-done-p">اپنا انٹرنیٹ کنکشن دیکھیں اور دوبارہ کوشش کریں۔</p>
+<div class="ct-done-actions"><button class="btn btn-primary btn-lg" type="button" data-retry>دوبارہ کوشش کریں</button></div>
+</div>
+
+<div class="tk" data-view="ticket" hidden>
+<a class="tk-back" href="ur/contact/">{{i:back:i-dir}}ہم سے رابطہ</a>
+<article class="card tk-card" aria-labelledby="tk-subject">
+<header class="tk-head">
+<div class="tk-title"><span class="tk-num" data-tk="number">ٹکٹ</span><h1 class="tk-subj" id="tk-subject" data-tk="subject" dir="auto">آپ کا ٹکٹ کھل رہا ہے…</h1><p class="tk-meta" data-tk="meta"></p></div>
+<span class="ct-badge" data-tk="badge" hidden></span>
+</header>
+<div class="tk-status" data-tk="status" hidden>
+<ol class="tk-steps" aria-label="ٹکٹ کہاں تک پہنچا">
+<li data-s="open"><span></span>کھلا</li>
+<li data-s="in_progress"><span></span>کام جاری</li>
+<li data-s="waiting_on_user"><span></span>آپ کا انتظار</li>
+<li data-s="resolved"><span></span>حل ہو گیا</li>
+<li data-s="closed"><span></span>بند</li>
+</ol>
+<p class="tk-explain">{{i:info}}<span data-tk="explain"></span></p>
+</div>
+<div class="tk-banner" data-tk="resolved" hidden>{{i:check}}<p><b>مسئلہ حل ہو گیا؟</b> ٹکٹ بند کر دیں، یا مزید مدد چاہیے تو جواب دیں۔</p><button class="btn btn-primary btn-sm" type="button" data-close>ٹکٹ بند کریں</button></div>
+<div class="tk-thread" data-tk="thread" aria-live="polite"></div>
+<form class="tk-reply" data-tk="reply" novalidate hidden>
+<label class="sr" for="tk-body">آپ کا جواب</label>
+<textarea class="ct-input" id="tk-body" rows="4" maxlength="5000" dir="auto" placeholder="جواب لکھیں" aria-describedby="tk-count"></textarea>
+<ul class="ct-picks" data-picks hidden></ul>
+<p class="ct-err" data-reply-err role="alert" hidden></p>
+<div class="tk-bar">
+<label class="btn btn-secondary btn-sm tk-attach">{{i:clip}}<span>فائل لگائیں</span><input class="sr" type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/gif,application/pdf,text/plain,video/mp4,.heic,.heif"></label>
+<span class="ct-count" id="tk-count" data-count>0 / 5,000</span>
+<span class="tk-grow"></span>
+<button class="btn btn-ghost-d btn-sm" type="button" data-close>ٹکٹ بند کریں</button>
+<button class="btn btn-primary btn-sm" type="submit" data-send><span class="ct-spin" aria-hidden="true"></span>{{i:send:i-dir}}<span data-send-l>جواب بھیجیں</span></button>
+</div>
+</form>
+<div class="tk-closed" data-tk="closed" hidden>{{i:lock}}<p>یہ ٹکٹ بند ہو چکا ہے۔ مزید مدد چاہیے؟ <a href="ur/contact/">نیا پیغام بھیجیں</a>۔</p></div>
+</article>
+<p class="tk-keep">{{i:shield}}<span>جس کے پاس اس صفحے کا لنک ہو وہ یہ ٹکٹ پڑھ سکتا ہے۔ اسے اپنے پاس رکھیں۔</span></p>
+</div>
+
+<template data-tpl="pick"><li class="ct-pick"><span class="ct-pick-th" data-f="thumb"></span><span class="ct-pick-t"><span class="ct-pick-n" data-f="name" dir="auto"></span><span class="ct-pick-s" data-f="size"></span></span><button class="ct-x" type="button" data-f="remove">{{i:close}}</button></li></template>
+<template data-tpl="saved"><li><a data-f="link"><span class="ct-sv-num" data-f="number"></span><span class="ct-sv-t"><b data-f="subject" dir="auto"></b><small data-f="date"></small></span><span class="ct-badge" data-f="badge" hidden></span></a><button class="ct-x" type="button" data-f="forget">{{i:close}}</button></li></template>
+<template data-tpl="msg"><div class="tk-msg"><div class="tk-who"><span class="tk-av" data-f="av"></span><b data-f="author" dir="auto"></b><time data-f="at"></time></div><div class="tk-bubble"><p data-f="body" dir="auto"></p><div class="tk-files" data-f="files" hidden></div></div></div></template>
+<template data-tpl="event"><p class="tk-event">{{i:flag}}<span data-f="text"></span><time data-f="at"></time></p></template>
+<template data-tpl="i-file">{{i:file}}</template>
+<template data-tpl="i-image">{{i:image}}</template>
+<template data-tpl="i-video">{{i:video}}</template>
+<template data-tpl="logo"><img src="img/app-icon.png" alt="" width="28" height="28"></template>
+</div>
+</section>
+</main>

@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide Snapshot;
 
 import '../services/deep_links.dart';
 import '../services/notifications.dart';
+import '../services/support.dart';
 import '../services/push.dart';
 import '../config/env.dart';
 import '../l10n/strings.dart' show translate;
@@ -162,6 +163,7 @@ class AppState extends ChangeNotifier {
     stage = Stage.ready;
     notifyListeners();
     unawaited(NotificationCenter.instance.attach(this));
+    unawaited(SupportCenter.instance.attach(this));
     // The first time on this phone the app asks to allow alerts.
     if (r is SupabaseRepository) unawaited(Push.instance.askFirstTime());
     if (r is SupabaseRepository) {
@@ -431,6 +433,7 @@ class AppState extends ChangeNotifier {
     _beat = null;
     signInAlerts = const [];
     unawaited(NotificationCenter.instance.detach());
+    SupportCenter.instance.detach();
     if (supabaseReady && SupabaseAuth.user != null) {
       if (!signedOutElsewhere) await Push.instance.unregister();
       if (!signedOutElsewhere) {

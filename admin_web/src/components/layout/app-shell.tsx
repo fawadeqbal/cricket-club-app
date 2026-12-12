@@ -102,7 +102,7 @@ function Sidebar() {
   const { data: me } = useMe();
   // Badge counts come from the dashboard summary.
   const { data: summary } = useDashboard(7);
-  const counts = { paymentsToCheck: summary?.queues.paymentsToCheck, liveNow: summary?.queues.liveNow };
+  const counts = { paymentsToCheck: summary?.queues.paymentsToCheck, liveNow: summary?.queues.liveNow, supportToAnswer: summary?.queues.supportToAnswer };
 
   return (
     <>

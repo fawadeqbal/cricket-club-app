@@ -30,6 +30,7 @@ const AREA: Record<string, string> = {
   settings: "Settings",
   admin: "Admins",
   money: "Club money",
+  support: "Support",
 };
 const TONE: Record<string, Tone> = {
   delete: "bad",
@@ -43,16 +44,19 @@ const TONE: Record<string, Tone> = {
   payment: "ok",
   approve: "ok",
   add: "info",
+  reply: "info",
 };
 
 const verb = (a: string) => {
-  const [area, what = ""] = a.split(".");
+  // The support functions log support_reply, support_status, support_priority.
+  const [area, what = ""] = (a.includes(".") ? a : a.replace(/^support_/, "support.")).split(".");
   return { area, what, label: `${AREA[area] ?? area} · ${what.replaceAll("_", " ")}`, tone: TONE[what] ?? "neutral" };
 };
 const link = (r: AdminAction) => {
   if (!r.targetId || r.action.endsWith(".delete")) return null;
   if (r.targetType === "club") return `/club?id=${r.targetId}`;
   if (r.targetType === "match") return `/matches?open=${r.targetId}`;
+  if (r.targetType === "ticket") return `/support/ticket?id=${r.targetId}`;
   return null;
 };
 
