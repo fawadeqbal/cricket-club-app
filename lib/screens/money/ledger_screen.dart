@@ -55,19 +55,34 @@ class _LedgerScreenState extends State<LedgerScreen> {
                 )
               : Text(context.tr('money')),
           actions: [
-            IconButton(
-              icon: Icon(searching ? Icons.close : Icons.search),
-              onPressed: () => setState(() {
-                searching = !searching;
-                query = '';
-              }),
-            ),
-            IconButton(
-              tooltip: context.tr('statement'),
-              icon: const Icon(Icons.receipt_long_outlined),
-              onPressed: () => Navigator.push(
-                  context, MaterialPageRoute(builder: (_) => const StatementScreen())),
-            ),
+            // While searching, an X closes the search field; otherwise
+            // Search and Statement sit in the ⋮.
+            if (searching)
+              IconButton(
+                tooltip: context.tr('close'),
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() {
+                  searching = false;
+                  query = '';
+                }),
+              )
+            else
+              AppMenuButton<String>(
+                onSelected: (v) {
+                  if (v == 'search') {
+                    setState(() {
+                      searching = true;
+                      query = '';
+                    });
+                  } else {
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const StatementScreen()));
+                  }
+                },
+                items: [
+                  AppMenuItem(value: 'search', icon: Icons.search, label: context.tr('search')),
+                  AppMenuItem(value: 'statement', icon: Icons.receipt_long_outlined, label: context.tr('statement')),
+                ],
+              ),
           ],
           bottom: GreenTabs([context.tr('all'), context.tr('in'), context.tr('out')]),
         ),

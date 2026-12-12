@@ -74,11 +74,10 @@ class TournamentReportScreen extends StatelessWidget {
         appBar: AppBar(
           title: Text(context.tr('tournament_report')),
           actions: [
-            IconButton(
-              tooltip: context.tr('share_report'),
-              icon: const Icon(Icons.ios_share),
-              onPressed: () => _share(context, context.tr('share_report'), r.whatsappText,
+            AppMenuButton<String>(
+              onSelected: (_) => _share(context, context.tr('share_report'), r.whatsappText,
                   () async => (await ExportService.tournamentPdf(r), '${_file(t.name)}_report.pdf')),
+              items: [AppMenuItem(value: 'share', icon: Icons.ios_share, label: context.tr('share_report'))],
             ),
           ],
           bottom: GreenTabs([
@@ -372,11 +371,10 @@ class PlayerTournamentReportScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text(name),
         actions: [
-          IconButton(
-            tooltip: context.tr('share_report'),
-            icon: const Icon(Icons.ios_share),
-            onPressed: () => _share(context, context.tr('share_report'), r.whatsappText,
+          AppMenuButton<String>(
+            onSelected: (_) => _share(context, context.tr('share_report'), r.whatsappText,
                 () async => (await ExportService.playerTournamentPdf(r), '${_file(name)}_${_file(t.name)}.pdf')),
+            items: [AppMenuItem(value: 'share', icon: Icons.ios_share, label: context.tr('share_report'))],
           ),
         ],
       ),

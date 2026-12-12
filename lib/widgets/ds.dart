@@ -1214,6 +1214,33 @@ class IconCircle extends StatelessWidget {
 
 // ------------------------------------------------------------------ menus
 
+/// A small red count, such as unread notifications: on a header's ⋮ and
+/// beside the menu row it belongs to.
+class CountBadge extends StatelessWidget {
+  final int n;
+  const CountBadge(this.n, {super.key});
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 260),
+        transitionBuilder: (c, a) => ScaleTransition(scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack), child: c),
+        child: n <= 0
+            ? const SizedBox.shrink(key: ValueKey(0))
+            : Container(
+                key: ValueKey(n),
+                constraints: const BoxConstraints(minWidth: 18),
+                height: 18,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE53935),
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: C.g700, width: 2),
+                ),
+                alignment: Alignment.center,
+                child: Text(n > 9 ? '9+' : '$n', style: T.inter(10, 700, Colors.white)),
+              ),
+      );
+}
+
 /// One row of an [AppMenuButton]: an icon, a name, and for a setting its
 /// state. [sub] is a short line under the name, only for a live status
 /// ("On air now") or why the option can't be used now. The name says what
@@ -1254,13 +1281,22 @@ class AppMenuButton<V> extends StatelessWidget {
   final ValueChanged<V> onSelected;
   final Color? color;
   final String? tooltip;
-  const AppMenuButton({super.key, required this.items, required this.onSelected, this.color, this.tooltip});
+  /// Unread things inside, such as new notifications: a red count on the ⋮.
+  final int count;
+  const AppMenuButton(
+      {super.key, required this.items, required this.onSelected, this.color, this.tooltip, this.count = 0});
 
   @override
   Widget build(BuildContext context) {
+    final dots = Icon(Icons.more_vert, color: color);
     return PopupMenuButton<V>(
       tooltip: tooltip ?? context.tr('more_options'),
-      icon: Icon(Icons.more_vert, color: color),
+      icon: count <= 0
+          ? dots
+          : Stack(clipBehavior: Clip.none, children: [
+              dots,
+              Positioned(top: -5, right: -9, child: CountBadge(count)),
+            ]),
       onSelected: onSelected,
       itemBuilder: (context) => [
         for (final it in items) ...[

@@ -154,11 +154,10 @@ class MemberProfileScreen extends StatelessWidget {
     final total = payments.where((e) => !e.voided && e.isIn).fold<int>(0, (a, e) => a + e.amount);
     return Scaffold(
       appBar: AppBar(title: Text(m.name), actions: [
-        IconButton(
-          tooltip: context.tr('edit'),
-          icon: const Icon(Icons.edit_outlined),
-          onPressed: () => Navigator.push(
+        AppMenuButton<String>(
+          onSelected: (_) => Navigator.push(
               context, MaterialPageRoute(builder: (_) => MemberEditScreen(member: m))),
+          items: [AppMenuItem(value: 'edit', icon: Icons.edit_outlined, label: context.tr('hdr_edit_member'))],
         ),
       ]),
       body: ListView(padding: const EdgeInsets.all(16), children: [

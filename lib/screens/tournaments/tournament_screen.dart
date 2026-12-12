@@ -196,18 +196,10 @@ class _TournamentScreenState extends State<TournamentScreen> {
               ),
             ]),
             actions: [
-              IconButton(
-                tooltip: context.tr('share_link'),
-                icon: const Icon(Icons.link),
-                onPressed: () => showTournamentShare(context, t),
-              ),
-              IconButton(
-                tooltip: context.tr('fixtures_pdf'),
-                icon: const Icon(Icons.picture_as_pdf_outlined),
-                onPressed: t.fixtures.isEmpty ? null : () => _sharePdf(s, t),
-              ),
               AppMenuButton<String>(
                 onSelected: (v) => switch (v) {
+                  'link' => showTournamentShare(context, t),
+                  'pdf' => _sharePdf(s, t),
                   'report' => _push(TournamentReportScreen(tournamentId: t.id)),
                   'awards' => _push(TournamentAwardsScreen(tournamentId: t.id)),
                   'stages' => _push(StagesScreen(tournamentId: t.id)),
@@ -228,6 +220,12 @@ class _TournamentScreenState extends State<TournamentScreen> {
                   AppMenuItem(
                       value: 'report', icon: Icons.summarize_outlined, label: context.tr('tournament_report'), dividerAbove: t.organiser),
                   AppMenuItem(value: 'awards', icon: Icons.emoji_events_outlined, label: context.tr('tournament_awards')),
+                  AppMenuItem(value: 'link', icon: Icons.link, label: context.tr('share_link'), dividerAbove: true),
+                  AppMenuItem(
+                      value: 'pdf',
+                      icon: Icons.picture_as_pdf_outlined,
+                      label: context.tr('fixtures_pdf'),
+                      enabled: t.fixtures.isNotEmpty),
                   if (t.organiser && t.open && allDone)
                     AppMenuItem(
                         value: 'finish',

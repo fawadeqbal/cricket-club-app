@@ -90,19 +90,24 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
       appBar: AppBar(
         title: Text(name),
         actions: [
-          IconButton(
-            tooltip: context.tr('compare_players'),
-            icon: const ProIcon(Icons.compare_arrows, feature: 'player_stats'),
-            onPressed: () async {
-              if (!await requirePro(context, 'player_stats') || !context.mounted) return;
-              Navigator.push(context, MaterialPageRoute(builder: (_) => ComparePlayersScreen(a: id)));
+          AppMenuButton<String>(
+            onSelected: (v) async {
+              if (v == 'compare') {
+                if (!await requirePro(context, 'player_stats') || !context.mounted) return;
+                Navigator.push(context, MaterialPageRoute(builder: (_) => ComparePlayersScreen(a: id)));
+              } else if (cp != null) {
+                _action(v, cp);
+              }
             },
-          ),
-          if (cp != null)
-            AppMenuButton<String>(
-              onSelected: (v) => _action(v, cp),
-              items: [
-                AppMenuItem(value: 'edit', icon: Icons.edit_outlined, label: context.tr('edit_player')),
+            items: [
+              AppMenuItem(
+                value: 'compare',
+                icon: Icons.compare_arrows,
+                label: context.tr('compare_players'),
+                badge: const ProTag(feature: 'player_stats'),
+              ),
+              if (cp != null) ...[
+                AppMenuItem(value: 'edit', icon: Icons.edit_outlined, label: context.tr('edit_player'), dividerAbove: true),
                 if (cp.isGuest)
                   AppMenuItem(value: 'member', icon: Icons.badge_outlined, label: context.tr('make_member')),
                 AppMenuItem(value: 'invite', icon: Icons.person_add_alt, label: context.tr('invite_to_app')),
@@ -116,7 +121,8 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
                   dividerAbove: true,
                 ),
               ],
-            ),
+            ],
+          ),
         ],
       ),
       body: NestedScrollView(

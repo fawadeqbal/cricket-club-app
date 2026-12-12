@@ -363,15 +363,25 @@ class _TeamSquadScreenState extends State<TeamSquadScreen> {
       appBar: AppBar(
         title: Text(context.tr('squad_of', {'team': t.name})),
         actions: [
-          IconButton(
-            tooltip: context.tr('team_stats'),
-            icon: const ProIcon(Icons.insights_outlined, feature: 'player_stats'),
-            onPressed: () async {
-              if (!await requirePro(context, 'player_stats') || !context.mounted) return;
-              Navigator.push(context, MaterialPageRoute(builder: (_) => TeamStatsScreen(teamId: t.id)));
+          AppMenuButton<String>(
+            onSelected: (v) async {
+              if (v == 'edit') {
+                editTeamSheet(context, t);
+              } else {
+                if (!await requirePro(context, 'player_stats') || !context.mounted) return;
+                Navigator.push(context, MaterialPageRoute(builder: (_) => TeamStatsScreen(teamId: t.id)));
+              }
             },
+            items: [
+              AppMenuItem(
+                value: 'stats',
+                icon: Icons.insights_outlined,
+                label: context.tr('team_stats'),
+                badge: const ProTag(feature: 'player_stats'),
+              ),
+              AppMenuItem(value: 'edit', icon: Icons.edit_outlined, label: context.tr('edit_team'), dividerAbove: true),
+            ],
           ),
-          IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => editTeamSheet(context, t)),
         ],
       ),
       body: all.isEmpty

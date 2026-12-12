@@ -8,6 +8,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../services/app_links.dart';
 import '../../services/export_service.dart';
+import '../../services/live_follow.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
@@ -48,24 +49,34 @@ class ScorecardScreen extends StatelessWidget {
         appBar: AppBar(
           title: Text(context.tr('scorecard')),
           actions: [
-            if (m.isPublic && m.status != MatchStatus.completed && s.connected)
-              FollowMatchButton(code: shortCode(m.id), card: m.publicCard, live: m.status == MatchStatus.live),
-            IconButton(
-              tooltip: context.tr('share_link'),
-              icon: const Icon(Icons.link),
-              onPressed: () => showMatchShare(context, m),
-            ),
-            if (m.status == MatchStatus.live)
-              IconButton(
-                tooltip: context.tr('open_scorer'),
-                icon: const Icon(Icons.sports_cricket),
-                onPressed: () => Navigator.pushReplacement(
-                    context, MaterialPageRoute(builder: (_) => ScoringScreen(matchId: m.id))),
-              ),
-            IconButton(
-              tooltip: context.tr('share_scorecard'),
-              icon: const Icon(Icons.share),
-              onPressed: () => shareScorecard(context, m),
+            ListenableBuilder(
+              listenable: LiveFollow.instance,
+              builder: (context, _) {
+                final code = shortCode(m.id);
+                final live = m.status == MatchStatus.live;
+                final follow = m.isPublic && m.status != MatchStatus.completed && s.connected;
+                return AppMenuButton<String>(
+                  onSelected: (v) => switch (v) {
+                    'scorer' => Navigator.pushReplacement(
+                        context, MaterialPageRoute(builder: (_) => ScoringScreen(matchId: m.id))),
+                    'follow' => toggleFollow(context, code, card: m.publicCard, live: live),
+                    'link' => showMatchShare(context, m),
+                    'share' => shareScorecard(context, m),
+                    _ => null,
+                  },
+                  items: [
+                    if (live)
+                      AppMenuItem(value: 'scorer', icon: Icons.sports_cricket, label: context.tr('open_scorer')),
+                    if (follow) followMenuItem(context, code),
+                    AppMenuItem(
+                        value: 'share',
+                        icon: Icons.share,
+                        label: context.tr('share_scorecard'),
+                        dividerAbove: live || follow),
+                    AppMenuItem(value: 'link', icon: Icons.link, label: context.tr('share_link')),
+                  ],
+                );
+              },
             ),
           ],
           bottom: GreenTabs(tabs),

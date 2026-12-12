@@ -1593,20 +1593,13 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
       toolbarHeight: land ? 48 : null,
       title: Text('${m.teamA} ${context.tr('vs')} ${m.teamB}'),
       actions: [
-        IconButton(
-          tooltip: context.tr('share_link'),
-          icon: const Icon(Icons.link),
-          onPressed: () => showMatchShare(context, m),
-        ),
-        IconButton(
-          tooltip: context.tr('scorecard'),
-          icon: const Icon(Icons.table_chart_outlined),
-          onPressed: () => Navigator.push(
-              context, MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id))),
-        ),
         AppMenuButton<String>(
           onSelected: (v) async {
-            if (v == 'commentary') {
+            if (v == 'scorecard') {
+              Navigator.push(context, MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id)));
+            } else if (v == 'link') {
+              showMatchShare(context, m);
+            } else if (v == 'commentary') {
               Navigator.push(context,
                   MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id, initialTab: 2)));
             } else if (v == 'end') {
@@ -1633,14 +1626,17 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
             }
           },
           items: [
+            AppMenuItem(value: 'scorecard', icon: Icons.table_chart_outlined, label: context.tr('scorecard')),
             AppMenuItem(
                 value: 'commentary', icon: Icons.subject, label: context.tr('commentary')),
+            AppMenuItem(value: 'link', icon: Icons.link, label: context.tr('share_link')),
             if (!streaming && _cam != null && !_camOn)
               AppMenuItem(
                 value: 'golive',
                 icon: Icons.sensors,
                 label: context.tr('go_live_fb'),
                 badge: const ProTag(feature: 'live_stream'),
+                dividerAbove: true,
               ),
             if (!streaming && _cam != null && _camOn)
               AppMenuItem(
@@ -1653,6 +1649,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
                   CameraStatus.live => 'menu_cam_live',
                   CameraStatus.reconnecting || CameraStatus.lost => 'menu_cam_down',
                 }),
+                dividerAbove: true,
               ),
             if (!streaming && _camOn)
               AppMenuItem(value: 'fans', icon: Icons.forum_outlined, label: context.tr('fans_title')),
@@ -1661,6 +1658,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
               icon: Icons.explore_outlined,
               label: context.tr('shot_record'),
               on: _shotDirs,
+              dividerAbove: true,
             ),
             AppMenuItem(
               value: 'end',

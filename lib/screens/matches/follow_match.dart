@@ -32,37 +32,19 @@ Future<void> toggleFollow(BuildContext context, String code, {Map<String, dynami
   if (context.mounted) toast(context, followMessage(context, r, live: live));
 }
 
-/// The bell in a public match's app bar: follow its live score, pinned to
-/// this phone's notifications. Filled while following.
-class FollowMatchButton extends StatelessWidget {
-  final String code;
-  final Map<String, dynamic>? card;
-  final bool live;
-  const FollowMatchButton({super.key, required this.code, this.card, required this.live});
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: LiveFollow.instance,
-        builder: (context, _) {
-          final f = LiveFollow.instance;
-          final on = f.isFollowing(code);
-          final busy = f.isBusy(code);
-          return IconButton(
-            tooltip: context.tr(on ? 'lf_stop' : 'lf_follow'),
-            onPressed: busy ? null : () => toggleFollow(context, code, card: card, live: live),
-            icon: busy
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                : AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 220),
-                    transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
-                    child: Icon(
-                      on ? Icons.notifications_active_rounded : Icons.notifications_none_rounded,
-                      key: ValueKey(on),
-                    ),
-                  ),
-          );
-        },
-      );
+/// Follow as a row of a header's ⋮ menu: follow this public match's live
+/// score, pinned to this phone's notifications. Shows On while following.
+AppMenuItem<String> followMenuItem(BuildContext context, String code, {bool dividerAbove = false}) {
+  final f = LiveFollow.instance;
+  final on = f.isFollowing(code);
+  return AppMenuItem(
+    value: 'follow',
+    icon: on ? Icons.notifications_active_rounded : Icons.notifications_none_rounded,
+    label: context.tr('lf_follow'),
+    on: on,
+    enabled: !f.isBusy(code),
+    dividerAbove: dividerAbove,
+  );
 }
 
 /// A shared match link for a match that isn't in this person's clubs: the
