@@ -13,8 +13,28 @@ import '../../widgets/ds.dart';
 /// Null: until the scorer switches back.
 const droneLengths = <Duration?>[Duration(seconds: 10), Duration(seconds: 20), Duration(seconds: 45), null];
 
-/// "Drone ready", "On screen · 14s" ... for the bar and the manage sheet.
-String droneStatus(BuildContext context, CameraLink l, [DateTime? now]) {
+/// The drone's state for the scorer: Not connected, Waiting, Connecting,
+/// No picture, Ready, Weak, Lost or Gone (see the drone lifecycle drawing).
+/// Not connected and Waiting are this phone's own: whether it gave out the
+/// address.
+String droneStage(CameraLinkController c, CameraLink l, [DateTime? now]) {
+  final st = l.droneState(now);
+  if (st != 'none') return st;
+  return c.droneSharedAt.containsKey(l.id) ? 'waiting' : 'notset';
+}
+
+/// Waiting more than a minute with nothing, or connected with no picture:
+/// time for the checklist.
+bool droneNeedsHelp(CameraLinkController c, CameraLink l, [DateTime? now]) {
+  now ??= DateTime.now();
+  final st = droneStage(c, l, now);
+  if (st == 'nopicture') return true;
+  final at = c.droneSharedAt[l.id];
+  return st == 'waiting' && at != null && now.difference(at).inSeconds >= 60;
+}
+
+/// One line on the drone: "Drone ready · 720p 30 fps", "On screen · 14s" ...
+String droneStatus(BuildContext context, CameraLink l, [DateTime? now, CameraLinkController? c]) {
   now ??= DateTime.now();
   final view = l.droneView(now);
   if (view != 'off') {
@@ -22,7 +42,62 @@ String droneStatus(BuildContext context, CameraLink l, [DateTime? now]) {
     final what = context.tr(view == 'full' ? 'drone_on_full' : 'drone_on_corner');
     return left == null || left < 0 ? what : '$what · ${left}s';
   }
-  return context.tr(l.droneSending(now) ? 'drone_ready' : 'drone_not_sending');
+  final st = c == null ? (l.droneState(now) == 'none' ? 'notset' : l.droneState(now)) : droneStage(c, l, now);
+  final fps = l.droneFps;
+  final detail = [if (l.droneQuality.isNotEmpty) l.droneQuality, if (fps != null) '$fps fps'].join(' ');
+  return switch (st) {
+    'ready' => detail.isEmpty ? context.tr('drone_st_ready') : '${context.tr('drone_st_ready')} · $detail',
+    'weak' => fps == null ? context.tr('drone_st_weak') : '${context.tr('drone_st_weak')} · $fps fps',
+    'connecting' => context.tr('drone_st_connecting'),
+    'nopicture' => context.tr('drone_st_nopicture'),
+    'lost' => context.tr('drone_st_lost'),
+    'gone' => l.droneSeen == null
+        ? context.tr('drone_st_lost')
+        : context.trr('drone_st_gone', {'ago': context.since(l.droneSeen!, now: now, suffix: true)}),
+    'waiting' => context.tr('drone_st_waiting'),
+    _ => context.tr('drone_not_sending'),
+  };
+}
+
+/// Colour for a drone state: green when it can go on, amber when it needs
+/// a look, grey when nothing has come.
+Color droneColor(String stage) => switch (stage) {
+      'ready' => C.success,
+      'weak' || 'nopicture' || 'lost' || 'gone' => C.warn,
+      _ => C.muted,
+    };
+
+/// The checklist when nothing comes, or no picture: what to look at in DJI Fly.
+class DroneHelp extends StatelessWidget {
+  final bool noPicture;
+  const DroneHelp({super.key, this.noPicture = false});
+  @override
+  Widget build(BuildContext context) {
+    final items = noPicture
+        ? ['drone_help_np1', 'drone_help_np2', 'drone_help_np3']
+        : ['drone_help_1', 'drone_help_2', 'drone_help_3', 'drone_help_4', 'drone_help_5'];
+    return Container(
+      key: const ValueKey('drone_help'),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: C.dueCardBg,
+        border: Border.all(color: C.dueCardLine),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(context.tr(noPicture ? 'drone_help_np_title' : 'drone_help_title'), style: T.inter(13, 700, C.dueFg)),
+        const SizedBox(height: 4),
+        for (final k in items)
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('•  ', style: T.inter(13, 700, C.dueFg)),
+              Expanded(child: Text(context.tr(k), style: T.inter(13, 500, C.dueFg))),
+            ]),
+          ),
+      ]),
+    );
+  }
 }
 
 /// The drone's card in the camera's manage sheet: its state, the cut, and
@@ -35,44 +110,80 @@ class DroneCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
+    final stage = droneStage(controller, link, now);
     final sending = link.droneSending(now);
-    final on = link.droneView(now) != 'off';
+    final view = link.droneView(now);
+    final on = view != 'off';
+    final color = droneColor(stage);
     return AppCard(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          IconCircle(Icons.flight_rounded, bg: sending ? C.g100 : C.segBg, fg: sending ? C.g700 : C.muted),
+          stage == 'connecting'
+              ? const SizedBox(
+                  width: 40, height: 40, child: Padding(padding: EdgeInsets.all(10), child: CircularProgressIndicator(strokeWidth: 2.4)))
+              : IconCircle(Icons.flight_rounded,
+                  bg: stage == 'ready' ? C.g100 : (color == C.warn ? C.dueBg : C.segBg), fg: color),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(context.tr('drone_title'), style: T.inter(14, 700, C.ink)),
-              Text(droneStatus(context, link, now), style: T.inter(13, 500, sending ? C.success : C.muted)),
+              Text(droneStatus(context, link, now, controller),
+                  key: const ValueKey('drone_status'), style: T.inter(13, 500, color)),
             ]),
           ),
           TextButton(
             key: const ValueKey('drone_connect'),
             onPressed: () => openDroneSetup(context, controller),
-            child: Text(context.tr(sending ? 'drone_address' : 'drone_connect')),
+            child: Text(context.tr(stage == 'notset' ? 'drone_connect' : 'drone_address')),
           ),
         ]),
-        if (sending) ...[
+        if (droneNeedsHelp(controller, link, now)) ...[
           const SizedBox(height: 8),
-          on
-              ? OutlinedButton.icon(
-                  key: const ValueKey('drone_back'),
-                  onPressed: () => droneBack(context, controller),
-                  icon: const Icon(Icons.videocam_outlined),
-                  label: Text(context.tr('drone_back')),
-                )
-              : FilledButton.icon(
-                  key: const ValueKey('drone_cut'),
-                  onPressed: () => openDroneCut(context, controller),
-                  icon: const Icon(Icons.flight_rounded),
-                  label: Text(context.tr('drone_show')),
-                ),
+          DroneHelp(noPicture: stage == 'nopicture'),
+        ],
+        if (on) ...[
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                key: const ValueKey('drone_swap'),
+                onPressed: () => droneSwap(context, controller),
+                icon: Icon(view == 'full' ? Icons.picture_in_picture_alt_outlined : Icons.fullscreen_rounded),
+                label: Text(context.tr(view == 'full' ? 'drone_to_corner' : 'drone_to_full')),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: FilledButton.icon(
+                key: const ValueKey('drone_back'),
+                onPressed: () => droneBack(context, controller),
+                icon: const Icon(Icons.videocam_outlined),
+                label: Text(context.tr('drone_back_short')),
+              ),
+            ),
+          ]),
+        ] else if (sending) ...[
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            key: const ValueKey('drone_cut'),
+            style: stage == 'weak' ? FilledButton.styleFrom(backgroundColor: C.warn) : null,
+            onPressed: () => openDroneCut(context, controller),
+            icon: const Icon(Icons.flight_rounded),
+            label: Text(context.tr('drone_show')),
+          ),
         ],
       ]),
     );
+  }
+}
+
+Future<void> droneSwap(BuildContext context, CameraLinkController c) async {
+  HapticFeedback.selectionClick();
+  try {
+    await c.swapDrone();
+  } catch (_) {
+    if (context.mounted) toast(context, context.tr('cam_action_failed'));
   }
 }
 
@@ -179,6 +290,7 @@ class _DroneSetupSheetState extends State<DroneSetupSheet> {
   void initState() {
     super.initState();
     _load();
+    widget.controller.markDroneShared();
     widget.controller.addListener(_changed);
     _tick = Timer.periodic(const Duration(seconds: 2), (_) => _changed());
   }
@@ -251,7 +363,10 @@ class _DroneSetupSheetState extends State<DroneSetupSheet> {
   Widget build(BuildContext context) {
     final l = widget.controller.active;
     final a = _address;
-    final sending = l != null && l.droneSending();
+    final now = DateTime.now();
+    final stage = l == null ? 'notset' : droneStage(widget.controller, l, now);
+    final sending = l != null && l.droneSending(now);
+    final warn = droneColor(stage) == C.warn;
     final steps = _how == 'phone'
         ? ['drone_p1', 'drone_p2', 'drone_p3', 'drone_p4', 'drone_p5']
         : ['drone_s1', 'drone_s2', 'drone_s3', 'drone_s4', 'drone_s5'];
@@ -265,19 +380,37 @@ class _DroneSetupSheetState extends State<DroneSetupSheet> {
         Container(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
           decoration: BoxDecoration(
-            color: sending ? C.paidBg : C.g50,
+            color: sending && !warn ? C.paidBg : warn ? C.dueBg : C.g50,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Row(children: [
-            Icon(sending ? Icons.check_circle_rounded : Icons.hourglass_empty_rounded,
-                size: 18, color: sending ? C.paidFg : C.muted),
+            Icon(
+                sending && !warn
+                    ? Icons.check_circle_rounded
+                    : warn
+                        ? Icons.warning_amber_rounded
+                        : Icons.hourglass_empty_rounded,
+                size: 18,
+                color: sending && !warn ? C.paidFg : warn ? C.dueFg : C.muted),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(context.tr(sending ? 'drone_sending' : 'drone_waiting'),
-                  style: T.inter(13, 600, sending ? C.paidFg : C.muted)),
+              child: Text(
+                  key: const ValueKey('drone_banner'),
+                  l == null
+                      ? context.tr('drone_waiting')
+                      : sending
+                          ? '${droneStatus(context, l, now, widget.controller)}. ${context.tr('drone_sending_tail')}'
+                          : stage == 'waiting' || stage == 'notset'
+                              ? context.tr('drone_waiting')
+                              : droneStatus(context, l, now, widget.controller),
+                  style: T.inter(13, 600, sending && !warn ? C.paidFg : warn ? C.dueFg : C.muted)),
             ),
           ]),
         ),
+        if (l != null && droneNeedsHelp(widget.controller, l, now)) ...[
+          const SizedBox(height: 8),
+          DroneHelp(noPicture: stage == 'nopicture'),
+        ],
         const SizedBox(height: 12),
         if (_loading)
           const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()))

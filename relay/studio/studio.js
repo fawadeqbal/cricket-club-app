@@ -28,6 +28,17 @@
  * drone small in the corner, until drone_left runs out, the scorer switches
  * back, or the drone stops sending. The ground camera's sound stays on.
  *
+ * The drone's connection, as the scorer's app shows it (studio.drone_state):
+ *   none        nothing has come (Waiting in the app)
+ *   connecting  RTMP accepted, no picture yet (up to 10 s)
+ *   nopicture   connected 10 s and still no picture (codec, app setting)
+ *   ready       picture arriving at 20 fps or more
+ *   weak        picture arriving, but under 20 fps (back to ready after 5 s steady)
+ *   lost        had a picture, none for STALL_MS; waits for DJI Fly to reconnect
+ *   gone        lost for 2 minutes
+ * A drone lost while on screen ends that cut (studio.drone_cut_lost = the
+ * cut's drone_cut_at): it doesn't come back on by itself when it reconnects.
+ *
  * Camera loss only changes layer 1. The encoder keeps getting frames and
  * silence, so Facebook keeps the same live video.
  *
@@ -141,21 +152,38 @@ class CameraIn {
     this.audio = []; // queued s16le chunks
     this.audioBytes = 0;
     this.startedAt = 0;
+    this.frameTimes = []; // when each frame came, last 3 s (the drone's fps)
+    this.size = ''; // "1280x720", the source picture (drone only)
+  }
+
+  /** Frames a second over the 2 s before the latest frame, from the source
+   *  (drone only: the camera's decoder evens its frames out to FPS). Null
+   *  before 2 s of picture. A stream that stops doesn't read as slow: that
+   *  is a loss, not a weak signal. */
+  fps() {
+    const t = this.frameTimes;
+    if (!t.length) return null;
+    const last = t[t.length - 1];
+    if (last - t[0] < 2000) return null;
+    return t.filter((x) => last - x < 2000).length / 2;
   }
 
   get running() { return !!this.proc; }
 
   start() {
     if (this.proc) return;
-    const args = ['-hide_banner', '-nostdin', '-loglevel', 'error',
+    // The drone keeps its own frame rate (to measure it) and logs its
+    // stream info once (to read its picture size).
+    const drone = this.what === 'drone';
+    const args = ['-hide_banner', '-nostdin', '-nostats', '-loglevel', drone ? 'info' : 'error',
       '-fflags', 'nobuffer', '-flags', 'low_delay',
       '-rtsp_transport', 'tcp', '-timeout', '5000000',
       '-i', `${RTSP}/${this.name}`,
-      '-map', '0:v:0', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}`,
+      '-map', '0:v:0', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}${drone ? '' : `,fps=${FPS}`}`,
       '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1',
       ...(this.sound ? ['-map', '0:a:0?', '-ar', '48000', '-ac', '2', '-f', 's16le', 'pipe:3'] : [])];
     const p = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
-    this.proc = p; this.startedAt = Date.now();
+    this.proc = p; this.startedAt = Date.now(); this.frameTimes = [];
     let pending = [], have = 0;
     p.stdout.on('data', (chunk) => {
       pending.push(chunk); have += chunk.length;
@@ -163,6 +191,8 @@ class CameraIn {
         const all = pending.length === 1 ? pending[0] : Buffer.concat(pending);
         this.frame = Buffer.from(all.subarray(0, FRAME));
         this.frameAt = Date.now();
+        this.frameTimes.push(this.frameAt);
+        while (this.frameTimes.length && this.frameAt - this.frameTimes[0] > 3000) this.frameTimes.shift();
         const rest = all.subarray(FRAME);
         pending = rest.length ? [rest] : []; have = rest.length;
       }
@@ -172,7 +202,17 @@ class CameraIn {
       // Never more than half a second behind.
       while (this.audioBytes > 48000 * 4 / 2) this.audioBytes -= this.audio.shift().length;
     });
-    p.stderr.on('data', (d) => { const s = String(d).trim(); if (s) log(short(this.token), `${this.what}:`, s.slice(0, 200)); });
+    p.stderr.on('data', (d) => {
+      const s = String(d).trim();
+      if (!s) return;
+      if (drone) {
+        // Input stream info: keep the picture size; log only trouble.
+        const m = /Stream #0:\d+.*Video:.*?\b(\d{3,4})x(\d{3,4})\b/.exec(s);
+        if (m && !this.size) this.size = `${m[1]}x${m[2]}`;
+        if (!/error|invalid|fail/i.test(s)) return;
+      }
+      log(short(this.token), `${this.what}:`, s.slice(0, 200));
+    });
     p.on('exit', (code) => { log(short(this.token), this.what, 'decoder exited', code); this.proc = null; });
     log(short(this.token), this.what, 'decoder started');
   }
@@ -519,6 +559,12 @@ class Studio {
     this.droneView = 'off'; // what the drone adds now: off | full | corner
     this.droneSince = 0; // when the drone came on screen
     this.droneUntil = null; // when it goes back by itself (null: when the scorer says)
+    this.droneState = 'none'; // see the top of this file
+    this.droneUp = false; // MediaMTX has the drone (RTMP connected)
+    this.droneUpAt = 0; // when it last connected
+    this.droneHad = false; // a picture has come since the studio started
+    this.weakUntil = 0; // weak until then (5 s steady at 20+ fps)
+    this.droneCutLost = null; // drone_cut_at of the cut a drone loss ended
     this.encoder = new Encoder(this);
     this.fans = new FanFollower(this);
     this.canvas = createCanvas(W, H);
@@ -715,7 +761,15 @@ class Studio {
     const f = this.feed || {};
     const show = f.drone_show === 'full' || f.drone_show === 'corner' ? f.drone_show : 'off';
     const timeUp = this.droneUntil !== null && now >= this.droneUntil;
-    const want = show !== 'off' && !timeUp && this.droneFresh ? show : 'off';
+    const cut = f.drone_cut_at || null;
+    // A cut the drone's loss ended stays ended (the scorer starts a new one).
+    const ended = cut !== null && cut === this.droneCutLost;
+    const want = show !== 'off' && !timeUp && !ended && this.droneFresh ? show : 'off';
+    if (want === 'off' && this.droneView !== 'off' && !this.droneFresh && show !== 'off' && !timeUp) {
+      this.droneCutLost = cut || 'lost';
+      log(short(this.token), 'drone lost on screen: cut ended');
+      this.report(true);
+    }
     if (want !== this.droneView) {
       log(short(this.token), 'drone', this.droneView, '→', want);
       if (want !== 'off' && this.droneView === 'off') this.droneSince = now;
@@ -901,9 +955,12 @@ class Studio {
     if (!ready && this.camera.running && Date.now() - this.camera.frameAt > 5000) this.camera.stop();
     if (this.drone) {
       const up = readySet.has(this.drone.name);
+      if (up && !this.droneUp) { this.droneUpAt = Date.now(); this.drone.size = ''; }
+      this.droneUp = up;
       if (up && !this.drone.running) this.drone.start();
       if (!up && this.drone.running && Date.now() - this.drone.frameAt > 5000) this.drone.stop();
     }
+    this.updateDroneState(Date.now());
     // The Facebook address: at the start, every 30 s (if Facebook ended the
     // live video itself, relay_target makes a new one and the encoder moves
     // to it), and before retrying a failing encoder.
@@ -922,6 +979,29 @@ class Studio {
     this.fans.tick().catch(() => {});
   }
 
+  /** The drone's connection, from MediaMTX and its decoder (see the top). */
+  updateDroneState(now) {
+    const d = this.drone;
+    let st = 'none';
+    if (d) {
+      const fresh = this.droneFresh;
+      if (fresh) this.droneHad = true;
+      const fps = d.fps();
+      if (fresh) {
+        if (fps !== null && fps < 20) this.weakUntil = now + 5000;
+        st = now < this.weakUntil ? 'weak' : 'ready';
+      } else if (this.droneUp && this.droneUpAt > d.frameAt) {
+        st = now - this.droneUpAt < 10000 ? 'connecting' : 'nopicture';
+      } else if (this.droneHad) {
+        st = now - d.frameAt < 120000 ? 'lost' : 'gone';
+      }
+    }
+    if (st !== this.droneState) {
+      log(short(this.token), 'drone', this.droneState, '→', st);
+      this.droneState = st;
+    }
+  }
+
   /** Tells the scorer's phone what viewers see: on a change, and every 20 s
    *  so the phone knows the studio is alive. */
   report(force = false) {
@@ -935,9 +1015,13 @@ class Studio {
       targets[t.dest] = this.failed.has(i) ? 'failed'
         : this.encoder.up && this.output.state === 'sending' ? 'sending' : 'starting';
     });
+    // drone: sending | off, for apps from before the drone's states.
     const drone = this.droneFresh ? 'sending' : 'off';
     const background = this.droneView === 'full' ? 'drone' : this.bg;
-    const state = JSON.stringify({ bg: background, mode: this.mode, out: this.output.state, web: this.web, targets, drone, dv: this.droneView });
+    const state = JSON.stringify({ bg: background, mode: this.mode, out: this.output.state, web: this.web, targets, drone,
+      dv: this.droneView, ds: this.droneState, dl: this.droneCutLost });
+    const d = this.drone;
+    const fps = d ? d.fps() : null;
     if (!force && state === this.reported && Date.now() - (this.reportedAt || 0) < 20000) return;
     this.reported = state;
     this.reportedAt = Date.now();
@@ -945,7 +1029,13 @@ class Studio {
       p_token: this.token, p_secret: RELAY_SECRET,
       // web: the club's live page (public_watch shows it while sending).
       // drone: whether the drone sends now; drone_view: off | full | corner.
-      p_state: { background, drone, drone_view: this.droneView, mode: this.mode, output: this.output.state, note: this.output.note,
+      // drone_state: none | connecting | nopicture | ready | weak | lost | gone,
+      // with the drone's fps, picture size and last picture; drone_cut_lost:
+      // the cut (drone_cut_at) a drone loss ended.
+      p_state: { background, drone, drone_view: this.droneView, drone_state: this.droneState,
+        drone_fps: fps === null ? null : Math.round(fps), drone_size: d && d.size ? d.size : null,
+        drone_seen: d && d.frameAt ? new Date(d.frameAt).toISOString() : null,
+        drone_cut_lost: this.droneCutLost, mode: this.mode, output: this.output.state, note: this.output.note,
         web: this.split ? this.web : this.output.state,
         lost_at: this.lostAt ? new Date(this.lostAt).toISOString() : null, targets },
     }).catch((e) => log(short(this.token), 'studio_report failed:', e.message));
