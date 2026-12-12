@@ -145,8 +145,17 @@ stream go on). `TARGET_OVERRIDE=none` tests a live with no Facebook at all:
 ## Install or update (on the server)
 
 ```
-bash install.sh                 # copies to /opt/cricket-relay, builds, starts
+SUPABASE_KEY=sb_secret_... bash install.sh   # first install: copies to /opt/cricket-relay, builds, starts
+bash install.sh                              # updates keep the existing .env
+PULL_MEDIAMTX=1 bash install.sh              # also pulls the MediaMTX image (after changing MEDIAMTX_VERSION)
 ```
+
+The relay needs the project's secret key (`sb_secret_...`): the relay
+functions are only granted to `service_role`. install.sh refuses to make a
+`.env` with the publishable key, and warns when an existing one has it.
+Pin MediaMTX by adding `MEDIAMTX_VERSION=1.x.y` (the version you tested) to
+`.env`; without it the image is `:latest`, and install.sh only pulls it with
+`PULL_MEDIAMTX=1`.
 
 It prints the public IP and the SHA-256 of the relay secret. Then, once:
 
@@ -170,10 +179,28 @@ It prints the public IP and the SHA-256 of the relay secret. Then, once:
 ## Checking it
 
 ```
+docker compose -f /opt/cricket-relay/docker-compose.yml ps   # worker and studio show (healthy)
 docker logs -f cricket-relay-worker     # publish ok/refused, ffmpeg started, sending/retrying
 docker logs -f cricket-relay-mediamtx
 curl -si -X OPTIONS https://cam.145-241-156-60.sslip.io/cam_ABCDEFGHJK/whip   # 204 with CORS headers
 ```
+
+Health: the worker's `/health` answers 503 when its supervise or guard loop
+hasn't finished a pass for 60 s, and the worker exits after 120 s stuck
+(`STUCK_AFTER`), so Docker restarts it. The studio touches
+`/tmp/studio-heartbeat` on each supervise pass (healthcheck: under 90 s old),
+and each `studio_links` call notes `relay_private.config.studio_seen_at` in
+Supabase. While the studio is on, a cron job alerts the platform admins when
+it hasn't been seen for 3 minutes. The studio asks Supabase every 2 s while a
+link or stand-in runs and every 10 s while idle (`BUSY_MS`, `IDLE_MS`).
+While every place is sending, it asks for the Facebook addresses every 2
+minutes (`TARGET_OK_MS`; 30 s otherwise, 10 s while failing), since each ask
+makes Supabase call Facebook. When the frame loop falls behind, the studio
+logs it once a minute ("the server is short of CPU").
+
+Reading streams and MediaMTX's API are allowed only from the relay network
+(the worker reads it from its routing table at start; `TRUSTED_NETS` overrides
+it, comma separated). Caddy's shared network is not trusted.
 
 Settings in `.env`: `VIDEO_MODE=x264|copy` (copy skips re-encoding when the
 camera sends H.264, but Facebook then gets the browser's irregular
