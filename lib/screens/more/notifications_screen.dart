@@ -419,29 +419,24 @@ class NoticeRow extends StatelessWidget {
   }
 }
 
-/// Home's ⋮: Notifications, with a red count of unread alerts on the ⋮
-/// and beside the row, so nothing new is missed.
-class HomeMenuButton extends StatelessWidget {
-  const HomeMenuButton({super.key});
+/// The bell in Home's bar, with a red count of unread alerts that pops when
+/// it changes. Home keeps its bell: alerts are worth one tap.
+class NotificationBell extends StatelessWidget {
+  const NotificationBell({super.key});
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: NotificationCenter.instance,
       builder: (context, _) {
         final n = NotificationCenter.instance.unread;
-        return AppMenuButton<String>(
-          count: n,
-          onSelected: (_) => Navigator.push(
+        return IconButton(
+          tooltip: context.tr('notifications'),
+          onPressed: () => Navigator.push(
               context, MaterialPageRoute<void>(builder: (_) => const NotificationsScreen())),
-          items: [
-            AppMenuItem(
-              value: 'notifications',
-              icon: n > 0 ? Icons.notifications_rounded : Icons.notifications_outlined,
-              label: context.tr('notifications'),
-              sub: n > 0 ? context.tr('hdr_new', {'n': n}) : null,
-              badge: n > 0 ? CountBadge(n) : null,
-            ),
-          ],
+          icon: Stack(clipBehavior: Clip.none, children: [
+            Icon(n > 0 ? Icons.notifications_rounded : Icons.notifications_outlined),
+            Positioned(top: -5, right: -7, child: CountBadge(n)),
+          ]),
         );
       },
     );

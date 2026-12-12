@@ -78,7 +78,7 @@ void main() {
   }
 
   final screens = <String, Widget? Function(AppState s)>{
-    'home': (s) => null,
+    'home': (s) => null, // Home keeps its bell, no ⋮
     'scoring': (s) => const ScoringScreen(matchId: 'match_live'),
     'scorecard': (s) => const ScorecardScreen(matchId: 'match_live'),
     'result': (s) => const MatchResultScreen(matchId: 'match_done'),
@@ -97,7 +97,7 @@ void main() {
 
   for (final e in screens.entries) {
     testWidgets(e.key, (t) => shot(t, e.key, e.value));
-    if (Platform.environment['MENUS'] == '1' && e.key != 'go_live') {
+    if (Platform.environment['MENUS'] == '1' && e.key != 'go_live' && e.key != 'home') {
       testWidgets('${e.key}_menu', (t) => shot(t, '${e.key}_menu', e.value, menu: true));
     }
   }

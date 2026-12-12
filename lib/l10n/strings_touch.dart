@@ -33,7 +33,6 @@ const Map<String, Map<String, String>> touchStrings = {
     'hdr_edit_awards': 'Edit awards',
     'hdr_done_editing': 'Done editing',
     'hdr_edit_member': 'Edit member',
-    'hdr_new': '{n} new',
   },
   'ur': {
     'qa_open': 'کھولیں',
@@ -67,6 +66,5 @@ const Map<String, Map<String, String>> touchStrings = {
     'hdr_edit_awards': 'ایوارڈز میں ترمیم',
     'hdr_done_editing': 'ترمیم مکمل',
     'hdr_edit_member': 'ممبر میں ترمیم',
-    'hdr_new': '{n} نئی',
   },
 };

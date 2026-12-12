@@ -77,12 +77,9 @@ void main() {
       AppNotice(id: 'c', kind: 'member_joined', title: 'Usman joined', at: now.subtract(const Duration(days: 3))),
     ]);
     await t.pump();
-    expect(find.descendant(of: find.byType(HomeMenuButton), matching: find.text('2')), findsOneWidget);
+    expect(find.descendant(of: find.byType(NotificationBell), matching: find.text('2')), findsOneWidget);
 
-    await t.tap(find.byType(HomeMenuButton));
-    await t.pumpAndSettle();
-    expect(find.text('2 new'), findsOneWidget);
-    await t.tap(find.text('Notifications').last);
+    await t.tap(find.byType(NotificationBell));
     await t.pumpAndSettle();
     expect(find.text('Ali Khan paid Rs 1,000'), findsOneWidget);
     expect(find.text('TODAY'), findsOneWidget);

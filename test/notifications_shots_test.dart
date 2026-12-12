@@ -75,18 +75,14 @@ void main() {
 
   testWidgets('notify_inbox', (t) async {
     await open(t, height: 3000);
-    await t.tap(find.byType(HomeMenuButton));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Notifications').last);
+    await t.tap(find.byType(NotificationBell));
     await t.pumpAndSettle();
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/notify_inbox.png'));
   });
 
   testWidgets('notify_inbox_money', (t) async {
     await open(t);
-    await t.tap(find.byType(HomeMenuButton));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Notifications').last);
+    await t.tap(find.byType(NotificationBell));
     await t.pumpAndSettle();
     await t.tap(find.text('Money'));
     await t.pumpAndSettle();
@@ -96,18 +92,14 @@ void main() {
   testWidgets('notify_inbox_empty', (t) async {
     await open(t);
     NotificationCenter.instance.debugSet(const [], isDemo: false);
-    await t.tap(find.byType(HomeMenuButton));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Notifications').last);
+    await t.tap(find.byType(NotificationBell));
     await t.pumpAndSettle();
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/notify_inbox_empty.png'));
   });
 
   testWidgets('notify_inbox_urdu', (t) async {
     await open(t, lang: 'ur', height: 2600);
-    await t.tap(find.byType(HomeMenuButton));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Notifications').last);
+    await t.tap(find.byType(NotificationBell));
     await t.pumpAndSettle();
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/notify_inbox_urdu.png'));
   });
