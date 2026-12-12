@@ -11,10 +11,12 @@ sealed class AppTarget {
 }
 
 /// A match: by its id (notifications) or the short code in /m/<code>.
+/// [answer] is "yes" or "no" from a reminder's I'm playing / Can't make it.
 class MatchTarget extends AppTarget {
   final String? id;
   final String? code;
-  const MatchTarget({this.id, this.code});
+  final String? answer;
+  const MatchTarget({this.id, this.code, this.answer});
 }
 
 class TournamentTarget extends AppTarget {

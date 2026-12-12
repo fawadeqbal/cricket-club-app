@@ -10,6 +10,7 @@ import 'strings_golive.dart';
 import 'strings_home.dart';
 import 'strings_live.dart';
 import 'strings_pictures.dart';
+import 'strings_follow.dart';
 import 'strings_notify.dart';
 import 'strings_pro.dart';
 import 'strings_public.dart';
@@ -802,6 +803,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       pictureStrings[lang]?[key] ??
       touchStrings[lang]?[key] ??
       notifyStrings[lang]?[key] ??
+      followStrings[lang]?[key] ??
       _strings['en']![key] ??
       teamStrings['en']![key] ??
       publicStrings['en']![key] ??
@@ -819,6 +821,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       pictureStrings['en']![key] ??
       touchStrings['en']![key] ??
       notifyStrings['en']![key] ??
+      followStrings['en']![key] ??
       key;
   args?.forEach((k, v) => s = s.replaceAll('{$k}', '$v'));
   return s;

@@ -654,6 +654,36 @@ class AppState extends ChangeNotifier {
     return _after(repo!.saveGoal(g));
   }
 
+  /// I'm playing / Can't make it from a match reminder: the signed-in
+  /// person's own answer, on their member row in this club.
+  Future<bool> answerAvailability(String matchId, String answer) async {
+    final m = data.matches.where((x) => x.id == matchId).firstOrNull;
+    if (m == null || !{'yes', 'no', 'maybe'}.contains(answer)) return false;
+    try {
+      final memberId = await _myMemberId();
+      if (memberId == null) return false;
+      m.availability[memberId] = answer;
+      await saveMatch(m);
+      return true;
+    } catch (e) {
+      debugPrint('availability answer: $e');
+      return false;
+    }
+  }
+
+  Future<String?> _myMemberId() async {
+    if (repo is! SupabaseRepository) return null;
+    final uid = Supabase.instance.client.auth.currentUser?.id;
+    if (uid == null) return null;
+    final row = await Supabase.instance.client
+        .from('club_members')
+        .select('id')
+        .eq('club_id', club.id)
+        .eq('profile_id', uid)
+        .maybeSingle();
+    return row?['id'] as String?;
+  }
+
   Future<void> saveMatch(MatchRecord m) async {
     _upsert(data.matches, m, (x) => x.id);
     _refreshMatchCard(m);

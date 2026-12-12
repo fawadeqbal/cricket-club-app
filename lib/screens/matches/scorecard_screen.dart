@@ -12,6 +12,7 @@ import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
 import 'commentary_view.dart';
+import 'follow_match.dart';
 import 'innings_summary.dart';
 import 'scoring_screen.dart';
 
@@ -47,6 +48,8 @@ class ScorecardScreen extends StatelessWidget {
         appBar: AppBar(
           title: Text(context.tr('scorecard')),
           actions: [
+            if (m.isPublic && m.status != MatchStatus.completed && s.connected)
+              FollowMatchButton(code: shortCode(m.id), card: m.publicCard, live: m.status == MatchStatus.live),
             IconButton(
               tooltip: context.tr('share_link'),
               icon: const Icon(Icons.link),
