@@ -1,5 +1,4 @@
 import 'dart:io' show Platform;
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
@@ -7,6 +6,8 @@ import 'package:flutter/services.dart';
 
 import '../theme/tokens.dart';
 import 'tap_guard.dart';
+
+export 'ball_refresh.dart';
 
 /// Small moving parts of the app: numbers that count up, the live dot that
 /// pulses, the saved tick, busy buttons, the cricket-ball refresh, the
@@ -341,142 +342,6 @@ class _BusyButtonState extends State<BusyButton> {
       child: child,
     );
   }
-}
-
-// ------------------------------------------------------------------ ball refresh
-
-/// Pull to refresh with a spinning cricket ball instead of the plain
-/// circle. Wraps a scrolling list exactly like [RefreshIndicator].
-class BallRefresh extends StatefulWidget {
-  final Future<void> Function() onRefresh;
-  final Widget child;
-  const BallRefresh({super.key, required this.onRefresh, required this.child});
-
-  @override
-  State<BallRefresh> createState() => _BallRefreshState();
-}
-
-class _BallRefreshState extends State<BallRefresh> with SingleTickerProviderStateMixin {
-  late final AnimationController _spin;
-  RefreshIndicatorStatus? _status;
-
-  @override
-  void initState() {
-    super.initState();
-    _spin = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
-  }
-
-  double _pull = 0;
-
-  @override
-  void dispose() {
-    _spin.dispose();
-    super.dispose();
-  }
-
-  bool _onScroll(ScrollNotification n) {
-    if (n.depth != 0) return false;
-    if (n is OverscrollNotification && n.overscroll < 0 && _status == RefreshIndicatorStatus.drag) {
-      setState(() => _pull = (_pull - n.overscroll / 120).clamp(0.0, 1.0));
-    } else if (n is ScrollUpdateNotification && n.metrics.pixels < 0 && _status == RefreshIndicatorStatus.drag) {
-      setState(() => _pull = (-n.metrics.pixels / 120).clamp(0.0, 1.0));
-    }
-    return false;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    const live = [
-      RefreshIndicatorStatus.drag,
-      RefreshIndicatorStatus.armed,
-      RefreshIndicatorStatus.snap,
-      RefreshIndicatorStatus.refresh,
-    ];
-    final show = live.contains(_status) && (_pull > 0.05 || _status != RefreshIndicatorStatus.drag);
-    return NotificationListener<ScrollNotification>(
-      onNotification: _onScroll,
-      child: Stack(
-        children: [
-          RefreshIndicator.noSpinner(
-            onRefresh: () async {
-              if (!reduceMotion(context)) _spin.repeat();
-              HapticFeedback.lightImpact();
-              try {
-                await widget.onRefresh();
-              } finally {
-                _spin.stop();
-              }
-            },
-            onStatusChange: (s) => setState(() {
-              _status = s;
-              if (s == null || s == RefreshIndicatorStatus.done) _pull = 0;
-              if (s == RefreshIndicatorStatus.armed) HapticFeedback.selectionClick();
-            }),
-            child: widget.child,
-          ),
-          if (show)
-            Positioned(
-              top: 12,
-              left: 0,
-              right: 0,
-              child: IgnorePointer(
-                child: Center(
-                  child: AnimatedBuilder(
-                    animation: _spin,
-                    builder: (context, _) {
-                      final busy = _status == RefreshIndicatorStatus.refresh || _status == RefreshIndicatorStatus.snap;
-                      final p = busy ? 1.0 : _pull;
-                      return Opacity(
-                        opacity: p.clamp(0.0, 1.0),
-                        child: Transform.translate(
-                          offset: Offset(0, -20 * (1 - p)),
-                          child: Container(
-                            width: 40,
-                            height: 40,
-                            padding: const EdgeInsets.all(7),
-                            decoration: const BoxDecoration(
-                              color: Colors.white,
-                              shape: BoxShape.circle,
-                              boxShadow: [BoxShadow(color: Color(0x33000000), blurRadius: 6, offset: Offset(0, 2))],
-                            ),
-                            child: Transform.rotate(
-                              angle: (busy ? _spin.value : p) * 2 * math.pi,
-                              child: const CustomPaint(painter: CricketBallPainter()),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A red leather ball with its seam, for the refresh spinner.
-class CricketBallPainter extends CustomPainter {
-  const CricketBallPainter();
-  @override
-  void paint(Canvas canvas, Size size) {
-    final r = size.shortestSide / 2;
-    final c = size.center(Offset.zero);
-    canvas.drawCircle(c, r, Paint()..color = const Color(0xFFB3261E));
-    canvas.drawCircle(c.translate(-r * .3, -r * .3), r * .35, Paint()..color = Colors.white.withValues(alpha: .18));
-    final seam = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = r * .1;
-    final rect = Rect.fromCircle(center: c, radius: r * .82);
-    canvas.drawArc(rect.shift(Offset(-r * .55, 0)), -.9, 1.8, false, seam);
-    canvas.drawArc(rect.shift(Offset(r * .55, 0)), math.pi - .9, 1.8, false, seam);
-  }
-
-  @override
-  bool shouldRepaint(CricketBallPainter old) => false;
 }
 
 // ------------------------------------------------------------------ skeleton

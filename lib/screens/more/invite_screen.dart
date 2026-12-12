@@ -10,6 +10,7 @@ import '../../services/app_links.dart';
 import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 
 /// Invite clubs: the club's own code to share. A club that pays with it
 /// gets a discount on its first payment; this club gets free Pro days when
@@ -33,7 +34,7 @@ class _InviteScreenState extends State<InviteScreen> {
     final r = s.referrals;
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('inv_title'))),
-      body: RefreshIndicator(
+      body: BallRefresh(
         onRefresh: s.refreshBilling,
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 32), children: [
           if (r == null || r.code.isEmpty)

@@ -8,6 +8,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import 'invite_screen.dart';
 import 'pro_screen.dart';
 
@@ -60,7 +61,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     final ref = s.referrals;
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('sub_title'))),
-      body: RefreshIndicator(
+      body: BallRefresh(
         onRefresh: s.refreshBilling,
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 32), children: [
           CurrentPlanCard(actions: _actions(context, s)),

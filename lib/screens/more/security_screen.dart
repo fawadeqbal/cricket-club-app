@@ -179,7 +179,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
     final others = l?.where((d) => !d.current).toList() ?? const [];
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('sec_title'))),
-      body: RefreshIndicator(
+      body: BallRefresh(
         onRefresh: _load,
         child: ListView(padding: const EdgeInsets.all(16), children: [
           if (l == null && !failed)
@@ -544,7 +544,7 @@ class _SignInHistoryScreenState extends State<SignInHistoryScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('sec_history'))),
-      body: RefreshIndicator(
+      body: BallRefresh(
         onRefresh: _load,
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
           Wrap(spacing: 8, children: [
