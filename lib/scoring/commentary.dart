@@ -253,8 +253,12 @@ class CommentaryBuilder {
     return options[i];
   }
 
+  /// Whether this innings plays free hits after a no ball.
+  bool _freeHits = true;
+
   List<CommentaryLine> build(Innings inn, int innings) {
     _prepareNames(inn);
+    _freeHits = inn.rules.freeHit;
     _lastPick.clear();
     final bpo = inn.rules.ballsPerOver;
     final out = <CommentaryLine>[];
@@ -330,7 +334,9 @@ class CommentaryBuilder {
       }
       for (final mark in const [50, 100, 150, 200, 250, 300]) {
         if (lastScore < mark && l.score >= mark) {
-          final o = '${l.legalBallsBefore ~/ bpo}.${l.legalBallsBefore % bpo + (b.legal ? 1 : 0)}';
+          // Overs bowled after this ball: "4.3", or "5" once the over is done.
+          final done = l.legalBallsBefore + (b.legal ? 1 : 0);
+          final o = '${done ~/ bpo}${done % bpo == 0 ? '' : '.${done % bpo}'}';
           ms.add(_ur ? '${_iso(teamName)} کے $mark رنز مکمل، $o اوورز میں' : '$mark up for $teamName, in $o overs');
         }
       }
@@ -404,11 +410,11 @@ class CommentaryBuilder {
     switch (b.extra) {
       case Extra.wide:
         final extra = b.runs;
-        if (extra >= 4) {
+        if (b.boundary) {
           return (
             _ur ? '${1 + extra} وائیڈز' : '${1 + extra} wides',
             pick('wide4', [
-              'Way too wide, past the keeper and away to the rope. Five to the total.',
+              'Way too wide, past the keeper and away to the rope. ${1 + extra} to the total.',
               'Wide, and the keeper can\'t stop it either. Runs away for ${1 + extra}.',
             ], [
               'بہت باہر، وکٹ کیپر بھی نہ روک سکے اور گیند باؤنڈری پار۔',
@@ -442,15 +448,15 @@ class CommentaryBuilder {
           ])
         );
       case Extra.noBall:
-        final fhNext = _ur ? 'اگلی گیند فری ہٹ۔' : 'Free hit coming up.';
+        final fhNext = !_freeHits ? '' : _ur ? 'اگلی گیند فری ہٹ۔' : 'Free hit coming up.';
         if (b.runs > 0 && b.nbRunsAs == Extra.none) {
           final shot = _shot(b, spot, inn, idx);
-          return (_ur ? 'نو بال، ${_runsWord(b)}' : 'no ball, ${_runsWord(b)}', '$shot $fhNext');
+          return (_ur ? 'نو بال، ${_runsWord(b)}' : 'no ball, ${_runsWord(b)}', '$shot $fhNext'.trim());
         }
         if (b.runs > 0) {
           final what = b.nbRunsAs == Extra.bye ? (_ur ? 'بائی' : 'byes') : (_ur ? 'لیگ بائی' : 'leg byes');
           return (_ur ? 'نو بال، ${b.runs} $what' : 'no ball, ${b.runs} $what',
-              _ur ? 'نو بال، اور ${b.runs} $what بھی۔ $fhNext' : 'No ball, and ${b.runs} $what on top. $fhNext');
+              (_ur ? 'نو بال، اور ${b.runs} $what بھی۔ $fhNext' : 'No ball, and ${b.runs} $what on top. $fhNext').trim());
         }
         return (
           _ur ? 'نو بال' : 'no ball',
@@ -460,7 +466,7 @@ class CommentaryBuilder {
           ], [
             'نو بال! $fhNext',
             'امپائر نے نو بال دیا۔ $fhNext',
-          ])
+          ]).trim()
         );
       case Extra.bye:
         return (
