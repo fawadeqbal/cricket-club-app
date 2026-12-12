@@ -36,6 +36,8 @@ reset role;
 -- The studio sees the choice and the seconds left.
 select t.ok(studio_feed((select token from live_cameras where id = t.id('camera')), 's3cret') ->> 'drone_show' = 'full', 'the studio gets the scorer''s choice');
 select t.ok((studio_feed((select token from live_cameras where id = t.id('camera')), 's3cret') ->> 'drone_left')::int between 18 and 20, 'and the seconds left');
+update live_cameras set drone_cut_at = '2026-12-12 10:00:00+00' where id = t.id('camera');
+select t.ok((studio_feed((select token from live_cameras where id = t.id('camera')), 's3cret') ->> 'drone_cut_at')::timestamptz = '2026-12-12 10:00:00+00', 'and which cut it is');
 
 update live_cameras set stop_requested = true where id = t.id('camera');
 select t.ok(not drone_check((select drone_key from live_cameras where id = t.id('camera'))), 'an ended link''s drone is refused');

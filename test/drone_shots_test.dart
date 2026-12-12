@@ -110,6 +110,71 @@ void main() {
   testWidgets('setup: Urdu', (t) => shot(t, 'drone_setup_urdu', lang: 'ur', then: (t, c) async {
         unawaited(openDroneSetup(ctx(t), c));
       }));
+
+  testWidgets('every drone state', (t) async {
+    SharedPreferences.setMockInitialValues({'demo': true, 'lang': 'en'});
+    final s = AppState();
+    await t.runAsync(() => s.init());
+    final db = FakeCameraDb()..studio = true;
+    final c = CameraLinkController(db, 'm', pollEvery: const Duration(hours: 1));
+    await t.runAsync(() async {
+      await c.init();
+      await c.create(destinationId: 'd1', title: 'Lions vs Eagles');
+    });
+    CameraLink link(String id, String state, {String view = 'off', int fps = 30, bool shared = true, int sharedAgo = 10}) {
+      final l = CameraLink(id: id, token: 'ABCDEFGHJK', matchId: 'm', createdAt: DateTime.now())
+        ..update({
+          'drone_show': view,
+          'drone_until': view == 'off' ? null : DateTime.now().add(const Duration(seconds: 14)).toUtc().toIso8601String(),
+          'studio': {
+            'output': 'sending', 'at': ago(1), 'drone_state': state, 'drone_view': view, 'drone_fps': fps,
+            'drone_size': '1280x720', 'drone_seen': ago(200),
+          },
+        });
+      if (shared) c.droneSharedAt[id] = DateTime.now().subtract(Duration(seconds: sharedAgo));
+      return l;
+    }
+    final rows = <(String, CameraLink)>[
+      ('Not set up', link('a', 'none', shared: false)),
+      ('Waiting, over a minute', link('b', 'none', sharedAgo: 70)),
+      ('Connecting', link('c', 'connecting')),
+      ('No picture', link('d', 'nopicture')),
+      ('Ready', link('e', 'ready')),
+      ('Weak', link('f', 'weak', fps: 12)),
+      ('On screen (full)', link('g', 'ready', view: 'full')),
+      ('Lost', link('h', 'lost')),
+      ('Gone', link('i', 'gone')),
+    ];
+    t.view.physicalSize = const Size(1080 * 2, 3600);
+    t.view.devicePixelRatio = 2.75;
+    await t.pumpWidget(ChangeNotifierProvider.value(
+      value: s,
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Wrap(spacing: 12, runSpacing: 10, children: [
+              for (final (name, l) in rows)
+                SizedBox(
+                  width: 370,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(name, style: const TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700, fontSize: 13, color: Colors.black)),
+                    const SizedBox(height: 4),
+                    DroneCard(controller: c, link: l),
+                  ]),
+                ),
+            ]),
+          ),
+        ),
+      ),
+    ));
+    await t.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/drone_states.png'));
+    c.dispose();
+    await t.pumpWidget(const SizedBox());
+  });
 }
 
 void unawaited(Future<void> f) {}

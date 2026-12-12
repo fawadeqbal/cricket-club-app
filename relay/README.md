@@ -120,6 +120,17 @@ DJI Fly ──RTMP :1935──▶ MediaMTX live/<drone key> ──RTSP──▶ 
 * The studio reports `studio.drone` (sending | off) and
   `studio.drone_view` (off | full | corner); the app's Drone button shows
   only while the drone sends.
+* The drone's connection goes back in `studio.drone_state`, with
+  `drone_fps` (measured from the source), `drone_size` and `drone_seen`:
+  `none` (nothing yet), `connecting` (RTMP up, no picture, up to 10 s),
+  `nopicture` (connected 10 s, still no picture), `ready` (20 fps or more),
+  `weak` (under 20 fps; back to ready after 5 s steady), `lost` (no picture
+  for `STALL_MS`, waits for a reconnect) and `gone` (lost 2 minutes).
+  `drone: sending | off` stays for apps from before.
+* Each cut has its own `drone_cut_at` (the app sets it; a swap between full
+  and corner keeps it). A drone lost on screen ends that cut for good: the
+  studio reports it in `studio.drone_cut_lost`, the app tells the scorer, and
+  the drone doesn't come back on by itself when it reconnects.
 * Studio only: a link with the studio off, or a phone that streams itself,
   has no drone.
 * Open 1935/tcp once, in firewalld and the Oracle VCN security list:

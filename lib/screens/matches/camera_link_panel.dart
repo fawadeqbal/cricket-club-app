@@ -159,8 +159,17 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
     super.dispose();
   }
 
+  DateTime? _droneToldFor; // the cut whose drone loss the scorer was told about
+
   void _changed() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    // The drone was lost on screen: viewers are back on the ground camera.
+    final l = widget.controller.active;
+    if (l != null && l.droneCutLost && l.droneCutAt != _droneToldFor) {
+      _droneToldFor = l.droneCutAt;
+      toast(context, context.tr('drone_lost_toast'));
+    }
   }
 
   Widget _pill(String text, Color bg, Color fg) => Container(
@@ -231,10 +240,11 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
     final c = widget.controller;
     if (!c.studioOn || !l.droneSending(now)) return manage;
     final on = l.droneView(now) != 'off';
+    final weak = l.droneState(now) == 'weak';
     final drone = FilledButton.icon(
       key: const ValueKey('bar_drone'),
       style: FilledButton.styleFrom(
-        backgroundColor: on ? C.gold : Colors.white,
+        backgroundColor: on || weak ? C.gold : Colors.white,
         foregroundColor: C.g900,
         minimumSize: Size(0, small ? 30 : 40),
         padding: const EdgeInsets.symmetric(horizontal: 10),
