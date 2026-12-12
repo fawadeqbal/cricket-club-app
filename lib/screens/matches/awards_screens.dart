@@ -230,10 +230,9 @@ class MatchResultScreen extends StatelessWidget {
     final otherTeam = m.teamBId == null ? null : s.team(m.teamBId);
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('result')), actions: [
-        IconButton(
-          tooltip: context.tr('share_link'),
-          icon: const Icon(Icons.link),
-          onPressed: () => showMatchShare(context, m),
+        AppMenuButton<String>(
+          onSelected: (_) => showMatchShare(context, m),
+          items: [AppMenuItem(value: 'link', icon: Icons.link, label: context.tr('share_link'))],
         ),
       ]),
       body: ListView(padding: const EdgeInsets.all(16), children: [
@@ -359,10 +358,9 @@ Widget _manual(BuildContext context, MatchRecord m) {
   final nr = m.manualScore?['winner'] == 'nr';
   return Scaffold(
     appBar: AppBar(title: Text(context.tr('result')), actions: [
-      IconButton(
-        tooltip: context.tr('share_link'),
-        icon: const Icon(Icons.link),
-        onPressed: () => showMatchShare(context, m),
+      AppMenuButton<String>(
+        onSelected: (_) => showMatchShare(context, m),
+        items: [AppMenuItem(value: 'link', icon: Icons.link, label: context.tr('share_link'))],
       ),
     ]),
     body: ListView(padding: const EdgeInsets.all(16), children: [
@@ -620,10 +618,15 @@ class _TournamentAwardsScreenState extends State<TournamentAwardsScreen> {
         title: Text(context.tr('awards_of', {'name': t.name})),
         actions: [
           if (stats.isNotEmpty)
-            TextButton(
-              onPressed: () => setState(() => editing = !editing),
-              child: Text(editing ? context.tr('done') : context.tr('edit'),
-                  style: T.inter(15, 600, Colors.white)),
+            AppMenuButton<String>(
+              onSelected: (_) => setState(() => editing = !editing),
+              items: [
+                AppMenuItem(
+                  value: 'edit',
+                  icon: editing ? Icons.check : Icons.edit_outlined,
+                  label: context.tr(editing ? 'hdr_done_editing' : 'hdr_edit_awards'),
+                ),
+              ],
             ),
         ],
       ),

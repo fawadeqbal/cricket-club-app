@@ -111,8 +111,12 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
     final m = app.data.matches.firstWhere((x) => x.id == widget.matchId);
     return Scaffold(
       appBar: AppBar(
-        title: Text(context.tr('go_live_fb')),
-        actions: const [Padding(padding: EdgeInsets.only(right: 12), child: Center(child: StatusBadge.pro()))],
+        // The Pro badge sits with the name: the bar keeps only back and title.
+        title: Row(children: [
+          Flexible(child: Text(context.tr('go_live_fb'), overflow: TextOverflow.ellipsis)),
+          const SizedBox(width: 10),
+          const StatusBadge.pro(),
+        ]),
       ),
       body: st == null
           ? ListView(padding: const EdgeInsets.all(16), children: [Skeleton.card(height: 180), const SizedBox(height: 12), Skeleton.card()])

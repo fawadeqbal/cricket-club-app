@@ -104,25 +104,24 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       appBar: AppBar(
         title: Text(context.tr('notifications')),
         actions: [
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 200),
-            child: _center.unread == 0
-                ? const SizedBox.shrink()
-                : TextButton(
-                    key: const ValueKey('mark-all'),
-                    style: TextButton.styleFrom(foregroundColor: Colors.white),
-                    onPressed: () {
-                      Haptic.tick();
-                      _center.markAllRead();
-                    },
-                    child: Text(context.tr('nt_mark_all'), style: T.inter(14, 600, Colors.white)),
-                  ),
-          ),
-          IconButton(
-            tooltip: context.tr('nt_settings'),
-            icon: const Icon(Icons.tune_rounded),
-            onPressed: () => Navigator.push(
-                context, MaterialPageRoute<void>(builder: (_) => const NotificationSettingsScreen())),
+          ListenableBuilder(
+            listenable: _center,
+            builder: (context, _) => AppMenuButton<String>(
+              onSelected: (v) {
+                if (v == 'read') {
+                  Haptic.tick();
+                  _center.markAllRead();
+                } else {
+                  Navigator.push(
+                      context, MaterialPageRoute<void>(builder: (_) => const NotificationSettingsScreen()));
+                }
+              },
+              items: [
+                if (_center.unread > 0)
+                  AppMenuItem(value: 'read', icon: Icons.done_all_rounded, label: context.tr('nt_mark_all')),
+                AppMenuItem(value: 'settings', icon: Icons.tune_rounded, label: context.tr('nt_settings')),
+              ],
+            ),
           ),
         ],
       ),
@@ -420,47 +419,29 @@ class NoticeRow extends StatelessWidget {
   }
 }
 
-/// The bell in Home's bar, with a red count of unread alerts that pops when
-/// it changes.
-class NotificationBell extends StatelessWidget {
-  const NotificationBell({super.key});
+/// Home's ⋮: Notifications, with a red count of unread alerts on the ⋮
+/// and beside the row, so nothing new is missed.
+class HomeMenuButton extends StatelessWidget {
+  const HomeMenuButton({super.key});
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: NotificationCenter.instance,
       builder: (context, _) {
         final n = NotificationCenter.instance.unread;
-        return IconButton(
-          tooltip: context.tr('notifications'),
-          onPressed: () => Navigator.push(
+        return AppMenuButton<String>(
+          count: n,
+          onSelected: (_) => Navigator.push(
               context, MaterialPageRoute<void>(builder: (_) => const NotificationsScreen())),
-          icon: Stack(clipBehavior: Clip.none, children: [
-            Icon(n > 0 ? Icons.notifications_rounded : Icons.notifications_outlined),
-            Positioned(
-              top: -5,
-              right: -7,
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 260),
-                transitionBuilder: (c, a) =>
-                    ScaleTransition(scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack), child: c),
-                child: n == 0
-                    ? const SizedBox.shrink(key: ValueKey(0))
-                    : Container(
-                        key: ValueKey(n),
-                        constraints: const BoxConstraints(minWidth: 18),
-                        height: 18,
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE53935),
-                          borderRadius: BorderRadius.circular(9),
-                          border: Border.all(color: C.g700, width: 2),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(n > 9 ? '9+' : '$n', style: T.inter(10, 700, Colors.white)),
-                      ),
-              ),
+          items: [
+            AppMenuItem(
+              value: 'notifications',
+              icon: n > 0 ? Icons.notifications_rounded : Icons.notifications_outlined,
+              label: context.tr('notifications'),
+              sub: n > 0 ? context.tr('hdr_new', {'n': n}) : null,
+              badge: n > 0 ? CountBadge(n) : null,
             ),
-          ]),
+          ],
         );
       },
     );

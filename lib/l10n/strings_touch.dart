@@ -28,6 +28,12 @@ const Map<String, Map<String, String>> touchStrings = {
     'sc_score': 'Score live match',
     'sc_add_entry': 'Add money entry',
     'sc_new_match': 'New match',
+    // The ⋮ menu in screen headers.
+    'hdr_ask_whatsapp': 'Ask on WhatsApp',
+    'hdr_edit_awards': 'Edit awards',
+    'hdr_done_editing': 'Done editing',
+    'hdr_edit_member': 'Edit member',
+    'hdr_new': '{n} new',
   },
   'ur': {
     'qa_open': 'کھولیں',
@@ -57,5 +63,10 @@ const Map<String, Map<String, String>> touchStrings = {
     'sc_score': 'لائیو میچ اسکور کریں',
     'sc_add_entry': 'رقم کا اندراج',
     'sc_new_match': 'نیا میچ',
+    'hdr_ask_whatsapp': 'واٹس ایپ پر پوچھیں',
+    'hdr_edit_awards': 'ایوارڈز میں ترمیم',
+    'hdr_done_editing': 'ترمیم مکمل',
+    'hdr_edit_member': 'ممبر میں ترمیم',
+    'hdr_new': '{n} نئی',
   },
 };

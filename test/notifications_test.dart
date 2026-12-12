@@ -3,6 +3,7 @@ import 'package:cricket_club/main.dart';
 import 'package:cricket_club/screens/more/notifications_screen.dart';
 import 'package:cricket_club/services/deep_links.dart';
 import 'package:cricket_club/services/notifications.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -76,18 +77,27 @@ void main() {
       AppNotice(id: 'c', kind: 'member_joined', title: 'Usman joined', at: now.subtract(const Duration(days: 3))),
     ]);
     await t.pump();
-    expect(find.descendant(of: find.byType(NotificationBell), matching: find.text('2')), findsOneWidget);
+    expect(find.descendant(of: find.byType(HomeMenuButton), matching: find.text('2')), findsOneWidget);
 
-    await t.tap(find.byType(NotificationBell));
+    await t.tap(find.byType(HomeMenuButton));
+    await t.pumpAndSettle();
+    expect(find.text('2 new'), findsOneWidget);
+    await t.tap(find.text('Notifications').last);
     await t.pumpAndSettle();
     expect(find.text('Ali Khan paid Rs 1,000'), findsOneWidget);
     expect(find.text('TODAY'), findsOneWidget);
     expect(find.text('EARLIER'), findsOneWidget);
 
+    await t.tap(find.byIcon(Icons.more_vert).last);
+    await t.pumpAndSettle();
     await t.tap(find.text('Mark all read'));
     await t.pumpAndSettle();
     expect(NotificationCenter.instance.unread, 0);
+    await t.tap(find.byIcon(Icons.more_vert).last);
+    await t.pumpAndSettle();
     expect(find.text('Mark all read'), findsNothing);
+    await t.tapAt(const Offset(5, 5));
+    await t.pumpAndSettle();
 
     await t.tap(find.text('Money'));
     await t.pumpAndSettle();

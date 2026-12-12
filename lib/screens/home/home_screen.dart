@@ -52,7 +52,7 @@ class HomeScreen extends StatelessWidget {
           Expanded(child: Text(s.club.name, overflow: TextOverflow.ellipsis)),
         ]),
         actions: [
-          const NotificationBell(),
+          const HomeMenuButton(),
         ],
       ),
       floatingActionButton: AutoFab(

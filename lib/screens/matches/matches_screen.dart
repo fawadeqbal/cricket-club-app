@@ -116,15 +116,15 @@ class _MatchesScreenState extends State<MatchesScreen> {
         appBar: AppBar(
           title: Text(context.tr('matches')),
           actions: [
-            IconButton(
-              tooltip: context.tr('teams_players'),
-              icon: const Icon(Icons.shield_outlined),
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeamsScreen())),
-            ),
-            IconButton(
-              tooltip: context.tr('stats_leaderboards'),
-              icon: const Icon(Icons.leaderboard_outlined),
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeaderboardsScreen())),
+            AppMenuButton<String>(
+              onSelected: (v) => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => v == 'teams' ? const TeamsScreen() : const LeaderboardsScreen())),
+              items: [
+                AppMenuItem(value: 'teams', icon: Icons.shield_outlined, label: context.tr('teams_players')),
+                AppMenuItem(value: 'stats', icon: Icons.leaderboard_outlined, label: context.tr('stats_leaderboards')),
+              ],
             ),
           ],
           bottom: GreenTabs([
