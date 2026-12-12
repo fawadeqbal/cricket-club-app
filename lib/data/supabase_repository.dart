@@ -647,7 +647,7 @@ class SupabaseRepository extends Repository {
   Future<bool> cameraStudio() async => await db.rpc('camera_studio') == true;
 
   static const _clubLiveCols = 'destination_id, auto_start, show_strip, show_popups, end_after_result, '
-      'camera_token, camera, camera_seen_at, extra_destinations';
+      'camera_token, camera, camera_seen_at, extra_destinations, website_only';
 
   @override
   Future<Map<String, dynamic>?> loadClubLive() async =>

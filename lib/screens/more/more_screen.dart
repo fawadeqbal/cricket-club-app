@@ -106,7 +106,7 @@ class MoreScreen extends StatelessWidget {
         const SizedBox(height: 20),
         _Section(context.tr('more_sec_live')),
         ListGroup(children: [
-          ListRow(leading: const IconCircle(Icons.facebook), title: context.tr('fbl_title'),
+          ListRow(leading: const IconCircle(Icons.sensors), title: context.tr('fbl_title'),
               subtitle: context.tr('fbl_more_sub'), onTap: () => open(const FacebookLiveScreen())),
           ListRow(
               leading: const IconCircle(Icons.campaign_outlined),

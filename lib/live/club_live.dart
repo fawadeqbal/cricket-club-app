@@ -1,12 +1,13 @@
 import '../config/env.dart';
 
-/// The club's Facebook live setup (a row of club_live), saved once by an
+/// The club's live setup (a row of club_live), saved once by an
 /// owner or admin: the page every match posts on, what happens when a match
 /// starts and ends, and the club camera link that the filming phone keeps.
 class ClubLive {
   String? destinationId; // the default page
   List<String> extraDestinations; // up to two more places a new match goes live on
-  bool autoStart; // a new match goes live on Facebook by itself
+  bool autoStart; // a new match goes live by itself
+  bool websiteOnly; // the club's last choice: the club website, no Facebook
   bool strip, popups;
   bool endAfterResult; // the video ends a minute after the result
   final String cameraToken;
@@ -17,6 +18,7 @@ class ClubLive {
     this.destinationId,
     this.extraDestinations = const [],
     this.autoStart = true,
+    this.websiteOnly = false,
     this.strip = true,
     this.popups = true,
     this.endAfterResult = true,
@@ -31,6 +33,7 @@ class ClubLive {
         autoStart: r['auto_start'] as bool? ?? true,
         strip: r['show_strip'] as bool? ?? true,
         popups: r['show_popups'] as bool? ?? true,
+    websiteOnly: r['website_only'] as bool? ?? false,
         endAfterResult: r['end_after_result'] as bool? ?? true,
         cameraToken: '${r['camera_token'] ?? ''}',
         camera: r['camera'] is Map ? Map<String, dynamic>.from(r['camera'] as Map) : const {},

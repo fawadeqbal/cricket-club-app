@@ -583,8 +583,20 @@ class Studio {
     if (this.web !== 'retrying') {
       this.web = 'retrying';
       log(short(this.token), 'club page stream stopped:', note || '');
+      if (this.websiteOnly) this.setOutput('retrying', note || '');
       this.report(true);
     }
+  }
+
+  /** The live goes to the club's website only (no Facebook place on the
+   *  link): what viewers get is the website's stream. */
+  get websiteOnly() { return this.split && this.places === 0; }
+
+  /** Website only: the output is the club page's stream. */
+  webOutput() {
+    if (this.web === 'sending') this.setOutput('sending', '');
+    else if (this.web === 'retrying') this.setOutput('retrying', this.output.note);
+    else this.setOutput('starting', '');
   }
 
   /** No Facebook address to send to (yet). */
@@ -656,7 +668,7 @@ class Studio {
         if (this.split) this.setPushers(list);
         else if (this.encoder.up) { this.encoder.stop(); this.encoder.nextTry = 0; }
         this.report(true);
-      } else if (!list.length && !this.targets.length) this.noTargets('No Facebook destination for this link');
+      } else if (!list.length && !this.targets.length && !this.websiteOnly) this.noTargets('No Facebook destination for this link');
     } catch (e) {
       if (!this.targets.length) this.noTargets(`Couldn't get the Facebook address (${e.message.slice(0, 120)})`);
     } finally {
@@ -709,6 +721,16 @@ class Studio {
     if (typeof f.places === 'number') {
       if (this.places !== undefined && f.places !== this.places) this.targetAt = 0;
       this.places = f.places;
+      // Website only now (the scorer took Facebook off, or never picked
+      // it): no Facebook place to send to, and nothing to ask for.
+      if (this.websiteOnly && (this.pushers.size || this.targets.length)) {
+        log(short(this.token), 'website only: Facebook places stopped');
+        this.targets = [];
+        this.targetKey = '';
+        this.target = null;
+        this.setPushers([]);
+      }
+      if (this.websiteOnly) this.webOutput();
     }
     if (typeof f.drone_key === 'string' && /^[a-z0-9]{16}$/.test(f.drone_key) &&
         (!this.drone || this.drone.name !== `live/${f.drone_key}`)) {
@@ -867,6 +889,7 @@ class Studio {
         this.webSince = this.encoder.startedAt;
         if (this.web !== 'sending') log(short(this.token), 'club page live');
         this.web = 'sending';
+        if (this.websiteOnly) this.setOutput('sending', '');
         this.report(true);
       }
       for (const p of this.pushers.values()) p.tick(now, this.webSince);
@@ -930,7 +953,7 @@ class Studio {
     const since = Date.now() - this.targetAt;
     const allSending = this.targets.length && !failing && this.output.state === 'sending';
     const due = since > (allSending ? TARGET_OK_MS : 30000) || ((!this.targets.length || failing) && since > 10000);
-    if (due && !this.asking) this.refreshTargets();
+    if (due && !this.asking && !this.websiteOnly) this.refreshTargets();
     this.report();
     this.fans.tick().catch(() => {});
   }
