@@ -2,6 +2,7 @@ import {
   Banknote,
   Building2,
   CalendarDays,
+  CircleUser,
   CreditCard,
   Download,
   FileClock,
@@ -56,6 +57,7 @@ export const NAV: NavGroup[] = [
     label: "Clubs",
     items: [
       { href: "/clubs", label: "Clubs", icon: Building2, match: ["/club"] },
+      { href: "/users", label: "Users", icon: CircleUser },
       { href: "/members", label: "Members", icon: Users },
       { href: "/players", label: "Players", icon: UserRound },
       { href: "/teams", label: "Teams", icon: Shirt },

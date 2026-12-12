@@ -9,7 +9,7 @@ The back office for Cricket Club Manager, built on the same design system as the
 | Menu | Screens |
 |---|---|
 | Overview | Dashboard (active clubs, matches, new clubs, paying clubs, revenue, charts, what needs someone), Live now, Marketing site (Vibe's website analytics: visit → download steps, notes, day by day, channels, campaigns and a tracked-link maker, landing pages, buttons, countries and cities, devices, latest visits, all visits, "See all" lists, Export JSON) |
-| Clubs | Clubs (search, filters, CSV, bulk trial), a page per club (owner, plan, members, matches, tournaments, teams, payments, billing, notes; Give Pro, trial, record a payment, edit, suspend, delete), Members (with their signed-in devices: sign out one or all, recent sign-ins), Players, Teams |
+| Clubs | Clubs (search, filters, CSV, bulk trial), a page per club (owner, plan, members, matches, tournaments, teams, payments, billing, notes; Give Pro, trial, record a payment, edit, suspend, delete), Users (every account that signed up, with the clubs each one is in and their role, sign-up and last sign-in, devices; `admin_users()`), Members (with their signed-in devices: sign out one or all, recent sign-ins), Players, Teams |
 | Cricket | Matches, Tournaments, Streams and cameras (Facebook viewers, stop a stream) |
 | Money | Payments to check (receipt, approve, reject), Billing history, Plans and prices, Payment accounts, Club fees and funds (void an entry) |
 | Operations | Announcements, Website and download link, Settings |
