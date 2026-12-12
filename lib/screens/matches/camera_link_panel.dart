@@ -611,6 +611,7 @@ class CameraManageSheet extends StatefulWidget {
 
 class _CameraManageSheetState extends State<CameraManageSheet> {
   Timer? _tick;
+  String? _tab;
 
   @override
   void initState() {
@@ -714,6 +715,146 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
     // The club website counts as a place too.
     final count = places.length + (l.website == null ? 0 : 1);
     final many = count > 1;
+    // Three tabs, like any broadcast app: the camera, what is drawn on
+    // the picture, and where it is shown. A place that failed opens on
+    // the places, so the retry is the first thing seen.
+    final graphics = c.studioOn || Features.overlaySwitches;
+    var tab = _tab ?? (failed ? 'viewers' : 'camera');
+    if (tab == 'graphics' && !graphics) tab = 'camera';
+    final placesBlock = <Widget>[
+      if (many) Text(context.tr('gl_live_on_n', {'n': count}), style: T.title),
+      if (many) Text(context.tr('gl_one_pic'), style: T.sub),
+      if (count > 0)
+        AppCard(
+          padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
+          child: LivePlacesList(controller: c, open: true),
+        ),
+      if (capped) ...[
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF8E8),
+            border: Border.all(color: const Color(0xFFF0DDAE)),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(context.tr('gl_fix_tip'), style: T.inter(13, 500, const Color(0xFF5C3600))),
+        ),
+      ],
+      if (failed) ...[
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const ValueKey('places_retry'),
+          onPressed: () async {
+            toast(context, context.tr('gl_retrying'));
+            try {
+              await c.retry();
+            } catch (_) {
+              if (context.mounted) toast(context, context.tr('cam_action_failed'));
+            }
+          },
+          icon: const Icon(Icons.refresh),
+          label: Text(context.tr('gl_retry')),
+        ),
+      ],
+    ];
+    final body = switch (tab) {
+      'graphics' => <Widget>[
+          if (c.studioOn) ...[
+            Text(context.tr('cam_viewers_see'), style: T.inter(14, 700, C.ink)),
+            const SizedBox(height: 8),
+            SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: [
+                for (final m in const ['auto', 'camera', 'score'])
+                  ButtonSegment(value: m, label: Text(context.tr('cam_bg_$m'), maxLines: 1)),
+              ],
+              selected: {l.background},
+              onSelectionChanged: (v) async {
+                try {
+                  await c.setBackground(v.first);
+                } catch (_) {
+                  if (context.mounted) toast(context, context.tr('cam_bg_failed'));
+                }
+              },
+            ),
+            const SizedBox(height: 16),
+            _NoteField(controller: c, link: l),
+          ],
+          if (Features.overlaySwitches) ...[
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(context.tr('cam_strip')),
+              value: l.strip,
+              onChanged: withTick((v) => widget.controller.setStrip(strip: v)),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(context.tr('cam_popups')),
+              value: l.popups,
+              onChanged: withTick(l.strip ? (v) => widget.controller.setStrip(popups: v) : null),
+            ),
+          ],
+        ],
+      'viewers' => <Widget>[
+          ...placesBlock,
+          if (count == 0) Text(context.tr('lp_no_places'), style: T.sub),
+          if (widget.onFans != null) ...[
+            const SizedBox(height: 12),
+            FilledButton.tonalIcon(
+              onPressed: widget.onFans,
+              icon: const Icon(Icons.groups_outlined),
+              label: Text(_fansLabel(context, l)),
+            ),
+          ],
+        ],
+      _ => <Widget>[
+          if (rows.isNotEmpty)
+            AppCard(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Column(children: [
+                for (final (k, v) in rows)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      SizedBox(width: 110, child: Text(k, style: T.sub)),
+                      Expanded(child: Text(v, style: T.inter(14, 500, C.ink))),
+                    ]),
+                  ),
+              ]),
+            ),
+          if (l.secure) ...[
+            const SizedBox(height: 16),
+            _Cameras(controller: c),
+          ],
+          if (otherPhone) ...[
+            const SizedBox(height: 12),
+            FilledButton.tonalIcon(
+              onPressed: () => _takeOver(context, c),
+              icon: const Icon(Icons.swap_horiz_rounded),
+              label: Text(context.tr('cam_take_over')),
+            ),
+          ],
+          if (c.studioOn) ...[
+            const SizedBox(height: 12),
+            DroneCard(controller: c, link: l),
+          ],
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: widget.onResend,
+            icon: const Icon(Icons.link),
+            label: Text(context.tr('cam_send_again')),
+          ),
+        ],
+    };
+    Widget tabLabel(String key, {bool alert = false}) => Row(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(child: Text(context.tr(key), maxLines: 1, overflow: TextOverflow.ellipsis)),
+          if (alert) ...[
+            const SizedBox(width: 4),
+            Container(width: 7, height: 7, decoration: const BoxDecoration(color: C.danger, shape: BoxShape.circle)),
+          ],
+        ]);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -725,71 +866,21 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
           ),
         ]),
         const SizedBox(height: 12),
-        if (many || failed || capped) ...[
-          if (many) Text(context.tr('gl_live_on_n', {'n': count}), style: T.title),
-          if (many) Text(context.tr('gl_one_pic'), style: T.sub),
-          AppCard(
-            padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
-            child: LivePlacesList(controller: c, open: true),
-          ),
-          if (capped) ...[
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFF8E8),
-                border: Border.all(color: const Color(0xFFF0DDAE)),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(context.tr('gl_fix_tip'), style: T.inter(13, 500, const Color(0xFF5C3600))),
-            ),
+        SegmentedButton<String>(
+          key: const ValueKey('live_tabs'),
+          showSelectedIcon: false,
+          segments: [
+            ButtonSegment(value: 'camera', label: tabLabel('lp_tab_camera')),
+            if (graphics) ButtonSegment(value: 'graphics', label: tabLabel('lp_tab_graphics')),
+            ButtonSegment(value: 'viewers', label: tabLabel('lp_tab_viewers', alert: failed || capped)),
           ],
-          if (failed) ...[
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              key: const ValueKey('places_retry'),
-              onPressed: () async {
-                toast(context, context.tr('gl_retrying'));
-                try {
-                  await c.retry();
-                } catch (_) {
-                  if (context.mounted) toast(context, context.tr('cam_action_failed'));
-                }
-              },
-              icon: const Icon(Icons.refresh),
-              label: Text(context.tr('gl_retry')),
-            ),
-          ],
-          const SizedBox(height: 12),
-        ],
-        if (rows.isNotEmpty)
-          AppCard(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            child: Column(children: [
-              for (final (k, v) in rows)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    SizedBox(width: 110, child: Text(k, style: T.sub)),
-                    Expanded(child: Text(v, style: T.inter(14, 500, C.ink))),
-                  ]),
-                ),
-            ]),
-          ),
-        if (l.secure) ...[
-          const SizedBox(height: 16),
-          _Cameras(controller: c),
-        ],
-        if (otherPhone) ...[
-          const SizedBox(height: 12),
-          FilledButton.tonalIcon(
-            onPressed: () => _takeOver(context, c),
-            icon: const Icon(Icons.swap_horiz_rounded),
-            label: Text(context.tr('cam_take_over')),
-          ),
-        ],
+          selected: {tab},
+          onSelectionChanged: (v) => setState(() => _tab = v.first),
+        ),
+        const SizedBox(height: 14),
+        ...body,
         if (c.studioOn && l.onAirAt == null && l.liveSince == null) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           FilledButton.icon(
             style: FilledButton.styleFrom(backgroundColor: C.danger),
             onPressed: () => _goLiveNow(context, c),
@@ -799,60 +890,7 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
           const SizedBox(height: 4),
           Text(context.tr('cam_go_live_sub'), style: T.sub, textAlign: TextAlign.center),
         ],
-        if (c.studioOn) ...[
-          const SizedBox(height: 16),
-          Text(context.tr('cam_viewers_see'), style: T.inter(14, 700, C.ink)),
-          const SizedBox(height: 8),
-          SegmentedButton<String>(
-            showSelectedIcon: false,
-            segments: [
-              for (final m in const ['auto', 'camera', 'score'])
-                ButtonSegment(value: m, label: Text(context.tr('cam_bg_$m'), maxLines: 1)),
-            ],
-            selected: {l.background},
-            onSelectionChanged: (v) async {
-              try {
-                await c.setBackground(v.first);
-              } catch (_) {
-                if (context.mounted) toast(context, context.tr('cam_bg_failed'));
-              }
-            },
-          ),
-          const SizedBox(height: 12),
-          DroneCard(controller: c, link: l),
-          const SizedBox(height: 16),
-          _NoteField(controller: c, link: l),
-        ],
-        if (Features.overlaySwitches) ...[
-          const SizedBox(height: 8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(context.tr('cam_strip')),
-            value: l.strip,
-            onChanged: withTick((v) => widget.controller.setStrip(strip: v)),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(context.tr('cam_popups')),
-            value: l.popups,
-            onChanged: withTick(l.strip ? (v) => widget.controller.setStrip(popups: v) : null),
-          ),
-        ],
-        const SizedBox(height: 4),
-        if (widget.onFans != null) ...[
-          FilledButton.tonalIcon(
-            onPressed: widget.onFans,
-            icon: const Icon(Icons.groups_outlined),
-            label: Text(_fansLabel(context, l)),
-          ),
-          const SizedBox(height: 8),
-        ],
-        OutlinedButton.icon(
-          onPressed: widget.onResend,
-          icon: const Icon(Icons.link),
-          label: Text(context.tr('cam_send_again')),
-        ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
         FilledButton.icon(
           style: FilledButton.styleFrom(backgroundColor: C.danger),
           onPressed: _end,
@@ -864,7 +902,6 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
   }
 }
 
-/// The scorer's one line for viewers, on the score screen.
 class _NoteField extends StatefulWidget {
   final CameraLinkController controller;
   final CameraLink link;

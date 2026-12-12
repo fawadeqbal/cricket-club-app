@@ -114,6 +114,10 @@ const Map<String, Map<String, String>> goLiveStrings = {
     'gl_one_pic': 'One camera, one picture, sent to each place.',
     'gl_open': 'Open',
     'gl_retry': 'Retry',
+    'lp_tab_camera': 'Camera',
+    'lp_tab_graphics': 'Graphics',
+    'lp_tab_viewers': 'Viewers',
+    'lp_no_places': 'Waiting for the studio to start sending to the website.',
     'gl_end_all': 'End all',
     'gl_fix_tip':
         'Facebook keeps a profile here below Public. Fix it once in Facebook: Settings › Apps and websites › this app › Who can see posts › Public. The next live goes out Public.',
@@ -240,6 +244,10 @@ const Map<String, Map<String, String>> goLiveStrings = {
     'gl_one_pic': 'ایک کیمرہ، ایک تصویر، ہر جگہ بھیجی جاتی ہے۔',
     'gl_open': 'کھولیں',
     'gl_retry': 'دوبارہ کوشش',
+    'lp_tab_camera': 'کیمرہ',
+    'lp_tab_graphics': 'گرافکس',
+    'lp_tab_viewers': 'ناظرین',
+    'lp_no_places': 'اسٹوڈیو کے ویب سائٹ پر بھیجنا شروع کرنے کا انتظار ہے۔',
     'gl_end_all': 'سب ختم کریں',
     'gl_fix_tip':
         'فیس بک یہاں ایک پروفائل کو عوامی سے کم رکھتا ہے۔ فیس بک میں ایک بار ٹھیک کریں: Settings › Apps and websites › یہ ایپ › Who can see posts › Public۔ اگلا لائیو عوامی ہو گا۔',

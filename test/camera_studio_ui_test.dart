@@ -52,8 +52,14 @@ void main() {
     addTearDown(t.view.reset);
     final c = await setUp(t);
     await t.pumpWidget(app(CameraManageSheet(controller: c, onResend: () {})));
-    expect(find.text('What viewers see'), findsOneWidget);
+    // Three tabs; the camera comes first, the picture is under Graphics.
+    expect(find.text('Camera'), findsOneWidget);
+    expect(find.text('Viewers'), findsOneWidget);
+    expect(find.text('What viewers see'), findsNothing);
     expect(find.text('Go live'), findsOneWidget);
+    await t.tap(find.text('Graphics'));
+    await t.pump();
+    expect(find.text('What viewers see'), findsOneWidget);
     await t.tap(find.text('Score screen'));
     await t.pump();
     expect(c.active!.background, 'score');
