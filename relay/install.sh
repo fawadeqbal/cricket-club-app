@@ -8,8 +8,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 DIR=${RELAY_DIR:-/opt/cricket-relay}
 PUBLIC_IP=${PUBLIC_IP:-$(curl -fsS https://ifconfig.me)}
 SUPABASE_URL=${SUPABASE_URL:-https://anyrtgkbfhvmkgavyamw.supabase.co}
-# The publishable key ships in every app and web page; it isn't a secret.
-SUPABASE_KEY=${SUPABASE_KEY:-sb_publishable_3KkDPIyl2xNjgRjXmziLzg_2jvMMtvT}
+# The relay calls service-role-only functions (relay_check, relay_target,
+# studio_*), so it needs the project's secret key (sb_secret_...), not the
+# publishable key. Only asked for when .env is made: SUPABASE_KEY=... bash install.sh
+SUPABASE_KEY=${SUPABASE_KEY:-}
 
 random_hex() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 
@@ -25,6 +27,11 @@ sed "s/__PUBLIC_IP__/$PUBLIC_IP/" "$here/mediamtx.yml" > "$DIR/mediamtx.yml"
 new_mtx=$(sha256sum "$DIR/mediamtx.yml" | cut -d' ' -f1)
 cd "$DIR"
 if [ ! -f .env ]; then
+  case "$SUPABASE_KEY" in
+    sb_secret_*) ;;
+    "") echo "Set SUPABASE_KEY to the project's secret key (sb_secret_...): SUPABASE_KEY=... bash install.sh" >&2; exit 1 ;;
+    *) echo "SUPABASE_KEY must be the project's secret key (sb_secret_...), not the publishable key" >&2; exit 1 ;;
+  esac
   (
     umask 077
     {
@@ -38,7 +45,17 @@ if [ ! -f .env ]; then
   )
   echo "Made a new relay secret in $DIR/.env"
 fi
-docker compose pull mediamtx
+if grep -q '^SUPABASE_KEY=sb_publishable_' .env; then
+  echo "WARNING: $DIR/.env has the publishable key; the relay needs the secret key (sb_secret_...)." >&2
+fi
+# MediaMTX's version comes from MEDIAMTX_VERSION in .env (latest if unset).
+# A new image is only pulled when asked: PULL_MEDIAMTX=1 bash install.sh
+if ! grep -q '^MEDIAMTX_VERSION=' .env; then
+  echo "Note: MEDIAMTX_VERSION isn't set in $DIR/.env, so MediaMTX runs :latest. Pin the version you tested." >&2
+fi
+if [ "${PULL_MEDIAMTX:-0}" = 1 ]; then
+  docker compose pull mediamtx
+fi
 docker compose up -d --build
 # The settings file is mounted, so MediaMTX only reads a new one on restart
 # (cameras on air reconnect by themselves within seconds).

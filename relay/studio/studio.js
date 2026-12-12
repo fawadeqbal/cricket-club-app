@@ -55,6 +55,18 @@ const HOLD_MS = +(process.env.HOLD_MS || 15000); // last picture held this long,
 const STALL_MS = +(process.env.STALL_MS || 1500); // no new camera frame this long = camera dropped
 const STABLE_MS = +(process.env.STABLE_MS || 20000); // after flapping, camera must be steady this long
 const FEED_MS = +(process.env.FEED_MS || 500);
+// How often supervise() asks Supabase for links and phone lives: every 2 s
+// while something runs, slower while idle so an empty relay doesn't make
+// ~86k calls a day. A new Go live or stand-in starts within IDLE_MS.
+const BUSY_MS = +(process.env.BUSY_MS || 2000);
+const IDLE_MS = +(process.env.IDLE_MS || 10000);
+// Each finished supervise() pass touches this file; the Docker healthcheck
+// marks the studio unhealthy when it is older than 90 s.
+const HEARTBEAT_FILE = process.env.HEARTBEAT_FILE || '/tmp/studio-heartbeat';
+// Each address check makes Supabase call Facebook while the relay waits.
+// While every place is sending, check every TARGET_OK_MS; otherwise every
+// 30 s, or 10 s while failing.
+const TARGET_OK_MS = +(process.env.TARGET_OK_MS || 120000);
 // The club's own live page: the same picture, also published to MediaMTX as
 // watch_<id> for browsers to play over WebRTC with under a second of delay.
 const WATCH = process.env.WATCH !== '0';
@@ -916,7 +928,8 @@ class Studio {
       ? [...this.pushers.values()].some((p) => !p.up && p.attempts >= 2)
       : !this.encoder.up && this.encoder.attempts >= 2;
     const since = Date.now() - this.targetAt;
-    const due = since > 30000 || ((!this.targets.length || failing) && since > 10000);
+    const allSending = this.targets.length && !failing && this.output.state === 'sending';
+    const due = since > (allSending ? TARGET_OK_MS : 30000) || ((!this.targets.length || failing) && since > 10000);
     if (due && !this.asking) this.refreshTargets();
     this.report();
     this.fans.tick().catch(() => {});
@@ -1114,6 +1127,7 @@ async function supervise() {
 function frameLoop() {
   const step = 1000 / FPS;
   let next = Date.now();
+  let skips = 0, lagAt = Date.now();
   const run = () => {
     const now = Date.now();
     for (const s of studios.values()) {
@@ -1124,7 +1138,12 @@ function frameLoop() {
     }
     next += step;
     // Fell far behind (machine busy): skip ahead rather than rush.
-    if (Date.now() - next > 500) next = Date.now() + step;
+    if (Date.now() - next > 500) { next = Date.now() + step; skips++; }
+    // Once a minute, say so: the server is short of CPU for this many lives.
+    if (now - lagAt > 60000) {
+      if (skips) log(`frames fell behind ${skips} time${skips === 1 ? '' : 's'} in the last minute with ${studios.size} studio(s) and ${standIns.size} score screen(s): the server is short of CPU`);
+      skips = 0; lagAt = now;
+    }
     setTimeout(run, Math.max(0, next - Date.now()));
   };
   run();
@@ -1139,13 +1158,14 @@ function main() {
   log(`studio: ${W}x${H} ${FPS} fps, ${VIDEO_KBPS}k ${X264_PRESET}, keyframe ${KEYINT_S}s, hold ${HOLD_MS} ms`);
   frameLoop();
   const feeds = async () => {
-    await Promise.all([...studios.values()].map((s) => s.pullFeed()));
+    try { await Promise.all([...studios.values()].map((s) => s.pullFeed())); } catch (e) { log('feeds:', e.stack || e.message); }
     setTimeout(feeds, FEED_MS);
   };
   feeds();
   const sup = async () => {
     try { await supervise(); } catch (e) { log('supervise:', e.stack || e.message); }
-    setTimeout(sup, 2000);
+    try { fs.writeFileSync(HEARTBEAT_FILE, String(Date.now())); } catch (e) { /* healthcheck will notice */ }
+    setTimeout(sup, studios.size || standIns.size ? BUSY_MS : IDLE_MS);
   };
   sup();
   const bye = () => {
