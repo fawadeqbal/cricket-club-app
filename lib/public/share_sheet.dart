@@ -12,10 +12,12 @@ import '../config/env.dart';
 import '../data/app_state.dart';
 import '../l10n/strings.dart';
 import '../models/models.dart';
+import '../services/app_links.dart';
 import '../services/export_service.dart';
 import '../theme/tokens.dart';
 import '../widgets/ds.dart';
 import 'public_card.dart';
+import '../widgets/touch.dart' show withTick;
 
 /// Link to a match (`kind` m) or tournament (`kind` t) on the public site.
 String publicLink(String kind, String id) {
@@ -74,7 +76,11 @@ class _ShareSheet extends StatelessWidget {
     final isPublic = isMatch ? m.isPublic : t!.isPublic;
     final link = publicLink(isMatch ? 'm' : 't', id);
     final canShare = isPublic && s.connected;
-    final text = isMatch ? matchShareText(context, m) : context.tr('share_msg_t', {'name': t!.name, 'url': link});
+    // The page link first (WhatsApp previews the first link), then the app.
+    final text = withAppLink(
+        s.lang,
+        isMatch ? matchShareText(context, m) : context.tr('share_msg_t', {'name': t!.name, 'url': link}),
+        isMatch ? 'match_share' : 'tournament_share');
 
     void setPublic(bool v) {
       if (isMatch) {
@@ -125,7 +131,7 @@ class _ShareSheet extends StatelessWidget {
                 Text(context.tr(isMatch ? 'anyone_can_watch_sub' : 'anyone_can_see_t_sub'), style: T.sub),
               ]),
             ),
-            Switch(value: isPublic, onChanged: setPublic, activeTrackColor: C.g600),
+            Switch(value: isPublic, onChanged: withTick(setPublic), activeTrackColor: C.g600),
           ]),
         ),
         const SizedBox(height: 12),

@@ -4,11 +4,14 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
+import 'strings_checkout.dart';
 import 'strings_fees.dart';
 import 'strings_golive.dart';
 import 'strings_home.dart';
 import 'strings_live.dart';
 import 'strings_pictures.dart';
+import 'strings_follow.dart';
+import 'strings_notify.dart';
 import 'strings_pro.dart';
 import 'strings_public.dart';
 import 'strings_schedule.dart';
@@ -17,6 +20,7 @@ import 'strings_teams.dart';
 import 'strings_tournament.dart';
 import 'strings_stats.dart';
 import 'strings_swipe.dart';
+import 'strings_touch.dart';
 
 /// English and Urdu strings. Cricket terms (wide, no ball, LBW) stay in
 /// English in both languages, as agreed in the scope.
@@ -28,6 +32,11 @@ const Map<String, Map<String, String>> _strings = {
     'matches': 'Matches',
     'tournaments': 'Tournaments',
     'more': 'More',
+    'more_sec_club': 'Club',
+    'more_sec_money': 'Money',
+    'more_sec_live': 'Live streaming',
+    'more_sec_pro': 'Pro',
+    'more_sec_settings': 'Settings',
     'cash_in_hand': 'Cash in hand',
     'statement': 'Statement',
     'in': 'In',
@@ -309,7 +318,7 @@ const Map<String, Map<String, String>> _strings = {
     'sign_in_or_create': 'Sign in or create account',
     'privacy_agree': 'By continuing you agree to our Privacy Policy.',
     'feat_money': 'Fees and expenses, settled in seconds',
-    'feat_live': 'Ball by ball scoring, live on Facebook',
+    'feat_live': 'Ball by ball scoring, live streamed',
     'feat_tourn': 'Tournaments from groups to final',
     'email_title': "What's your email?",
     'email_sub': "We'll send a 6-digit code to sign you in. No password to remember.",
@@ -357,7 +366,8 @@ const Map<String, Map<String, String>> _strings = {
     'invite_code': 'Invite code',
     'join': 'Join',
     'invite': 'Invite members',
-    'invite_text': 'Join {club} on Cricket Club Manager. Invite code: {code}',
+    'invite_text': 'Join {club} on Cricket Club Manager. Invite code: {code}\n\n1. Get the app (Android): {url}\n2. Sign in and tap "Join with invite code"\n3. Type {code}',
+    'get_app_line': 'Get the app (Android): {url}',
     'availability': 'Availability',
     'yes': 'Yes',
     'no': 'No',
@@ -401,6 +411,11 @@ const Map<String, Map<String, String>> _strings = {
     'matches': 'میچز',
     'tournaments': 'ٹورنامنٹس',
     'more': 'مزید',
+    'more_sec_club': 'کلب',
+    'more_sec_money': 'پیسے',
+    'more_sec_live': 'لائیو اسٹریمنگ',
+    'more_sec_pro': 'پرو',
+    'more_sec_settings': 'سیٹنگز',
     'cash_in_hand': 'نقد رقم',
     'statement': 'گوشوارہ',
     'in': 'آمدن',
@@ -682,7 +697,7 @@ const Map<String, Map<String, String>> _strings = {
     'sign_in_or_create': 'سائن ان کریں یا اکاؤنٹ بنائیں',
     'privacy_agree': 'جاری رکھ کر آپ ہماری رازداری کی پالیسی سے اتفاق کرتے ہیں۔',
     'feat_money': 'فیس اور اخراجات کا حساب سیکنڈوں میں',
-    'feat_live': 'گیند بہ گیند اسکورنگ، فیس بک پر لائیو',
+    'feat_live': 'گیند بہ گیند اسکورنگ، لائیو اسٹریم',
     'feat_tourn': 'گروپ مرحلے سے فائنل تک ٹورنامنٹس',
     'email_title': 'آپ کی ای میل کیا ہے؟',
     'email_sub': 'سائن ان کے لیے ہم 6 ہندسوں کا کوڈ بھیجیں گے۔ کوئی پاس ورڈ یاد رکھنے کی ضرورت نہیں۔',
@@ -730,7 +745,8 @@ const Map<String, Map<String, String>> _strings = {
     'invite_code': 'دعوتی کوڈ',
     'join': 'شامل ہوں',
     'invite': 'ممبران کو دعوت دیں',
-    'invite_text': 'کرکٹ کلب مینیجر پر {club} میں شامل ہوں۔ دعوتی کوڈ: {code}',
+    'invite_text': 'کرکٹ کلب مینیجر پر {club} میں شامل ہوں۔ دعوتی کوڈ: {code}\n\n1۔ ایپ ڈاؤن لوڈ کریں (اینڈرائیڈ): {url}\n2۔ سائن ان کر کے "دعوتی کوڈ سے شامل ہوں" دبائیں\n3۔ {code} لکھیں',
+    'get_app_line': 'ایپ ڈاؤن لوڈ کریں (اینڈرائیڈ): {url}',
     'availability': 'دستیابی',
     'yes': 'ہاں',
     'no': 'نہیں',
@@ -780,10 +796,14 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       homeStrings[lang]?[key] ??
       scheduleStrings[lang]?[key] ??
       proStrings[lang]?[key] ??
+      checkoutStrings[lang]?[key] ??
       feeStrings[lang]?[key] ??
       securityStrings[lang]?[key] ??
       swipeStrings[lang]?[key] ??
       pictureStrings[lang]?[key] ??
+      touchStrings[lang]?[key] ??
+      notifyStrings[lang]?[key] ??
+      followStrings[lang]?[key] ??
       _strings['en']![key] ??
       teamStrings['en']![key] ??
       publicStrings['en']![key] ??
@@ -794,10 +814,14 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       homeStrings['en']![key] ??
       scheduleStrings['en']![key] ??
       proStrings['en']![key] ??
+      checkoutStrings['en']![key] ??
       feeStrings['en']![key] ??
       securityStrings['en']![key] ??
       swipeStrings['en']![key] ??
       pictureStrings['en']![key] ??
+      touchStrings['en']![key] ??
+      notifyStrings['en']![key] ??
+      followStrings['en']![key] ??
       key;
   args?.forEach((k, v) => s = s.replaceAll('{$k}', '$v'));
   return s;

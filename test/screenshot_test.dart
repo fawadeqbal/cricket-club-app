@@ -371,7 +371,10 @@ void main() {
     SharedPreferences.setMockInitialValues({'demo': true, 'lang': 'en', ...prefs});
     final s = AppState();
     await t.runAsync(() => s.init());
-    s.repo = FakeCameraDb()..clubLive = club;
+    // The club's studio is on, as for a real club: the website live.
+    s.repo = FakeCameraDb()
+      ..clubLive = club
+      ..studio = true;
     if (pro) s.club.plan = Plan.pro;
     t.view.physicalSize = const Size(1080, 2340);
     t.view.devicePixelRatio = 2.75;

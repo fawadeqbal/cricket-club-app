@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../links.dart' show showPlayerPeek;
 import '../../data/app_state.dart';
 import '../../data/seed.dart' show newId;
+import '../../data/supabase_repository.dart' show SupabaseAuth;
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
+import '../../services/app_links.dart';
 import '../../services/export_service.dart';
 import '../../stats/stats.dart';
 import '../../theme/tokens.dart';
@@ -87,19 +90,24 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
       appBar: AppBar(
         title: Text(name),
         actions: [
-          IconButton(
-            tooltip: context.tr('compare_players'),
-            icon: const Icon(Icons.compare_arrows),
-            onPressed: () async {
-              if (!await requirePro(context, 'player_stats') || !context.mounted) return;
-              Navigator.push(context, MaterialPageRoute(builder: (_) => ComparePlayersScreen(a: id)));
+          AppMenuButton<String>(
+            onSelected: (v) async {
+              if (v == 'compare') {
+                if (!await requirePro(context, 'player_stats') || !context.mounted) return;
+                Navigator.push(context, MaterialPageRoute(builder: (_) => ComparePlayersScreen(a: id)));
+              } else if (cp != null) {
+                _action(v, cp);
+              }
             },
-          ),
-          if (cp != null)
-            AppMenuButton<String>(
-              onSelected: (v) => _action(v, cp),
-              items: [
-                AppMenuItem(value: 'edit', icon: Icons.edit_outlined, label: context.tr('edit_player')),
+            items: [
+              AppMenuItem(
+                value: 'compare',
+                icon: Icons.compare_arrows,
+                label: context.tr('compare_players'),
+                badge: const ProTag(feature: 'player_stats'),
+              ),
+              if (cp != null) ...[
+                AppMenuItem(value: 'edit', icon: Icons.edit_outlined, label: context.tr('edit_player'), dividerAbove: true),
                 if (cp.isGuest)
                   AppMenuItem(value: 'member', icon: Icons.badge_outlined, label: context.tr('make_member')),
                 AppMenuItem(value: 'invite', icon: Icons.person_add_alt, label: context.tr('invite_to_app')),
@@ -113,7 +121,8 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
                   dividerAbove: true,
                 ),
               ],
-            ),
+            ],
+          ),
         ],
       ),
       body: NestedScrollView(
@@ -180,8 +189,11 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
           if (s.can('player_stats'))
             PlayerBattingTab(st: st, byCompetition: _byCompetition(context, s, st))
           else
-            const ProLocked(),
-          if (s.can('player_stats')) PlayerBowlingTab(st: st, spells: _spells(context, st)) else const ProLocked(),
+            ProLockedPanel(feature: 'player_stats', title: context.tr('pfs_stats_t'), body: context.tr('pfs_stats_b')),
+          if (s.can('player_stats'))
+            PlayerBowlingTab(st: st, spells: _spells(context, st))
+          else
+            ProLockedPanel(feature: 'player_stats', title: context.tr('pfs_stats_t'), body: context.tr('pfs_stats_b')),
           _matches(context, st),
         ]),
       ),
@@ -279,7 +291,15 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
       case 'edit':
         await showAppSheet(context, EditPlayerSheet(player: cp));
       case 'invite':
-        final msg = context.trr('invite_msg', {'name': cp.name, 'club': s.club.name});
+        // The club's join code too, when the club is on the server.
+        final code = s.connected ? await SupabaseAuth.inviteCode(s.club.id).catchError((_) => null) : null;
+        if (!mounted) return;
+        final msg = context.trr('invite_msg', {
+          'name': cp.name,
+          'club': s.club.name,
+          'code': code == null || code.isEmpty ? '' : context.trr('invite_msg_code', {'code': code}),
+          'url': downloadLink('player_invite'),
+        });
         await ExportService.whatsapp(msg, phone: cp.phone ?? s.member(cp.memberId)?.phone);
       case 'member':
         final phone = TextEditingController(text: cp.phone ?? '');
@@ -357,9 +377,9 @@ class _TabsHeader extends SliverPersistentHeaderDelegate {
   final GreenTabs tabs;
   _TabsHeader(this.tabs);
   @override
-  double get minExtent => 48;
+  double get minExtent => tabs.preferredSize.height;
   @override
-  double get maxExtent => 48;
+  double get maxExtent => tabs.preferredSize.height;
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) => tabs;
   @override
@@ -407,7 +427,7 @@ class _EditPlayerSheetState extends State<EditPlayerSheet> {
       }
     }
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(context.tr('edit_player'), style: T.h2),
         const SizedBox(height: 12),
@@ -581,6 +601,7 @@ class _LeaderboardsScreenState extends State<LeaderboardsScreen> {
                   ? null
                   : () => Navigator.push(context,
                       MaterialPageRoute(builder: (_) => PlayerProfileScreen(playerId: l[i].playerId))),
+              onLongPress: forImage ? null : () => showPlayerPeek(context, l[i].playerId),
             ),
         ]);
 

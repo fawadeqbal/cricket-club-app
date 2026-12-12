@@ -11,7 +11,9 @@ import '../../live/overlay.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import 'live_destinations.dart';
+import '../../widgets/touch.dart' show withTick;
 
 /// Setup before going live: which connected page or profile, phone position
 /// and what the strip shows. Pops `true` once the camera is on and connecting.
@@ -109,11 +111,15 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
     final m = app.data.matches.firstWhere((x) => x.id == widget.matchId);
     return Scaffold(
       appBar: AppBar(
-        title: Text(context.tr('go_live_fb')),
-        actions: const [Padding(padding: EdgeInsets.only(right: 12), child: Center(child: StatusBadge.pro()))],
+        // The Pro badge sits with the name: the bar keeps only back and title.
+        title: Row(children: [
+          Flexible(child: Text(context.tr('go_live_fb'), overflow: TextOverflow.ellipsis)),
+          const SizedBox(width: 10),
+          const StatusBadge.pro(),
+        ]),
       ),
       body: st == null
-          ? const Center(child: CircularProgressIndicator())
+          ? ListView(padding: const EdgeInsets.all(16), children: [Skeleton.card(height: 180), const SizedBox(height: 12), Skeleton.card()])
           : ListView(padding: const EdgeInsets.all(16), children: [
               StripPreview(match: m, innings: widget.innings, club: app.club.name),
               const SizedBox(height: 16),
@@ -141,13 +147,13 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                 ListGroup(children: [
                   SwitchListTile(
                     value: st.strip,
-                    onChanged: (v) => setState(() => st.strip = v),
+                    onChanged: withTick((v) => setState(() => st.strip = v)),
                     title: Text(context.tr('score_strip'), style: T.title),
                     subtitle: Text(context.tr('score_strip_sub'), style: T.sub),
                   ),
                   SwitchListTile(
                     value: st.popups,
-                    onChanged: st.strip ? (v) => setState(() => st.popups = v) : null,
+                    onChanged: withTick(st.strip ? (v) => setState(() => st.popups = v) : null),
                     title: Text(context.tr('popups'), style: T.title),
                     subtitle: Text(context.tr('popups_sub'), style: T.sub),
                   ),

@@ -8,6 +8,9 @@ import '../../models/models.dart';
 import '../../services/weather.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
+import '../../widgets/sync_banner.dart';
+import '../../widgets/pro_gate.dart';
 import '../../widgets/match_card.dart';
 import '../matches/scoring_screen.dart';
 import '../money/add_entry_screen.dart';
@@ -15,6 +18,7 @@ import '../money/dues_screen.dart';
 import '../money/fund_goals_screen.dart';
 import '../money/statement_screen.dart';
 import '../more/notifications_screen.dart';
+import '../more/subscription_screen.dart';
 import '../shell.dart';
 import 'home_widgets.dart';
 
@@ -39,7 +43,7 @@ class HomeScreen extends StatelessWidget {
       ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
     final month = DateFormat.MMMM(s.lang).format(now);
 
-    return Scaffold(
+    return FabScroll(child: Scaffold(
       appBar: AppBar(
         titleSpacing: 8,
         title: Row(children: [
@@ -48,35 +52,24 @@ class HomeScreen extends StatelessWidget {
           Expanded(child: Text(s.club.name, overflow: TextOverflow.ellipsis)),
         ]),
         actions: [
-          IconButton(
-            tooltip: context.tr('notifications'),
-            icon: const Icon(Icons.notifications_outlined),
-            onPressed: () => Navigator.push(
-                context, MaterialPageRoute(builder: (_) => const NotificationsScreen())),
-          ),
+          const NotificationBell(),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        heroTag: null,
-        tooltip: context.tr('add_entry'),
-        backgroundColor: C.g700,
-        foregroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        onPressed: () => Navigator.push(
-            context, MaterialPageRoute(builder: (_) => const AddEntryScreen())),
-        child: const Icon(Icons.add),
+      floatingActionButton: AutoFab(
+        icon: Icons.add,
+        label: context.tr('add_entry'),
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AddEntryScreen())),
       ),
       body: Column(children: [
-        if (s.offline)
-          InfoBanner(context.tr('offline'),
-              action: TextButton(onPressed: s.syncNow, child: Text(context.tr('retry')))),
+        const SyncBanner(),
         Expanded(
-          child: RefreshIndicator(
+          child: BallRefresh(
             onRefresh: () async {
               final place = await weatherPlace(s);
               await Future.wait([s.syncNow(), WeatherStore.instance.load(place, force: true)]);
             },
             child: ListView(padding: Insets.fabList, children: [
+              const PlanAlertBanner(),
               const WeatherCard(),
               const SizedBox(height: 12),
               // Cash in hand
@@ -95,7 +88,7 @@ class HomeScreen extends StatelessWidget {
                     ),
                   ]),
                   const SizedBox(height: 8),
-                  Text('PKR ${pkr(s.balance)}', style: T.big),
+                  CountUp(s.balance, format: (n) => 'PKR ${pkr(n)}', style: T.big),
                   const SizedBox(height: 8),
                   Wrap(spacing: 20, children: [
                     _kv(context.tr('in'), pkr(s.totalIn(monthStart, nextMonth)), C.success),
@@ -132,10 +125,9 @@ class HomeScreen extends StatelessWidget {
                   onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ScoringScreen(matchId: m.id))),
                   action: Row(children: [
                     const Spacer(),
-                    FilledButton(
-                      style: FilledButton.styleFrom(minimumSize: const Size(80, 38), padding: const EdgeInsets.symmetric(horizontal: 16)),
+                    MatchCardButton(
+                      label: context.tr('open_scorer'),
                       onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ScoringScreen(matchId: m.id))),
-                      child: Text(context.tr('open_scorer')),
                     ),
                   ]),
                 ),
@@ -157,7 +149,7 @@ class HomeScreen extends StatelessWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
                       Expanded(child: Text(g.title, style: T.title)),
-                      const StatusBadge.pro(),
+                      const ProTag(feature: 'fund_goals'),
                     ]),
                     const SizedBox(height: 8),
                     ProgressBar(s.goalRaised(g) / g.target),
@@ -187,7 +179,7 @@ class HomeScreen extends StatelessWidget {
           ),
         ),
       ]),
-    );
+    ));
   }
 
   Widget _kv(String k, String v, Color c) => Text.rich(TextSpan(children: [

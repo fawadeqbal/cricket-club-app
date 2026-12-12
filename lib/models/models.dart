@@ -86,6 +86,9 @@ class Club {
 class PlanLimits {
   final String id;
   final int priceMonth, priceYear, trialDays;
+
+  /// Days Pro keeps working after it ends (set in the admin panel).
+  final int graceDays;
   final int? maxMembers, maxMatchesMonth, maxActiveTournaments, maxTournamentTeams;
   final bool exports, fundGoals, autoReminders, liveStream, playerStats, brackets;
   const PlanLimits({
@@ -93,6 +96,7 @@ class PlanLimits {
     this.priceMonth = 0,
     this.priceYear = 0,
     this.trialDays = 7,
+    this.graceDays = 3,
     this.maxMembers,
     this.maxMatchesMonth,
     this.maxActiveTournaments,
@@ -135,6 +139,7 @@ class PlanLimits {
         priceMonth: _i(j['price_month_pkr']),
         priceYear: _i(j['price_year_pkr']),
         trialDays: j['trial_days'] == null ? 7 : _i(j['trial_days']),
+        graceDays: j['grace_days'] == null ? 3 : _i(j['grace_days']),
         maxMembers: _n(j['max_members']),
         maxMatchesMonth: _n(j['max_matches_month']),
         maxActiveTournaments: _n(j['max_active_tournaments']),
@@ -151,6 +156,7 @@ class PlanLimits {
         'price_month_pkr': priceMonth,
         'price_year_pkr': priceYear,
         'trial_days': trialDays,
+        'grace_days': graceDays,
         'max_members': maxMembers,
         'max_matches_month': maxMatchesMonth,
         'max_active_tournaments': maxActiveTournaments,
@@ -196,8 +202,8 @@ class PayInfo {
 
 /// A payment the club sent for the admin to check.
 class PaymentRequest {
-  final String id, period, status, method, payerName, rejectReason;
-  final int amount;
+  final String id, period, status, method, payerName, rejectReason, code;
+  final int amount, listPrice, discount;
   final DateTime createdAt;
   final DateTime? proUntil;
   const PaymentRequest({
@@ -210,8 +216,13 @@ class PaymentRequest {
     this.payerName = '',
     this.rejectReason = '',
     this.proUntil,
-  });
+    this.code = '',
+    int? listPrice,
+    this.discount = 0,
+  }) : listPrice = listPrice ?? amount;
   bool get pending => status == 'pending';
+  bool get approved => status == 'approved';
+  bool get rejected => status == 'rejected';
   factory PaymentRequest.fromJson(Map<String, dynamic> j) => PaymentRequest(
         id: _s(j['id']),
         period: _s(j['period']),
@@ -222,6 +233,141 @@ class PaymentRequest {
         rejectReason: _s(j['reject_reason']),
         createdAt: _d(j['created_at']),
         proUntil: j['pro_until'] == null ? null : _d(j['pro_until']),
+        code: _s(j['code']),
+        listPrice: j['list_price_pkr'] == null ? null : _i(j['list_price_pkr']),
+        discount: _i(j['discount_pkr']),
+      );
+}
+
+/// Why a promo or invite code can't be used, in words for the club.
+class CodeError implements Exception {
+  final String message;
+  const CodeError(this.message);
+  @override
+  String toString() => message;
+}
+
+/// The price of Pro for one plan and code, as the server works it out.
+/// [kind] is none, promo or referral; a promo of [promoKind] days gives
+/// [days] of Pro with nothing to pay.
+class ProQuote {
+  final String period, code, kind, promoKind, label;
+
+  /// Why the server picked another code than the one typed (an invited
+  /// club's invite discount was bigger), or ''.
+  final String note;
+  final int list, discount, amount, days;
+  const ProQuote({
+    required this.period,
+    required this.list,
+    this.discount = 0,
+    int? amount,
+    this.code = '',
+    this.kind = 'none',
+    this.promoKind = '',
+    this.days = 0,
+    this.label = '',
+    this.note = '',
+  }) : amount = amount ?? list - discount;
+  bool get freeDays => promoKind == 'days';
+  bool get hasDiscount => discount > 0 && !freeDays;
+  factory ProQuote.fromJson(Map<String, dynamic> j) => ProQuote(
+        period: _s(j['period']),
+        list: _i(j['list']),
+        discount: _i(j['discount']),
+        amount: _i(j['amount']),
+        code: _s(j['code']),
+        kind: _s(j['kind']).isEmpty ? 'none' : _s(j['kind']),
+        promoKind: _s(j['promo_kind']),
+        days: _i(j['days']),
+        label: _s(j['label']),
+        note: _s(j['note']),
+      );
+}
+
+/// One line of the club's plan history that isn't a payment: the trial,
+/// free days from a code, a referral reward, or a change by the admin.
+class BillingEvent {
+  final String kind, note;
+  final int amount;
+  final DateTime at;
+  const BillingEvent({required this.kind, required this.at, this.note = '', this.amount = 0});
+  factory BillingEvent.fromJson(Map<String, dynamic> j) =>
+      BillingEvent(kind: _s(j['kind']), note: _s(j['note']), amount: _i(j['amount_pkr']), at: _d(j['at']));
+}
+
+/// A club invited with this club's code.
+class InvitedClub {
+  final String name;
+  final DateTime at;
+  final bool paid;
+  final int days;
+  const InvitedClub({required this.name, required this.at, this.paid = false, this.days = 0});
+}
+
+/// The club's invite code and what it earned.
+class ReferralInfo {
+  final String code;
+  final bool on;
+  final int rewardDays, discountPct, daysEarned;
+  final List<InvitedClub> invited;
+
+  /// The club that invited this one ('' if none).
+  final String invitedBy;
+
+  /// The invite discount is waiting for this club's first payment.
+  final bool inviteDiscount;
+
+  /// No invite saved and no payment yet: an invite code can still be added.
+  final bool canAddInvite;
+
+  /// Rewards this club can still earn this year (null: server didn't say).
+  final int? rewardsLeft;
+  const ReferralInfo({
+    this.code = '',
+    this.on = true,
+    this.rewardDays = 30,
+    this.discountPct = 10,
+    this.daysEarned = 0,
+    this.invited = const [],
+    this.invitedBy = '',
+    this.inviteDiscount = false,
+    this.canAddInvite = false,
+    this.rewardsLeft,
+  });
+  factory ReferralInfo.fromJson(Map<String, dynamic> j) => ReferralInfo(
+        code: _s(j['code']),
+        on: j['on'] != false,
+        rewardDays: _i(j['reward_days']),
+        discountPct: _i(j['discount_pct']),
+        daysEarned: _i(j['days_earned']),
+        invitedBy: _s(j['invited_by']),
+        inviteDiscount: j['invite_discount'] == true,
+        canAddInvite: j['can_add_invite'] == true,
+        rewardsLeft: j['rewards_left'] == null ? null : _i(j['rewards_left']),
+        invited: [
+          for (final x in (j['invited'] as List? ?? const []))
+            if (x is Map)
+              InvitedClub(name: _s(x['name']), at: _d(x['at']), paid: x['paid'] == true, days: _i(x['days'])),
+        ],
+      );
+}
+
+/// What a code typed at sign-up is: an invite from another club
+/// ([kind] referral), a promo code for checkout (promo), a code to join a
+/// club (join). [club] names the club for referral and join.
+class SignupCode {
+  final String kind, code, club;
+  final int discountPct;
+  const SignupCode({required this.kind, required this.code, this.club = '', this.discountPct = 0});
+  bool get referral => kind == 'referral';
+  bool get promo => kind == 'promo';
+  bool get join => kind == 'join';
+  factory SignupCode.fromJson(Map<String, dynamic> j) => SignupCode(
+        kind: _s(j['kind']),
+        code: _s(j['code']),
+        club: _s(j['club']),
+        discountPct: _i(j['discount_pct']),
       );
 }
 
@@ -476,6 +622,9 @@ class Player {
 }
 
 /// A side the club plays as or against. Opponent teams can exist with no players.
+/// Badge colours handed out to new teams in turn.
+const teamColors = [0xFF0F5C46, 0xFF1F5FD1, 0xFFC2570C, 0xFF5B3FA6, 0xFFB3261E, 0xFF0B3D2E, 0xFF6B4E16, 0xFF0E7490];
+
 class Team {
   String id, name, shortName;
   int color;

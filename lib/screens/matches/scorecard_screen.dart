@@ -6,11 +6,14 @@ import '../../public/share_sheet.dart';
 import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
+import '../../services/app_links.dart';
 import '../../services/export_service.dart';
+import '../../services/live_follow.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
 import 'commentary_view.dart';
+import 'follow_match.dart';
 import 'innings_summary.dart';
 import 'scoring_screen.dart';
 
@@ -46,22 +49,34 @@ class ScorecardScreen extends StatelessWidget {
         appBar: AppBar(
           title: Text(context.tr('scorecard')),
           actions: [
-            IconButton(
-              tooltip: context.tr('share_link'),
-              icon: const Icon(Icons.link),
-              onPressed: () => showMatchShare(context, m),
-            ),
-            if (m.status == MatchStatus.live)
-              IconButton(
-                tooltip: context.tr('open_scorer'),
-                icon: const Icon(Icons.sports_cricket),
-                onPressed: () => Navigator.pushReplacement(
-                    context, MaterialPageRoute(builder: (_) => ScoringScreen(matchId: m.id))),
-              ),
-            IconButton(
-              tooltip: context.tr('share_scorecard'),
-              icon: const Icon(Icons.share),
-              onPressed: () => shareScorecard(context, m),
+            ListenableBuilder(
+              listenable: LiveFollow.instance,
+              builder: (context, _) {
+                final code = shortCode(m.id);
+                final live = m.status == MatchStatus.live;
+                final follow = m.isPublic && m.status != MatchStatus.completed && s.connected;
+                return AppMenuButton<String>(
+                  onSelected: (v) => switch (v) {
+                    'scorer' => Navigator.pushReplacement(
+                        context, MaterialPageRoute(builder: (_) => ScoringScreen(matchId: m.id))),
+                    'follow' => toggleFollow(context, code, card: m.publicCard, live: live),
+                    'link' => showMatchShare(context, m),
+                    'share' => shareScorecard(context, m),
+                    _ => null,
+                  },
+                  items: [
+                    if (live)
+                      AppMenuItem(value: 'scorer', icon: Icons.sports_cricket, label: context.tr('open_scorer')),
+                    if (follow) followMenuItem(context, code),
+                    AppMenuItem(
+                        value: 'share',
+                        icon: Icons.share,
+                        label: context.tr('share_scorecard'),
+                        dividerAbove: live || follow),
+                    AppMenuItem(value: 'link', icon: Icons.link, label: context.tr('share_link')),
+                  ],
+                );
+              },
             ),
           ],
           bottom: GreenTabs(tabs),
@@ -129,7 +144,7 @@ Future<void> shareScorecard(BuildContext context, MatchRecord m) async {
           ListRow(
             leading: const IconCircle(Icons.picture_as_pdf_outlined),
             title: context.tr('pdf_doc'),
-            trailing: context.read<AppState>().can('exports') ? null : const StatusBadge.pro(),
+            trailing: context.read<AppState>().can('exports') ? null : const ProTag(feature: 'exports'),
             onTap: () => Navigator.pop(context, 'pdf'),
           ),
         ]),
@@ -138,7 +153,7 @@ Future<void> shareScorecard(BuildContext context, MatchRecord m) async {
   );
   if (!context.mounted) return;
   if (choice == 'wa') {
-    await ExportService.whatsapp(text.toString());
+    await ExportService.whatsapp(withAppLink(context.read<AppState>().lang, text.toString(), 'scorecard'));
   } else if (choice == 'pdf' && await requirePro(context, 'exports')) {
     final f = await ExportService.save(
         await ExportService.scorecardPdf(m), 'scorecard_${m.teamA}_v_${m.teamB}.pdf'.replaceAll(' ', '_'));

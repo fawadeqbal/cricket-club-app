@@ -1,0 +1,100 @@
+<!--page {"lang":"en","page":"guide-nrr","path":"guides/net-run-rate/","article":true,"updated":"2026-12-12","crumb":"Net run rate calculator","h1":"Net run rate calculator and how NRR works","title":"Net Run Rate Calculator · How NRR Is Calculated in Cricket","ogTitle":"Free cricket net run rate (NRR) calculator","description":"Work out a team's net run rate for one match or a whole tournament, the ICC way. Includes the formula, worked examples and what happens when a side is bowled out.","keywords":"net run rate calculator, NRR calculator, how to calculate net run rate, cricket net run rate formula, points table NRR, tournament NRR"}-->
+<main id="main">
+<section class="phead">
+<div class="wrap">
+<span class="eyebrow">Cricket guide</span>
+<h1 class="h1">Net run rate calculator</h1>
+<p class="lede">Add each match a team has played and get its net run rate, worked out the ICC way. Then read how the formula works, with examples.</p>
+<p class="meta">Updated 12 December 2026</p>
+</div>
+</section>
+
+<section class="sec sec-tight">
+<div class="wrap">
+<div class="calc" id="nrr-calc">
+<div class="calc-head">
+<h2 class="h3">Your team's matches</h2>
+<p class="small muted">Overs as cricket writes them: 16.3 means 16 overs and 3 balls. If a side was bowled out, tick the box and its full quota of overs counts.</p>
+</div>
+<div class="calc-rows" data-rows></div>
+<template data-row>
+<fieldset class="calc-row">
+<legend>Match <span data-n>1</span></legend>
+<label><span>Overs a side</span><input type="number" inputmode="numeric" min="1" max="100" value="20" data-f="quota"></label>
+<label><span>Runs scored</span><input type="number" inputmode="numeric" min="0" placeholder="180" data-f="rf"></label>
+<label><span>Overs faced</span><input type="text" inputmode="decimal" placeholder="20" data-f="of"></label>
+<label class="chk"><input type="checkbox" data-f="out1"><span>We were bowled out</span></label>
+<label><span>Runs conceded</span><input type="number" inputmode="numeric" min="0" placeholder="150" data-f="ra"></label>
+<label><span>Overs bowled</span><input type="text" inputmode="decimal" placeholder="18.2" data-f="ob"></label>
+<label class="chk"><input type="checkbox" data-f="out2"><span>We bowled them out</span></label>
+<button type="button" class="calc-del" data-del aria-label="Remove this match">{{i:close}}</button>
+</fieldset>
+</template>
+<div class="calc-foot">
+<button type="button" class="btn btn-secondary" data-add>{{i:plus}}Add a match</button>
+<div class="calc-out" aria-live="polite"><span class="small muted">Net run rate</span><b data-nrr>–</b><span class="small muted" data-detail>Fill in a match to see it.</span></div>
+</div>
+<p class="calc-err" data-err hidden></p>
+</div>
+</div>
+</section>
+
+<div class="wrap legal">
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p>
+<a href="guides/net-run-rate/#formula">The formula</a><a href="guides/net-run-rate/#example">Worked example</a><a href="guides/net-run-rate/#bowled-out">When a side is bowled out</a><a href="guides/net-run-rate/#table">NRR in the points table</a><a href="guides/net-run-rate/#mistakes">Common mistakes</a><a href="guides/net-run-rate/#faq">Questions</a></nav>
+<details class="toc-m"><summary>On this page{{i:chevd}}</summary><nav aria-label="On this page"><a href="guides/net-run-rate/#formula">The formula</a><a href="guides/net-run-rate/#example">Worked example</a><a href="guides/net-run-rate/#bowled-out">When a side is bowled out</a><a href="guides/net-run-rate/#table">NRR in the points table</a><a href="guides/net-run-rate/#mistakes">Common mistakes</a><a href="guides/net-run-rate/#faq">Questions</a></nav></details>
+<article class="prose">
+<h2 id="formula">The formula</h2>
+<p>Net run rate (NRR) is how fast a team scores minus how fast its opponents score against it, across all its matches in the tournament so far.</p>
+<p class="formula">NRR = (total runs scored ÷ total overs faced) − (total runs conceded ÷ total overs bowled)</p>
+<p>Add up the runs and overs across every match first, then divide. Do not average each match's run rate, because that gives a different and wrong number.</p>
+<p>Overs must be turned into balls before dividing: 16.3 overs is 16 × 6 + 3 = 99 balls, which is 16.5 overs, not 16.3.</p>
+
+<h2 id="example">Worked example</h2>
+<p>Lions bat first and make 180/6 in 20 overs. Eagles chase and are bowled out for 150 in 18.2 overs.</p>
+<ul>
+<li>Lions' scoring rate: 180 ÷ 20 = 9.000</li>
+<li>Eagles were bowled out, so their full 20 overs count: 150 ÷ 20 = 7.500</li>
+<li>Lions' NRR from this match: 9.000 − 7.500 = <b>+1.500</b>. Eagles get the opposite, <b>−1.500</b>.</li>
+</ul>
+<p>In their next match Lions chase 141 and get there at 141/4 in 16.3 overs, after the other side made 140/8 in 20 overs. Over both matches Lions have scored 321 runs in 36.5 overs and conceded 290 runs in 40 overs:</p>
+<ul>
+<li>321 ÷ 36.5 = 8.795</li>
+<li>290 ÷ 40 = 7.250</li>
+<li>Lions' NRR after two matches: <b>+1.545</b></li>
+</ul>
+
+<h2 id="bowled-out">When a side is bowled out</h2>
+<p>Under ICC playing conditions, a team bowled out before its overs are up is treated as if it faced its full quota. Bowled out for 150 in 18.2 overs of a 20-over match counts as 150 runs in 20 overs. That stops a side from gaining a better rate by losing all its wickets quickly.</p>
+<p>A team that wins a chase early is not treated this way: only the overs it actually faced count, which is why winning a chase quickly lifts NRR.</p>
+
+<h2 id="table">NRR in the points table</h2>
+<p>Most tournaments give 2 points for a win, 1 for a tie or no result and 0 for a loss, and rank teams by points first. When teams finish level on points, the one with the higher net run rate goes above.</p>
+<p>Club Manager keeps this table for you: every match scored in the app updates each team's points and NRR straight away, using the bowled-out rule above. <a href="cricket-tournament-app/">See the tournament app</a>.</p>
+
+<h2 id="mistakes">Common mistakes</h2>
+<ul>
+<li>Writing 16.3 overs as 16.3 in the division instead of 16.5.</li>
+<li>Averaging each match's NRR instead of adding up runs and overs first.</li>
+<li>Forgetting the full quota when a side is bowled out.</li>
+<li>Counting a match that was abandoned with no result. It usually gives points but adds nothing to NRR.</li>
+</ul>
+
+<h2 id="faq">Questions</h2>
+<details><summary>What is a good net run rate?<span class="pm">{{i:plus}}</span></summary><div><p>Anything above zero means a team scores faster than its opponents score against it. In a short club tournament, a few tenths can decide who goes through, so big wins and quick chases matter.</p></div></details>
+<details><summary>Do wides and no balls count in overs faced?<span class="pm">{{i:plus}}</span></summary><div><p>No. Overs are counted in legal balls only. The runs from wides and no balls do count in the batting side's runs scored.</p></div></details>
+<details><summary>Does a super over count towards net run rate?<span class="pm">{{i:plus}}</span></summary><div><p>Under ICC playing conditions, no. Only the main match counts.</p></div></details>
+<details><summary>Can I get net run rate worked out automatically?<span class="pm">{{i:plus}}</span></summary><div><p>Yes. Score your tournament's matches in Club Manager and the points table, with NRR, updates after every result. It's free for small tournaments.</p></div></details>
+</article>
+</div>
+
+<section class="sec sec-tight">
+<div class="wrap">
+<div class="cta">
+<div><h2 class="h2">Let the app keep your points table</h2>
+<ol class="cta-steps"><li><span>1</span>Download the free app</li><li><span>2</span>Create your tournament</li><li><span>3</span>Score matches and the table updates</li></ol></div>
+<div class="cta-actions"><a class="btn btn-white btn-lg" href="download/" data-b="guide_nrr">{{i:download}}Download free</a></div>
+</div>
+</div>
+</section>
+</main>

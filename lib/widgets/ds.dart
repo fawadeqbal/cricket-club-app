@@ -7,6 +7,7 @@ import '../l10n/strings.dart';
 import '../live/ball_fit.dart';
 import '../services/pictures.dart';
 import '../theme/tokens.dart';
+import 'touch.dart';
 
 // Part of [Avatar]'s interface, so every screen can name a picture.
 export '../services/pictures.dart' show PicRef, PicKind, PicKindX;
@@ -22,6 +23,9 @@ class AppCard extends StatelessWidget {
   final Color color;
   final Color borderColor;
   final VoidCallback? onTap;
+
+  /// Quick actions or a preview, with a light bump (see [showQuickActions]).
+  final VoidCallback? onLongPress;
   const AppCard({
     super.key,
     required this.child,
@@ -29,6 +33,7 @@ class AppCard extends StatelessWidget {
     this.color = Colors.white,
     this.borderColor = C.line,
     this.onTap,
+    this.onLongPress,
   });
   @override
   Widget build(BuildContext context) {
@@ -41,13 +46,21 @@ class AppCard extends StatelessWidget {
       ),
       child: child,
     );
-    if (onTap == null) return box;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(R.card),
-        onTap: onTap,
-        child: box,
+    if (onTap == null && onLongPress == null) return box;
+    return PressScale(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(R.card),
+          onTap: onTap,
+          onLongPress: onLongPress == null
+              ? null
+              : () {
+                  Haptic.hold();
+                  onLongPress!();
+                },
+          child: box,
+        ),
       ),
     );
   }
@@ -206,6 +219,9 @@ class ListRow extends StatelessWidget {
   final String? subtitle;
   final Widget? trailing;
   final VoidCallback? onTap;
+
+  /// Quick actions or a preview, with a light bump.
+  final VoidCallback? onLongPress;
   final TextStyle? titleStyle;
   const ListRow({
     super.key,
@@ -214,11 +230,18 @@ class ListRow extends StatelessWidget {
     this.subtitle,
     this.trailing,
     this.onTap,
+    this.onLongPress,
     this.titleStyle,
   });
   @override
   Widget build(BuildContext context) => InkWell(
     onTap: onTap,
+    onLongPress: onLongPress == null
+        ? null
+        : () {
+            Haptic.hold();
+            onLongPress!();
+          },
     child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 60),
       child: Padding(
@@ -444,23 +467,44 @@ class AppChip extends StatelessWidget {
     ),
     child: InkWell(
       customBorder: const StadiumBorder(),
-      onTap: onTap,
+      onTap: onTap == null
+          ? null
+          : () {
+              Haptic.tick();
+              onTap!();
+            },
       child: Container(
         height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 14),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[icon!, const SizedBox(width: 6)],
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: T.inter(14, 500, selected ? Colors.white : C.ink),
+        // A chip that gains or loses its icon (the tick on "I'm in")
+        // grows into it instead of jumping.
+        child: AnimatedSize(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                TweenAnimationBuilder<double>(
+                  key: ValueKey(selected),
+                  tween: Tween(begin: .4, end: 1),
+                  duration: const Duration(milliseconds: 260),
+                  curve: Curves.easeOutBack,
+                  builder: (_, v, child) => Transform.scale(scale: v, child: child),
+                  child: icon,
+                ),
+                const SizedBox(width: 6),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: T.inter(14, 500, selected ? Colors.white : C.ink),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),
@@ -489,7 +533,10 @@ class Segmented extends StatelessWidget {
         for (var i = 0; i < options.length; i++)
           Expanded(
             child: GestureDetector(
-              onTap: () => onChanged(i),
+              onTap: () {
+                if (i != index) Haptic.tick();
+                onChanged(i);
+              },
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
                 height: 40,
@@ -635,48 +682,268 @@ class InfoBanner extends StatelessWidget {
   }
 }
 
-/// Green tab strip under the top bar.
-class GreenTabs extends StatelessWidget implements PreferredSizeWidget {
+/// Green tab strip under the top bar: a soft darker track with a white
+/// pill that slides to the picked tab and stretches a little on the way.
+/// It follows the finger while the page is swiped, and the label colour
+/// is cut exactly at the pill's edge, so a half-covered word is dark green
+/// on the pill and light green off it. Used by every tabbed screen.
+class GreenTabs extends StatefulWidget implements PreferredSizeWidget {
   final List<String> tabs;
   final TabController? controller;
   const GreenTabs(this.tabs, {super.key, this.controller});
+
+  static const track = 40.0;
+  static const inset = 3.0;
   @override
-  Size get preferredSize => const Size.fromHeight(48);
+  Size get preferredSize => const Size.fromHeight(track + 12);
+  @override
+  State<GreenTabs> createState() => _GreenTabsState();
+}
+
+class _GreenTabsState extends State<GreenTabs> {
+  final _scroll = ScrollController();
+  TabController? _ctl;
+  List<double> _starts = const [];
+  List<double> _widths = const [];
+  double _viewport = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bind();
+  }
+
+  @override
+  void didUpdateWidget(GreenTabs old) {
+    super.didUpdateWidget(old);
+    _bind();
+  }
+
+  void _bind() {
+    final c = widget.controller ?? DefaultTabController.maybeOf(context);
+    if (c == _ctl) return;
+    _ctl?.removeListener(_follow);
+    _ctl = c?..addListener(_follow);
+  }
+
+  @override
+  void dispose() {
+    _ctl?.removeListener(_follow);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Scrolling strips keep the picked tab in view, centred where possible.
+  void _follow() {
+    final c = _ctl;
+    if (c == null || !_scroll.hasClients || c.index >= _starts.length) return;
+    final max = _scroll.position.maxScrollExtent;
+    if (max <= 0) return;
+    final target = (_starts[c.index] + _widths[c.index] / 2 - _viewport / 2).clamp(0.0, max);
+    _scroll.animateTo(target, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+  }
+
+  void _pick(int i) {
+    final c = _ctl;
+    if (c == null) return;
+    if (i != c.index) Haptic.tick();
+    c.animateTo(i, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tabs = widget.tabs;
     // Four or more tabs get a smaller label so words like BOWLING fit on a phone.
-    final size = tabs.length >= 4 ? 12.5 : 14.0;
-    final pad = tabs.length >= 4 ? 4.0 : 16.0;
-    final style = T.inter(size, 600).copyWith(letterSpacing: .28);
+    final style = T.inter(tabs.length >= 4 ? 12.0 : 13.0, 700).copyWith(letterSpacing: .4);
+    final pad = tabs.length >= 4 ? 8.0 : 16.0;
     final labels = [for (final t in tabs) t.toUpperCase()];
     final scaler = MediaQuery.textScalerOf(context);
-    return LayoutBuilder(builder: (context, box) {
-      // Equal tabs while every label fits its share. A long one (a team
-      // name) would be cut, so then the tabs scroll and each shows in full.
-      final each = box.maxWidth / labels.length;
-      final fits = labels.every((l) => _textWidth(l, style, scaler) + 2 * pad <= each);
-      return Container(
-        color: C.g700,
-        child: TabBar(
-          controller: controller,
-          isScrollable: !fits,
-          tabAlignment: fits ? null : TabAlignment.start,
-          tabs: [for (final l in labels) Tab(text: l, height: 48)],
-          labelPadding: EdgeInsets.symmetric(horizontal: fits ? pad : 16),
-          labelColor: Colors.white,
-          unselectedLabelColor: C.tabInactive,
-          labelStyle: style,
-          unselectedLabelStyle: style,
-          indicator: const BoxDecoration(
-            color: C.g900,
-            border: Border(bottom: BorderSide(color: Colors.white, width: 3)),
-          ),
-          indicatorSize: TabBarIndicatorSize.tab,
-          dividerHeight: 0,
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    const inset = GreenTabs.inset, h = GreenTabs.track - 2 * GreenTabs.inset;
+    const radius = BorderRadius.all(Radius.circular(GreenTabs.track / 2));
+    return Container(
+      color: C.g700,
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
+      child: Container(
+        height: GreenTabs.track,
+        decoration: BoxDecoration(color: C.g900.withValues(alpha: .55), borderRadius: radius),
+        padding: const EdgeInsets.all(inset),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // Equal tabs while every label fits its share. A long one (a team
+            // name) would be cut, so then the tabs scroll and each shows in full.
+            _viewport = box.maxWidth;
+            final natural = [for (final l in labels) _textWidth(l, style, scaler) + 2 * pad];
+            final each = box.maxWidth / labels.length;
+            final fits = natural.every((w) => w <= each);
+            _widths = fits ? List.filled(labels.length, each) : natural;
+            var x = 0.0;
+            _starts = [for (final w in _widths) (x += w) - w];
+            final total = x;
+
+            Widget row(Color color) => Row(
+              textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+              children: [
+                for (var i = 0; i < labels.length; i++)
+                  SizedBox(
+                    width: _widths[i],
+                    height: h,
+                    child: Center(
+                      child: Text(
+                        labels[i],
+                        maxLines: 1,
+                        overflow: TextOverflow.visible,
+                        softWrap: false,
+                        style: style.copyWith(color: color),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+
+            final anim = _ctl?.animation ?? const AlwaysStoppedAnimation<double>(0);
+            final strip = AnimatedBuilder(
+              animation: anim,
+              builder: (context, _) {
+                final pill = _pillRect(anim.value, total, rtl, h);
+                final shape = RRect.fromRectAndRadius(pill, const Radius.circular(h / 2));
+                final index = _ctl?.index ?? 0;
+                return SizedBox(
+                  width: total,
+                  height: h,
+                  child: Stack(
+                    children: [
+                      Positioned.fromRect(
+                        rect: pill,
+                        child: const DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.all(Radius.circular(h / 2)),
+                            boxShadow: [BoxShadow(color: Color(0x33000000), blurRadius: 6, offset: Offset(0, 2))],
+                          ),
+                        ),
+                      ),
+                      ClipPath(clipper: _Outside(shape), child: row(C.tabInactive)),
+                      ClipPath(clipper: _Inside(shape), child: row(C.g700)),
+                      Row(
+                        textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+                        children: [
+                          for (var i = 0; i < labels.length; i++)
+                            GreenTab(
+                              width: _widths[i],
+                              height: h,
+                              label: tabs[i],
+                              selected: i == index,
+                              onTap: () => _pick(i),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+            return fits
+                ? strip
+                : SingleChildScrollView(
+                    controller: _scroll,
+                    scrollDirection: Axis.horizontal,
+                    reverse: rtl,
+                    physics: const ClampingScrollPhysics(),
+                    child: strip,
+                  );
+          },
         ),
-      );
-    });
+      ),
+    );
   }
+
+  /// Where the pill sits for page position [v]. Between two tabs the edge
+  /// in front moves first and the one behind follows, so the pill stretches
+  /// toward where it is going and settles back to the tab's width.
+  Rect _pillRect(double v, double total, bool rtl, double h) {
+    if (_starts.isEmpty) return Rect.zero;
+    final n = _starts.length;
+    v = v.clamp(0.0, n - 1.0);
+    final i = v.floor().clamp(0, n - 1);
+    final j = math.min(i + 1, n - 1);
+    final f = v - i;
+    final lead = math.sin(f * math.pi / 2), trail = 1 - math.cos(f * math.pi / 2);
+    final s0 = _starts[i], e0 = s0 + _widths[i], s1 = _starts[j], e1 = s1 + _widths[j];
+    final start = s0 + (s1 - s0) * trail, end = e0 + (e1 - e0) * lead;
+    return rtl ? Rect.fromLTRB(total - end, 0, total - start, h) : Rect.fromLTRB(start, 0, end, h);
+  }
+}
+
+class _Inside extends CustomClipper<Path> {
+  final RRect shape;
+  _Inside(this.shape);
+  @override
+  Path getClip(Size size) => Path()..addRRect(shape);
+  @override
+  bool shouldReclip(_Inside old) => old.shape != shape;
+}
+
+class _Outside extends CustomClipper<Path> {
+  final RRect shape;
+  _Outside(this.shape);
+  @override
+  Path getClip(Size size) => Path()
+    ..fillType = PathFillType.evenOdd
+    ..addRect(Offset.zero & size)
+    ..addRRect(shape);
+  @override
+  bool shouldReclip(_Outside old) => old.shape != shape;
+}
+
+/// One tab of [GreenTabs]: its touch area, with a soft light wash while the
+/// finger is down.
+class GreenTab extends StatefulWidget {
+  final double width, height;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const GreenTab({
+    super.key,
+    required this.width,
+    required this.height,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  @override
+  State<GreenTab> createState() => _GreenTabState();
+}
+
+class _GreenTabState extends State<GreenTab> {
+  bool _down = false;
+  void _set(bool v) {
+    if (_down != v) setState(() => _down = v);
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: widget.selected,
+    label: widget.label,
+    excludeSemantics: true,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => _set(true),
+      onTapCancel: () => _set(false),
+      onTapUp: (_) => _set(false),
+      onTap: widget.onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        width: widget.width,
+        height: widget.height,
+        decoration: BoxDecoration(
+          color: _down && !widget.selected ? Colors.white.withValues(alpha: .12) : Colors.transparent,
+          borderRadius: BorderRadius.circular(widget.height / 2),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Text that may wrap between words but never inside one. When its longest
@@ -721,6 +988,12 @@ class DsTable extends StatelessWidget {
   final List<int> flex;
   final List<String?>? subtitles;
   final Set<int> boldRows;
+
+  /// A tap on row r opens what it is about (a player's profile).
+  final ValueChanged<int>? onRowTap;
+
+  /// A long press on row r: a preview or quick actions.
+  final ValueChanged<int>? onRowLongPress;
   const DsTable({
     super.key,
     required this.header,
@@ -728,6 +1001,8 @@ class DsTable extends StatelessWidget {
     this.flex = const [],
     this.subtitles,
     this.boldRows = const {},
+    this.onRowTap,
+    this.onRowLongPress,
   });
   int _f(int i) => i < flex.length ? flex[i] : (i == 0 ? 3 : 1);
   @override
@@ -757,7 +1032,7 @@ class DsTable extends StatelessWidget {
             ),
           ),
           for (var r = 0; r < rows.length; r++)
-            Container(
+            _tapRow(r, Container(
               decoration: BoxDecoration(
                 color: r.isOdd ? C.g50 : Colors.white,
                 border: const Border(top: BorderSide(color: C.line)),
@@ -799,8 +1074,25 @@ class DsTable extends StatelessWidget {
                       ),
                 ],
               ),
-            ),
+            )),
         ],
+      ),
+    );
+  }
+
+  Widget _tapRow(int r, Widget row) {
+    if (onRowTap == null && onRowLongPress == null) return row;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onRowTap == null ? null : () => onRowTap!(r),
+        onLongPress: onRowLongPress == null
+            ? null
+            : () {
+                Haptic.hold();
+                onRowLongPress!(r);
+              },
+        child: row,
       ),
     );
   }
@@ -838,18 +1130,37 @@ class NumText extends StatelessWidget {
 /// A Column left at its default fills all the height it is given, and the
 /// sheet grows into a tall, mostly empty box. The width is always the
 /// sheet's full width, so centred content can't shrink it to a narrow card.
+///
+/// The sheet rides above the keyboard on its own, so [child] must not add
+/// the keyboard's height again: [KeyboardSafe] lifts it and tells what is
+/// inside that the keyboard is already out of the way.
 Future<V?> showAppSheet<V>(BuildContext context, Widget child) =>
     showModalBottomSheet<V>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom,
-        ),
+      builder: (_) => KeyboardSafe(
         child: SizedBox(width: double.infinity, child: child),
       ),
     );
+
+/// Keeps a bottom sheet above the on-screen keyboard. Put it at the top of
+/// a sheet's builder. It reads the keyboard from the sheet's own context,
+/// never from the screen that opened it: a screen's Scaffold hides the
+/// keyboard from what it holds, so its context always says 0 and the sheet
+/// would sit behind the keys. Inside, the keyboard reads as 0, so a sheet
+/// that also pads for it doesn't jump twice as high.
+class KeyboardSafe extends StatelessWidget {
+  final Widget child;
+  const KeyboardSafe({super.key, required this.child});
+  @override
+  Widget build(BuildContext context) => AnimatedPadding(
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: MediaQuery.removeViewInsets(context: context, removeBottom: true, child: child),
+      );
+}
 
 /// A short message at the bottom. [clear] is a widget that must stay
 /// usable while it shows (the scoring keypad): the message floats above it,
@@ -867,6 +1178,8 @@ void toast(
       SnackBar(
         content: Text(msg),
         margin: clear == null ? null : _marginClearOf(context, clear),
+        // Hides by itself after a few seconds, even with a button on it.
+        persist: false,
         action: action == null
             ? null
             : SnackBarAction(label: action, onPressed: onAction ?? () {}),
@@ -903,6 +1216,33 @@ class IconCircle extends StatelessWidget {
 
 // ------------------------------------------------------------------ menus
 
+/// A small red count, such as unread notifications: on a header's ⋮ and
+/// beside the menu row it belongs to.
+class CountBadge extends StatelessWidget {
+  final int n;
+  const CountBadge(this.n, {super.key});
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 260),
+        transitionBuilder: (c, a) => ScaleTransition(scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack), child: c),
+        child: n <= 0
+            ? const SizedBox.shrink(key: ValueKey(0))
+            : Container(
+                key: ValueKey(n),
+                constraints: const BoxConstraints(minWidth: 18),
+                height: 18,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE53935),
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: C.g700, width: 2),
+                ),
+                alignment: Alignment.center,
+                child: Text(n > 9 ? '9+' : '$n', style: T.inter(10, 700, Colors.white)),
+              ),
+      );
+}
+
 /// One row of an [AppMenuButton]: an icon, a name, and for a setting its
 /// state. [sub] is a short line under the name, only for a live status
 /// ("On air now") or why the option can't be used now. The name says what
@@ -919,6 +1259,8 @@ class AppMenuItem<V> {
   final bool enabled;
   /// A thin line above this row, to group it apart.
   final bool dividerAbove;
+  /// A tag after the name, such as the Pro lock.
+  final Widget? badge;
   const AppMenuItem({
     required this.value,
     required this.icon,
@@ -928,6 +1270,7 @@ class AppMenuItem<V> {
     this.danger = false,
     this.enabled = true,
     this.dividerAbove = false,
+    this.badge,
   });
 }
 
@@ -940,13 +1283,22 @@ class AppMenuButton<V> extends StatelessWidget {
   final ValueChanged<V> onSelected;
   final Color? color;
   final String? tooltip;
-  const AppMenuButton({super.key, required this.items, required this.onSelected, this.color, this.tooltip});
+  /// Unread things inside, such as new notifications: a red count on the ⋮.
+  final int count;
+  const AppMenuButton(
+      {super.key, required this.items, required this.onSelected, this.color, this.tooltip, this.count = 0});
 
   @override
   Widget build(BuildContext context) {
+    final dots = Icon(Icons.more_vert, color: color);
     return PopupMenuButton<V>(
       tooltip: tooltip ?? context.tr('more_options'),
-      icon: Icon(Icons.more_vert, color: color),
+      icon: count <= 0
+          ? dots
+          : Stack(clipBehavior: Clip.none, children: [
+              dots,
+              Positioned(top: -5, right: -9, child: CountBadge(count)),
+            ]),
       onSelected: onSelected,
       itemBuilder: (context) => [
         for (final it in items) ...[
@@ -986,6 +1338,7 @@ class AppMenuButton<V> extends StatelessWidget {
                     style: T.inter(12, 400, it.enabled ? C.muted : C.disabledFg)),
             ]),
           ),
+          if (it.badge != null) ...[const SizedBox(width: 8), it.badge!],
           if (it.on != null) ...[
             const SizedBox(width: 10),
             Semantics(

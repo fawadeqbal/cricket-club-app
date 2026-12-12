@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cricket_club/data/fees.dart';
 import 'package:cricket_club/data/supabase_repository.dart';
 import 'package:cricket_club/models/models.dart';
+import 'package:cricket_club/scoring/engine.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -20,6 +22,9 @@ class FakeServer {
   /// A database that doesn't have the custom tournaments migration yet.
   bool noTournamentColumns = false;
   int requests = 0;
+
+  /// Holds ball uploads until it completes (a slow connection).
+  Future<void>? ballGate;
   final tables = <String, Map<String, Map<String, dynamic>>>{
     'clubs': {
       'c1': {'id': 'c1', 'name': 'Lions CC', 'city': 'Lahore'}
@@ -35,6 +40,7 @@ class FakeServer {
       requests++;
       if (!online) throw http.ClientException('Failed host lookup: fake.supabase.co');
       final t = req.url.pathSegments.last;
+      if (t == 'ball_events' && req.method == 'POST') await ballGate;
       switch (req.method) {
         case 'GET':
           final rows = table(t).values.toList();
@@ -282,6 +288,109 @@ void main() {
     expect(await repo.sync(), isTrue);
     expect(server.table('club_members')['m2']!['name'], 'Bilal Khan');
     expect(server.table('club_members')['m2']!.containsKey('fee_plans'), isFalse);
+    repo.close();
+  });
+
+  test('balls scored while the match is being sent all reach the server', () async {
+    final server = FakeServer();
+    final repo = SupabaseRepository('c1', client: server.client);
+    final snap = await repo.load();
+    final m = MatchRecord(
+      id: 'mlive',
+      teamA: 'Lions',
+      teamB: 'Hawks',
+      overs: 5,
+      startsAt: DateTime(2026, 12, 12, 14),
+      status: MatchStatus.live,
+      squadA: [Player('a1', 'Ali'), Player('a2', 'Bilal'), Player('a3', 'Danish')],
+      squadB: [Player('b1', 'Hamid'), Player('b2', 'Kashif')],
+      battingFirst: 'A',
+    );
+    snap.matches.add(m);
+    final inn = Innings(m.rulesFor(0));
+    m.innings.add(inn.events);
+    inn
+      ..add(const NewBatter('a1'))
+      ..add(const NewBatter('a2', striker: false));
+    await repo.saveMatch(m);
+    expect(await repo.sync(), isTrue);
+
+    // A slow connection: the bowler and the first ball are on their way...
+    final slow = Completer<void>();
+    server.ballGate = slow.future;
+    inn
+      ..add(const NewBowler('b1'))
+      ..add(const Ball(runs: 1));
+    await repo.saveMatch(m);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    // ...while the scorer keeps going: five more balls and a wicket.
+    for (final b in const [Ball(runs: 4, boundary: true), Ball(), Ball(runs: 2), Ball(wicket: Dismissal.bowled), Ball()]) {
+      if (inn.needsBatter) inn.add(const NewBatter('a3'));
+      inn.add(b);
+    }
+    await repo.saveMatch(m);
+    slow.complete();
+    server.ballGate = null;
+    expect(await repo.sync(), isTrue);
+
+    final rows = server.table('ball_events').values.where((r) => r['match_id'] == 'mlive').toList()
+      ..sort((a, b) => (a['seq'] as int).compareTo(b['seq'] as int));
+    expect([for (final r in rows) r['seq']], List.generate(inn.events.length, (i) => i));
+    expect([for (final r in rows) jsonEncode(r['payload'])], [for (final e in inn.events) jsonEncode(e.toJson())]);
+
+    // Undo the last ball and score another: the same count, a different ball.
+    inn
+      ..undo()
+      ..add(const Ball(runs: 6, boundary: true));
+    await repo.saveMatch(m);
+    expect(await repo.sync(), isTrue);
+    final again = server.table('ball_events').values.where((r) => r['match_id'] == 'mlive').toList()
+      ..sort((a, b) => (a['seq'] as int).compareTo(b['seq'] as int));
+    expect([for (final r in again) jsonEncode(r['payload'])], [for (final e in inn.events) jsonEncode(e.toJson())]);
+    repo.close();
+  });
+
+  test('balls the server lost come back from the phone that scored them', () async {
+    final server = FakeServer();
+    final repo = SupabaseRepository('c1', client: server.client);
+    final snap = await repo.load();
+    final m = MatchRecord(
+      id: 'mgap',
+      teamA: 'Lions',
+      teamB: 'Hawks',
+      overs: 5,
+      startsAt: DateTime(2026, 12, 12, 14),
+      status: MatchStatus.completed,
+      squadA: [Player('a1', 'Ali'), Player('a2', 'Bilal')],
+      squadB: [Player('b1', 'Hamid')],
+      battingFirst: 'A',
+    );
+    snap.matches.add(m);
+    final inn = Innings(m.rulesFor(0));
+    m.innings.add(inn.events);
+    inn
+      ..add(const NewBatter('a1'))
+      ..add(const NewBatter('a2', striker: false))
+      ..add(const NewBowler('b1'));
+    for (var i = 0; i < 4; i++) {
+      inn.add(const Ball(runs: 1));
+    }
+    await repo.saveMatch(m);
+    expect(await repo.sync(), isTrue);
+
+    // An older app lost the bowler and a ball: the server has gaps.
+    final rows = server.table('ball_events');
+    rows.removeWhere((_, r) => r['seq'] == 2 || r['seq'] == 4);
+    server.table('matches')['mgap']!['ball_events'] = [
+      for (final r in rows.values) {'innings_no': r['innings_no'], 'seq': r['seq'], 'payload': r['payload']},
+    ];
+
+    final fresh = await repo.refresh();
+    expect(fresh, isNotNull);
+    expect(fresh!.matches.firstWhere((x) => x.id == 'mgap').innings[0].length, inn.events.length);
+    expect(await repo.sync(), isTrue);
+    final back = rows.values.toList()..sort((a, b) => (a['seq'] as int).compareTo(b['seq'] as int));
+    expect([for (final r in back) r['seq']], List.generate(inn.events.length, (i) => i));
     repo.close();
   });
 }

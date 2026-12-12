@@ -28,7 +28,17 @@ export const paymentColumns: Column<Payment>[] = [
     className: "min-w-56",
     cell: (p) => <ClubCell club={{ id: p.clubId, name: p.clubName }} sub={`${p.payerName} · ${p.payerNumber}`} />,
   },
-  { id: "amount", header: "Amount", align: "right", cell: (p) => <span className="font-medium tabular">{format.pkr(p.amount)}</span> },
+  {
+    id: "amount",
+    header: "Amount",
+    align: "right",
+    cell: (p) => (
+      <span className="font-medium tabular">
+        {format.pkr(p.amount)}
+        {p.code && <span className="block font-mono text-[11px] font-normal text-money">{p.code}</span>}
+      </span>
+    ),
+  },
   { id: "for", header: "For", className: "hidden sm:table-cell", cell: (p) => (p.period === "year" ? "Pro · 1 year" : "Pro · 1 month") },
   { id: "method", header: "Paid with", className: "hidden md:table-cell", cell: (p) => p.method || "—" },
   { id: "status", header: "Status", cell: (p) => <StatusBadge status={p.status} /> },
@@ -175,11 +185,25 @@ export function PaymentSheet({ payment: p, onClose }: { payment: Payment | null;
               <ClubCell club={{ id: p.clubId, name: p.clubName }} sub={p.payerName} />
               <StatusBadge status={p.status} />
             </div>
+            {p.reviewNotes.length > 0 && (
+              <div className="rounded-lg border border-warn/40 bg-warn-soft p-3 text-sm text-warn">
+                <p className="mb-1 font-semibold">Check before approving</p>
+                <ul className="list-disc space-y-0.5 pl-4">
+                  {p.reviewNotes.map((x) => (
+                    <li key={x}>{x}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <Receipt path={p.receiptPath} />
             <DescriptionList
               items={[
                 { label: "Payment id", value: <IdChip id={p.id} /> },
-                { label: "Amount", value: format.pkr(p.amount) },
+                { label: "Amount to check", value: <span className="font-semibold">{format.pkr(p.amount)}</span> },
+                { label: "Plan price", value: format.pkr(p.listPrice), hidden: !p.discount },
+                { label: "Code", value: <span className="font-mono">{p.code}</span>, hidden: !p.code },
+                { label: "Invited by", value: `${p.referrerName} · gets free Pro days when you approve`, hidden: !p.referrerName },
+                { label: "Discount", value: `− ${format.pkr(p.discount)}`, hidden: !p.discount },
                 { label: "Paid with", value: p.method || "—" },
                 { label: "From number", value: p.payerNumber || "—" },
                 { label: "Sent", value: format.dateTime(p.createdAt) },

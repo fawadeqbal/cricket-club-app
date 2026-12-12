@@ -41,8 +41,18 @@ class SupabaseRepository extends Repository {
   int _retryStep = 0;
   static const _retryAfter = [2, 5, 15, 30, 60, 120];
 
-  /// Balls per innings the server already has, per match.
-  final Map<String, List<int>> _sentBalls = {};
+  /// The balls the server already has, per match: for each innings, a hash
+  /// of each ball as sent. A ball whose hash differs (undone and scored
+  /// again) or that is past the end goes again.
+  final Map<String, List<List<int>>> _sentBalls = {};
+
+  /// Matches whose balls came from the server with gaps in their numbers
+  /// (an older app lost balls scored while it was sending). See [_merge].
+  final Set<String> _gaps = {};
+
+  static List<List<int>> _ballHashes(MatchRecord m) => [
+        for (final evs in m.innings) [for (final e in evs) jsonEncode(e.toJson()).hashCode],
+      ];
 
   /// Rows changed on this phone since the running [refresh] started.
   final Set<String> _touched = {};
@@ -110,8 +120,13 @@ class SupabaseRepository extends Repository {
     await sync();
     try {
       final fresh = await _fetch().timeout(const Duration(seconds: 25));
-      final merged = _merge(fresh);
+      final heal = <String>[];
+      final merged = _merge(fresh, heal: heal);
       await cache.replace(merged);
+      // This phone has balls the server lost: send the match again, whole.
+      for (final id in heal) {
+        _queue('match', id);
+      }
       return merged;
     } catch (e) {
       debugPrint('refresh: $e');
@@ -119,12 +134,22 @@ class SupabaseRepository extends Repository {
     }
   }
 
-  Snapshot _merge(Snapshot fresh) {
+  Snapshot _merge(Snapshot fresh, {List<String>? heal}) {
     final local = cache.current;
     if (local == null) return fresh;
+    int balls(MatchRecord m) => m.innings.fold(0, (a, i) => a + i.length);
+    // The server's copy has gaps and this phone's copy has more balls: this
+    // phone scored it, and its copy is the whole one.
+    for (final id in _gaps) {
+      final mine = local.matches.where((m) => m.id == id).firstOrNull;
+      final theirs = fresh.matches.where((m) => m.id == id).firstOrNull;
+      if (mine == null || theirs == null || balls(mine) <= balls(theirs)) continue;
+      heal?.add(id);
+    }
     final keep = {
       for (final o in _outbox) '${o['type']}/${o['id']}',
       ..._touched,
+      for (final id in heal ?? const <String>[]) 'match/$id',
     };
     if (keep.isEmpty) return fresh;
     bool k(String type, String id) => keep.contains('$type/$id');
@@ -188,13 +213,16 @@ class SupabaseRepository extends Repository {
             return c != 0 ? c : (a['seq'] as int).compareTo(b['seq'] as int);
           });
         final innings = <List<dynamic>>[];
+        var gaps = false;
         for (final b in balls) {
           final n = b['innings_no'] as int;
           while (innings.length <= n) {
             innings.add([]);
           }
+          if (b['seq'] != innings[n].length) gaps = true;
           innings[n].add(b['payload']);
         }
+        if (gaps) _gaps.add(row['id'] as String);
         final avail = {
           for (final a in List<Map<String, dynamic>>.from(row['availability'] as List? ?? []))
             a['member_id'] as String: a['answer'] as String
@@ -215,9 +243,14 @@ class SupabaseRepository extends Repository {
         });
       }).toList(),
     );
-    // The server now has every ball it sent us.
+    // The server now has every ball it sent us. A match with gaps is sent
+    // whole the next time it is saved, numbered again from 0.
     for (final m in snap.matches) {
-      _sentBalls[m.id] = [for (final i in m.innings) i.length];
+      if (_gaps.contains(m.id)) {
+        _sentBalls.remove(m.id);
+      } else {
+        _sentBalls[m.id] = _ballHashes(m);
+      }
     }
     return snap;
   }
@@ -505,7 +538,7 @@ class SupabaseRepository extends Repository {
       'id, token, match_id, destination_id, title, state, camera, camera_seen_at, relay, live_since, '
       'stop_requested, ended_at, created_at, overlay_seq, show_strip, show_popups, auto, end_at, fans, '
       'on_air_at, background, studio, note, director, director_name, director_seen_at, secure, approval, join_until, '
-      'extra_destinations, lives, post, '
+      'extra_destinations, lives, post, drone_show, drone_until, '
       'poll:overlay->poll, dest:live_destinations(kind, name)';
 
   @override
@@ -529,6 +562,12 @@ class SupabaseRepository extends Repository {
 
   @override
   Future<void> cameraRetry(String id) => db.rpc('camera_retry', params: {'p_camera': id});
+
+  @override
+  Future<Map<String, dynamic>?> droneAddress(String id) async {
+    final r = await db.rpc('drone_address', params: {'p_camera': id});
+    return r is Map ? Map<String, dynamic>.from(r) : null;
+  }
 
   @override
   Future<Map<String, dynamic>?> loadCameraLink(String matchId) async => await db
@@ -608,7 +647,7 @@ class SupabaseRepository extends Repository {
   Future<bool> cameraStudio() async => await db.rpc('camera_studio') == true;
 
   static const _clubLiveCols = 'destination_id, auto_start, show_strip, show_popups, end_after_result, '
-      'camera_token, camera, camera_seen_at, extra_destinations';
+      'camera_token, camera, camera_seen_at, extra_destinations, website_only';
 
   @override
   Future<Map<String, dynamic>?> loadClubLive() async =>
@@ -630,12 +669,20 @@ class SupabaseRepository extends Repository {
 
   @override
   Future<List<PaymentRequest>> loadPayments() async {
-    final rows = await db
+    Future<List<Map<String, dynamic>>> load(String cols) => db
         .from('payment_requests')
-        .select('id, period, status, amount_pkr, method, payer_name, reject_reason, created_at, pro_until')
+        .select(cols)
         .eq('club_id', clubId)
         .order('created_at', ascending: false)
         .limit(20);
+    const base = 'id, period, status, amount_pkr, method, payer_name, reject_reason, created_at, pro_until';
+    List<Map<String, dynamic>> rows;
+    try {
+      rows = await load('$base, list_price_pkr, discount_pkr, code');
+    } on PostgrestException {
+      // A database without promo codes yet (the app can ship first).
+      rows = await load(base);
+    }
     return rows.map(PaymentRequest.fromJson).toList();
   }
 
@@ -682,6 +729,7 @@ class SupabaseRepository extends Repository {
     required String payerNumber,
     required List<int> receipt,
     required String receiptExt,
+    String code = '',
   }) async {
     final ext = receiptExt.toLowerCase().replaceAll('.', '');
     final path = '$clubId/${const Uuid().v4()}.${ext.isEmpty ? 'jpg' : ext}';
@@ -697,7 +745,52 @@ class SupabaseRepository extends Repository {
       'p_payer_name': payerName,
       'p_payer_number': payerNumber,
       'p_receipt_path': path,
+      if (code.trim().isNotEmpty) 'p_code': code.trim(),
     });
+  }
+
+  @override
+  Future<ProQuote> quotePro(String period, String code, PlanLimits pro) async {
+    final Object? r;
+    try {
+      r = await db.rpc('quote_pro', params: {'p_club': clubId, 'p_period': period, 'p_code': code.trim()});
+    } on PostgrestException catch (e) {
+      // A database without promo codes yet: the plan price, no codes.
+      if (e.code != 'PGRST202') rethrow;
+      if (code.trim().isNotEmpty) throw const CodeError('Codes are not available yet.');
+      return ProQuote(period: period, list: period == 'year' ? pro.priceYear : pro.priceMonth);
+    }
+    final j = Map<String, dynamic>.from(r as Map);
+    // A code that can't be used comes back as a message (the server counts
+    // wrong codes, so it doesn't raise).
+    if (j['error'] != null) throw CodeError('${j['error']}');
+    return ProQuote.fromJson(j);
+  }
+
+  @override
+  Future<Club?> redeemPromoDays(String code) async {
+    await db.rpc('redeem_promo_days', params: {'p_club': clubId, 'p_code': code.trim()});
+    return reloadClub();
+  }
+
+  @override
+  Future<List<BillingEvent>> loadBillingHistory() async {
+    final rows = await db.rpc('club_billing_history', params: {'p_club': clubId}) as List;
+    return [for (final r in rows) BillingEvent.fromJson(Map<String, dynamic>.from(r as Map))];
+  }
+
+  @override
+  Future<SignupCode> setClubReferrer(String code) async {
+    final r = Map<String, dynamic>.from(
+        await db.rpc('set_club_referrer', params: {'p_club': clubId, 'p_code': code.trim()}) as Map);
+    if (r['error'] != null) throw CodeError('${r['error']}');
+    return SignupCode.fromJson(r);
+  }
+
+  @override
+  Future<ReferralInfo?> loadReferrals() async {
+    final r = await db.rpc('club_referrals', params: {'p_club': clubId});
+    return r == null ? null : ReferralInfo.fromJson(Map<String, dynamic>.from(r as Map));
   }
 
   @override
@@ -784,11 +877,15 @@ class SupabaseRepository extends Repository {
   String _ballId(String matchId, int inn, int seq) =>
       const Uuid().v5(_ns, '$matchId/$inn/$seq');
 
-  /// Sends the match row and the balls the server doesn't have yet (plus the
-  /// last few, in case one was changed). Ball ids come from the match, the
-  /// innings and the ball number, so sending a ball twice keeps one row.
+  /// Sends the match row and the balls the server doesn't have yet, or has
+  /// a different version of. Ball ids come from the match, the innings and
+  /// the ball number, so sending a ball twice keeps one row.
+  ///
+  /// The scorer keeps scoring while this runs, so everything sent is read
+  /// before the first wait: balls added meanwhile go with the next send.
   Future<void> _pushMatch(MatchRecord m) async {
     final sent = _sentBalls[m.id];
+    final now = _ballHashes(m);
     final row = m.toJson()
       ..remove('innings')
       ..remove('availability')
@@ -799,7 +896,7 @@ class SupabaseRepository extends Repository {
       final evs = m.innings[n];
       final had = sent == null || n >= sent.length ? null : sent[n];
       // Undo: drop any balls past the end of the log.
-      if (had == null || evs.length < had) {
+      if (had == null || evs.length < had.length) {
         trims.add(db
             .from('ball_events')
             .delete()
@@ -807,8 +904,8 @@ class SupabaseRepository extends Repository {
             .eq('innings_no', n)
             .gte('seq', evs.length));
       }
-      final from = had == null ? 0 : (had.clamp(0, evs.length) - 3).clamp(0, evs.length);
-      for (var s = from; s < evs.length; s++) {
+      for (var s = 0; s < evs.length; s++) {
+        if (had != null && s < had.length && had[s] == now[n][s]) continue;
         rows.add({
           'id': _ballId(m.id, n, s),
           'match_id': m.id,
@@ -818,7 +915,7 @@ class SupabaseRepository extends Repository {
         });
       }
     }
-    if (sent != null && sent.length > m.innings.length) {
+    if (sent == null || sent.length > m.innings.length) {
       trims.add(db.from('ball_events').delete().eq('match_id', m.id).gte('innings_no', m.innings.length));
     }
     final avail = m.availability.isEmpty
@@ -843,7 +940,8 @@ class SupabaseRepository extends Repository {
       ]);
       if (rows.isNotEmpty) await db.from('ball_events').upsert(rows);
     }
-    _sentBalls[m.id] = [for (final i in m.innings) i.length];
+    _sentBalls[m.id] = now;
+    _gaps.remove(m.id);
   }
 
   @override
@@ -939,14 +1037,32 @@ class SupabaseAuth {
 
   /// Emails a sign-in code. On the web the email's link (if the template
   /// still has one) returns to this page, which then signs in by itself.
-  static Future<void> sendCode(String email) => _db.auth.signInWithOtp(
-        email: email.trim(),
-        shouldCreateUser: true,
-        emailRedirectTo: kIsWeb ? '${Uri.base.origin}${Uri.base.path}' : null,
-      );
+  static Future<void> sendCode(String email) async {
+    if (isReviewer(email)) return;
+    await _db.auth.signInWithOtp(
+      email: email.trim(),
+      shouldCreateUser: true,
+      emailRedirectTo: kIsWeb ? '${Uri.base.origin}${Uri.base.path}' : null,
+    );
+  }
 
-  static Future<void> verify(String email, String code) =>
-      _db.auth.verifyOTP(email: email.trim(), token: code.trim(), type: OtpType.email);
+  static Future<void> verify(String email, String code) async {
+    if (isReviewer(email)) {
+      await _db.auth.signInWithPassword(email: email.trim(), password: code.trim());
+      return;
+    }
+    await _db.auth.verifyOTP(email: email.trim(), token: code.trim(), type: OtpType.email);
+  }
+
+  /// Google Play's reviewers can't read emailed codes, so this one demo
+  /// account skips the email: its six-digit password goes in the code boxes.
+  /// The account is made by hand in Supabase (Authentication > Add user) and
+  /// only belongs to a demo club. Build with REVIEW_EMAIL= to turn it off.
+  static const reviewEmail =
+      String.fromEnvironment('REVIEW_EMAIL', defaultValue: 'play-review@cricket.fawadiqbal.dev');
+
+  static bool isReviewer(String email) =>
+      reviewEmail.isNotEmpty && email.trim().toLowerCase() == reviewEmail.toLowerCase();
 
   static Future<void> signOut() => _db.auth.signOut();
 
@@ -971,6 +1087,14 @@ class SupabaseAuth {
     final id = await _db.rpc('create_club',
         params: {'p_name': name, 'p_city': city, 'p_owner_name': ownerName});
     return id as String;
+  }
+
+  /// What a code typed while making a club is (see [SignupCode]). Throws
+  /// [CodeError] with a message to show when it is no code at all.
+  static Future<SignupCode> checkSignupCode(String code) async {
+    final r = Map<String, dynamic>.from(await _db.rpc('check_signup_code', params: {'p_code': code.trim()}) as Map);
+    if (r['error'] != null) throw CodeError('${r['error']}');
+    return SignupCode.fromJson(r);
   }
 
   static Future<String> joinClub(String code, String name, String phone) async {

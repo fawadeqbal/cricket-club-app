@@ -147,6 +147,8 @@ List<PlayerMatch> matchLines(MatchRecord m) {
       }
     }
   }
+  // Balls saved without a bowler or batter count in the score, not for anyone.
+  lines.remove(Innings.unknown);
   return lines.values.toList();
 }
 

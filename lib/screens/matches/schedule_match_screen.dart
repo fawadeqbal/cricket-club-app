@@ -10,11 +10,13 @@ import '../../theme/tokens.dart';
 import '../../tournament/bracket.dart';
 import '../../tournament/stages.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import '../../widgets/search_picker.dart';
 import '../../widgets/tap_guard.dart';
 import '../teams/team_picker.dart';
 import '../tournaments/fixture_sheets.dart' show sourceLabel;
 import '../tournaments/stage_name_dialog.dart';
+import '../../widgets/touch.dart' show withTick;
 
 /// Schedule a match before it is played, change a scheduled one, or type in
 /// the result of a match played somewhere else ([resultOnly]).
@@ -360,6 +362,7 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
     final when = noDate && !widget.resultOnly
         ? context.tr('date_not_set')
         : '${DateFormat('EEE d MMM', s.lang).format(at)}, ${clockText(s.lang, at)}';
+    showSavedTick(context, label: context.tr('mo_saved'), sub: '${m.team('A')} ${context.tr('vs')} ${m.team('B')}');
     toast(context,
         context.tr(widget.resultOnly ? 'result_saved' : (e == null ? 'match_scheduled' : 'match_updated'), {'when': when}));
     Navigator.pop(context, m.id);
@@ -686,7 +689,7 @@ class _ScheduleMatchScreenState extends State<ScheduleMatchScreen> {
             dense: true,
             title: Text(context.tr('no_date_yet'), style: T.body),
             value: noDate,
-            onChanged: (v) => setState(() => noDate = v),
+            onChanged: withTick((v) => setState(() => noDate = v)),
           ),
         const SizedBox(height: 8),
         TextField(

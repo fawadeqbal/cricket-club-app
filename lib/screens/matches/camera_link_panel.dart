@@ -11,8 +11,10 @@ import '../../public/share_sheet.dart' show QrPainter;
 import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import 'drone_sheets.dart';
 import 'live_destinations.dart';
 import 'live_setup_card.dart' show LivePlacesList;
+import '../../widgets/touch.dart' show withTick;
 
 String _clock(Duration d) {
   final h = d.inHours, m = d.inMinutes % 60, s = d.inSeconds % 60;
@@ -90,6 +92,7 @@ Future<void> _decide(BuildContext context, CameraLinkController c, CameraDevice 
 String _showing(BuildContext context, CameraLink l) => context.tr(switch (l.studioBackground) {
       'camera' => 'cam_show_camera',
       'held' => 'cam_show_held',
+      'drone' => 'cam_show_drone',
       _ => 'cam_show_score',
     });
 
@@ -222,6 +225,28 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
     );
   }
 
+  /// While the drone sends: a Drone button before Manage (cut to it), or
+  /// Back while it is on screen.
+  Widget _withDrone(BuildContext context, CameraLink l, DateTime now, bool small, Widget manage) {
+    final c = widget.controller;
+    if (!c.studioOn || !l.droneSending(now)) return manage;
+    final on = l.droneView(now) != 'off';
+    final drone = FilledButton.icon(
+      key: const ValueKey('bar_drone'),
+      style: FilledButton.styleFrom(
+        backgroundColor: on ? C.gold : Colors.white,
+        foregroundColor: C.g900,
+        minimumSize: Size(0, small ? 30 : 40),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        textStyle: T.inter(13, 700, C.g900),
+      ),
+      onPressed: on ? () => droneBack(context, c) : () => openDroneCut(context, c),
+      icon: Icon(on ? Icons.videocam_outlined : Icons.flight_rounded, size: 18),
+      label: Text(context.tr(on ? 'drone_back_short' : 'drone_title')),
+    );
+    return Row(mainAxisSize: MainAxisSize.min, children: [drone, const SizedBox(width: 6), manage]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
@@ -316,8 +341,9 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
         fg: Colors.white,
         subFg: C.gold,
         onTap: widget.onManage,
-        action: FilledButton(
-            style: tight(const Color(0x33FFFFFF), Colors.white), onPressed: widget.onManage, child: Text(context.tr('cam_manage'))),
+        action: _withDrone(context, l, now, small,
+            FilledButton(
+                style: tight(const Color(0x33FFFFFF), Colors.white), onPressed: widget.onManage, child: Text(context.tr('cam_manage')))),
       );
     }
     if (c.studioOn && st == CameraStatus.waiting && l.onAirAt != null) {
@@ -361,8 +387,9 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
           subFg: warn ? C.gold : const Color(0xFFCFE7DC),
           badge: _batteryBadge(l, Colors.white, C.gold),
           onTap: widget.onManage,
-          action: FilledButton(
-              style: tight(const Color(0x33FFFFFF), Colors.white), onPressed: widget.onManage, child: Text(context.tr('cam_manage'))),
+          action: _withDrone(context, l, now, small,
+              FilledButton(
+                  style: tight(const Color(0x33FFFFFF), Colors.white), onPressed: widget.onManage, child: Text(context.tr('cam_manage')))),
         );
       case CameraStatus.reconnecting:
       case CameraStatus.lost:
@@ -515,7 +542,7 @@ class _CameraLinkSheetState extends State<CameraLinkSheet> {
             contentPadding: EdgeInsets.zero,
             title: Text(context.tr('cam_approval')),
             value: widget.controller.approval,
-            onChanged: (v) async {
+            onChanged: withTick((v) async {
               setState(() {});
               try {
                 await widget.controller.setApproval(v);
@@ -523,7 +550,7 @@ class _CameraLinkSheetState extends State<CameraLinkSheet> {
                 if (context.mounted) toast(context, context.tr('cam_action_failed'));
               }
               if (mounted) setState(() {});
-            },
+            }),
           ),
           const SizedBox(height: 4),
           Row(children: [
@@ -674,7 +701,9 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
       final d = c.placeDests[p.id];
       return d != null && d.kind == 'profile' && d.cap != null && d.audience == 'public' && p.state != PlaceState.ended;
     });
-    final many = places.length > 1;
+    // The club website counts as a place too.
+    final count = places.length + (l.website == null ? 0 : 1);
+    final many = count > 1;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -687,7 +716,7 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
         ]),
         const SizedBox(height: 12),
         if (many || failed || capped) ...[
-          if (many) Text(context.tr('gl_live_on_n', {'n': places.length}), style: T.title),
+          if (many) Text(context.tr('gl_live_on_n', {'n': count}), style: T.title),
           if (many) Text(context.tr('gl_one_pic'), style: T.sub),
           AppCard(
             padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
@@ -779,6 +808,8 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
               }
             },
           ),
+          const SizedBox(height: 12),
+          DroneCard(controller: c, link: l),
           const SizedBox(height: 16),
           _NoteField(controller: c, link: l),
         ],
@@ -788,13 +819,13 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
             contentPadding: EdgeInsets.zero,
             title: Text(context.tr('cam_strip')),
             value: l.strip,
-            onChanged: (v) => widget.controller.setStrip(strip: v),
+            onChanged: withTick((v) => widget.controller.setStrip(strip: v)),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(context.tr('cam_popups')),
             value: l.popups,
-            onChanged: l.strip ? (v) => widget.controller.setStrip(popups: v) : null,
+            onChanged: withTick(l.strip ? (v) => widget.controller.setStrip(popups: v) : null),
           ),
         ],
         const SizedBox(height: 4),
@@ -1083,9 +1114,9 @@ class _Cameras extends StatelessWidget {
         contentPadding: EdgeInsets.zero,
         title: Text(context.tr('cam_approval')),
         value: controller.approval,
-        onChanged: (v) => controller.setApproval(v).catchError((Object _) {
+        onChanged: withTick((v) => controller.setApproval(v).catchError((Object _) {
           if (context.mounted) toast(context, context.tr('cam_action_failed'));
-        }),
+        })),
       ),
     ]);
   }

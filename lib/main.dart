@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -5,12 +6,15 @@ import 'package:provider/provider.dart';
 
 import 'data/app_state.dart';
 import 'screens/auth/auth_screens.dart';
+import 'services/deep_links.dart';
 import 'screens/shell.dart';
 import 'theme/app_theme.dart';
 import 'theme/tokens.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // A part of a screen that fails to draw leaves a gap, not a big grey box.
+  if (kReleaseMode) ErrorWidget.builder = (_) => const SizedBox.shrink();
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: C.g900,
     statusBarIconBrightness: Brightness.light,
@@ -19,6 +23,9 @@ void main() {
     systemNavigationBarIconBrightness: Brightness.dark,
     systemNavigationBarContrastEnforced: false,
   ));
+  // Links that open the app, and taps on push alerts. Both wait in
+  // DeepLinks.pending until a club is open (see Shell).
+  DeepLinks.instance.start();
   runApp(ChangeNotifierProvider(
     create: (_) => AppState()..init(),
     child: const CricketApp(),

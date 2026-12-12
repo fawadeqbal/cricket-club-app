@@ -3,6 +3,7 @@ import { format } from "@/lib/format";
 import type { Backend } from "./backend";
 import * as D from "./demo";
 import * as S from "./demo-site";
+import { promoSummary } from "./promo";
 import type { AdminAction, UserDevices } from "./types";
 
 /** A little latency so loading states are real in the demo. */
@@ -254,6 +255,28 @@ export const demoBackend: Backend = {
     log("settings.pay_accounts", "settings", "pay", "Payment accounts", format.count(p.methods.length, "account"));
     return done();
   },
+  promoCodes: () => later(D.demoPromos),
+  savePromo: async (p) => {
+    const code = p.code.trim().toUpperCase();
+    if (D.demoPromos.some((x) => x.code === code && x.id !== p.id)) throw Object.assign(new Error(`There is already a code ${code}.`), { status: 409 });
+    const existing = D.demoPromos.find((x) => x.id === p.id);
+    upsert(D.demoPromos, { used: 0, pending: 0, given: 0, createdAt: now(), ...existing, ...p, code, id: p.id ?? newId("promo") });
+    log(p.id ? "promo.update" : "promo.add", "promo", p.id ?? "", code, promoSummary(p));
+    return done();
+  },
+  deletePromo: async (id) => {
+    const i = D.demoPromos.findIndex((x) => x.id === id);
+    log("promo.delete", "promo", id, D.demoPromos[i].code, "");
+    D.demoPromos.splice(i, 1);
+    return done();
+  },
+  referrals: () => later(D.demoReferrals),
+  referralSettings: () => later(D.demoReferralSettings),
+  saveReferralSettings: async (v) => {
+    Object.assign(D.demoReferralSettings, v);
+    log("settings.referrals", "settings", "referrals", "Invite rewards", v.on ? `${v.rewardDays} days · ${v.discountPct}% off` : "Switched off");
+    return done();
+  },
   transactions: () => later(D.demoTransactions),
   voidTransaction: async (id, reason) => {
     const t = D.demoTransactions.find((x) => x.id === id)!;
@@ -267,7 +290,8 @@ export const demoBackend: Backend = {
   announcements: () => later(D.demoAnnouncements),
   saveAnnouncement: async (a) => {
     const existing = D.demoAnnouncements.find((x) => x.id === a.id);
-    upsert(D.demoAnnouncements, { createdAt: now(), ...existing, ...a, id: a.id ?? newId("an") });
+    const sent = a.published && !existing?.published ? { sentCount: a.ownersOnly ? 46 : 184, sentAt: now() } : {};
+    upsert(D.demoAnnouncements, { createdAt: now(), sentCount: null, sentAt: null, ...existing, ...a, ...sent, id: a.id ?? newId("an") });
     log(a.published ? "announcement.publish" : "announcement.save", "announcement", a.id ?? "", a.title, `For ${a.audience}`);
     return done();
   },
@@ -277,6 +301,11 @@ export const demoBackend: Backend = {
     D.demoAnnouncements.splice(i, 1);
     return done();
   },
+  announcementReach: async (audience, ownersOnly) => {
+    const per = { all: 184, free: 96, trial: 31, pro: 57 }[audience];
+    return later(ownersOnly ? Math.round(per / 4) : per);
+  },
+  testAnnouncement: async () => done(),
   siteSettings: () => later(D.demoSite),
   saveSiteSettings: async (s) => {
     Object.assign(D.demoSite, s, { updatedAt: now() });

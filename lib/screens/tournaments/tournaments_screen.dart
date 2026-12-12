@@ -8,7 +8,9 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import '../../widgets/pro_gate.dart';
+import '../../public/share_sheet.dart' show showTournamentShare;
 import '../../widgets/swipe_row.dart';
 import 'create_tournament_screen.dart';
 import 'tournament_screen.dart';
@@ -24,7 +26,7 @@ class TournamentsScreen extends StatelessWidget {
     final active = s.data.tournaments.where((t) => t.organiser && t.status(now) != 'past').length;
     // Free: the plan's number of active tournaments.
     final lim = s.plan.maxActiveTournaments;
-    if (lim != null && active >= lim && !await requirePro(context)) return;
+    if (lim != null && active >= lim && !await requirePro(context, null, 'tournaments')) return;
     if (context.mounted) {
       Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateTournamentScreen()));
     }
@@ -45,32 +47,39 @@ class TournamentsScreen extends StatelessWidget {
               action: FilledButton(onPressed: () => create(context), child: Text(context.tr('create_tournament'))),
             )
           ])
-        : ListView.separated(
-            padding: Insets.fabList,
-            itemCount: ts.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (_, i) => _TournamentCard(t: ts[i]),
+        : BallRefresh(
+            onRefresh: s.syncNow,
+            child: ListView.separated(
+              padding: Insets.fabList,
+              itemCount: ts.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 12),
+              itemBuilder: (_, i) => _TournamentCard(t: ts[i]),
+            ),
           );
 
-    return DefaultTabController(
+    return FabScroll(child: DefaultTabController(
       length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: Text(context.tr('tournaments')),
           bottom: GreenTabs([context.tr('active_t'), context.tr('upcoming'), context.tr('past')]),
         ),
-        floatingActionButton: FloatingActionButton(
-        heroTag: null,
-          tooltip: context.tr('create_tournament'),
-          backgroundColor: C.g700,
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        floatingActionButton: AutoFab(
+          icon: Icons.add,
+          label: context.tr('create_tournament'),
           onPressed: () => create(context),
-          child: const Icon(Icons.add),
         ),
-        body: TabBarView(children: [list(by('active')), list(by('upcoming')), list(by('past'))]),
+        body: Column(children: [
+          LimitMeter(
+            used: s.data.tournaments.where((t) => t.organiser && t.status(now) != 'past').length,
+            limit: s.plan.maxActiveTournaments,
+            label: 'lim_tours',
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          ),
+          Expanded(child: TabBarView(children: [list(by('active')), list(by('upcoming')), list(by('past'))])),
+        ]),
       ),
-    );
+    ));
   }
 }
 
@@ -89,14 +98,22 @@ class _TournamentCard extends StatelessWidget {
       final idx = rows.indexWhere((r) => r.team.name == ourName);
       if (idx >= 0) ourPos = '$ourName: #${idx + 1} ${context.tr('group')} $g';
     }
+    void open() => Navigator.push(context, MaterialPageRoute(builder: (_) => TournamentScreen(tournamentId: t.id)));
     return SwipeRow(
       borderRadius: BorderRadius.circular(R.card),
+      title: t.name,
+      subtitle: '${t.teams.length} ${context.tr('teams').toLowerCase()} · $fmt',
+      leading: Avatar(initialsOf(t.name), pic: PicRef.tournament(t.id), size: 40),
+      quick: [
+        QuickAction.open(context, open),
+        QuickAction.share(context, () => showTournamentShare(context, t)),
+      ],
       start: t.organiser ? SwipeAction.edit(context, () => renameTournament(context, t), label: context.tr('sw_rename')) : null,
       end: [
         if (s.canDelete(DeleteKind.tournament)) SwipeAction.delete(context, () => deleteTournament(context, t)),
       ],
       child: AppCard(
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TournamentScreen(tournamentId: t.id))),
+        onTap: open,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Avatar(initialsOf(t.name), pic: PicRef.tournament(t.id), size: 36),
@@ -129,7 +146,7 @@ Future<void> renameTournament(BuildContext context, Tournament t) async {
   final ok = await showAppSheet<bool>(
     context,
     Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(context.trr('sw_rename'), style: T.h2),
         const SizedBox(height: 12),
@@ -152,8 +169,9 @@ Future<void> deleteTournament(BuildContext context, Tournament t) async {
       title: context.trr('sw_del_tour_t'), body: context.trr('sw_del_tour_b', {'name': t.name}));
   if (!ok || !context.mounted) return;
   final s = context.read<AppState>();
-  for (final m in s.data.matches.where((m) => m.tournamentId == t.id && m.status == MatchStatus.upcoming).toList()) {
-    await s.deleteMatch(m);
-  }
-  await s.commitDelete(DeleteKind.tournament, t.id);
+  deleteWithUndo(context, DeleteKind.tournament, t.id, t.name, before: () async {
+    for (final m in s.data.matches.where((m) => m.tournamentId == t.id && m.status == MatchStatus.upcoming).toList()) {
+      await s.deleteMatch(m);
+    }
+  });
 }

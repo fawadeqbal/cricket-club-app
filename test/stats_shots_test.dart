@@ -5,6 +5,7 @@ library;
 
 import 'dart:io';
 
+import 'package:cricket_club/widgets/ds.dart';
 import 'package:cricket_club/data/app_state.dart';
 import 'package:cricket_club/main.dart';
 import 'package:cricket_club/screens/players/player_screens.dart';
@@ -55,7 +56,7 @@ void main() {
     testWidgets('player_$tab', (t) => shot(t, 'stats_player_$tab', (s) => PlayerProfileScreen(playerId: tab == 'bowling' ? second(s) : top(s)),
         height: 5200, then: (t) async {
           if (i > 0) {
-            await t.tap(find.byType(Tab).at(i));
+            await t.tap(find.byType(GreenTab).at(i));
             await t.pumpAndSettle();
           }
         }));

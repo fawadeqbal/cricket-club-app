@@ -4,6 +4,9 @@ name: cricket-relay
 
 services:
   mediamtx:
+    # Pin a tested version in .env (MEDIAMTX_VERSION=1.x.y) so a pull can't
+    # bring an untested MediaMTX in the middle of a season. The image has no
+    # shell, so it has no healthcheck; the worker's /health reports on it.
     image: bluenviron/mediamtx:${MEDIAMTX_VERSION:-latest}
     container_name: cricket-relay-mediamtx
     restart: unless-stopped
@@ -13,6 +16,8 @@ services:
       # WebRTC media. The WHIP request itself comes through Caddy on 443.
       - "8189:8189/udp"
       - "8189:8189/tcp"
+      # A drone's RTMP (DJI Fly: Live Streaming Platforms → RTMP).
+      - "1935:1935/tcp"
     networks: [global-proxy, relay]
     mem_limit: 256m
     logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
@@ -28,6 +33,14 @@ services:
       MEDIAMTX_RTSP: rtsp://cricket-relay-mediamtx:8554
     networks: [relay]
     mem_limit: 512m
+    # /health answers 503 when a loop hasn't finished a pass for 60 s. The
+    # worker also exits by itself after 120 s stuck, so restart brings it back.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
 
   # The always-on studio: mixes the camera, strip and cards and keeps one
@@ -45,6 +58,33 @@ services:
       MEDIAMTX_RTSP: rtsp://cricket-relay-mediamtx:8554
     networks: [relay]
     mem_limit: 1536m
+    # Each supervise pass touches /tmp/studio-heartbeat; older than 90 s means
+    # the loop is stuck. Supabase also alerts the admins (studio heartbeat).
+    healthcheck:
+      test: ["CMD", "node", "-e", "process.exit(Date.now() - require('fs').statSync('/tmp/studio-heartbeat').mtimeMs < 90000 ? 0 : 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+  # The accounts service: the only part that calls Facebook's Graph API for
+  # the relay's work (making, checking and ending videos, viewers, comments).
+  # Supabase queues the calls; while this is down, Supabase makes them itself.
+  accounts:
+    build: ./accounts
+    image: cricket-relay-accounts:latest
+    container_name: cricket-relay-accounts
+    restart: unless-stopped
+    env_file: .env
+    networks: [relay]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "node", "-e", "process.exit(Date.now() - require('fs').statSync('/tmp/accounts-heartbeat').mtimeMs < 60000 ? 0 : 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
 
 networks:

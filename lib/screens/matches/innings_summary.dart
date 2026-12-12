@@ -6,6 +6,7 @@ import '../../scoring/engine.dart';
 import '../../scoring/innings_facts.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../links.dart' show openPlayer, showPlayerPeek;
 
 /// One button on the bar under an [InningsSummary], such as "Undo ball" or
 /// "Start the chase". The [primary] one fills the rest of the row.
@@ -54,6 +55,10 @@ class InningsSummary extends StatelessWidget {
   /// Shows a share button in the hero (the PDF scorecard, a link...).
   final VoidCallback? onShare;
 
+  /// A tap on a batter or bowler opens their profile; a long press shows
+  /// their numbers. Off where the card is only a picture.
+  final bool playerLinks;
+
   const InningsSummary({
     super.key,
     required this.match,
@@ -68,6 +73,7 @@ class InningsSummary extends StatelessWidget {
     this.actions = const [],
     this.scrollable = true,
     this.topInset = false,
+    this.playerLinks = true,
     this.onShare,
   });
 
@@ -103,7 +109,7 @@ class InningsSummary extends StatelessWidget {
             child: Text(context.tr('yet_to_start'), style: T.sub, textAlign: TextAlign.center),
           )
         else
-          ...inningsTables(context, m, n),
+          ...inningsTables(context, m, n, links: playerLinks),
       ],
     ];
 
@@ -348,7 +354,7 @@ List<(String, String)> inningsFacts(BuildContext context, MatchRecord m, int n) 
 
 /// Batting, extras and total, bowling, fall of wickets and partnerships of
 /// innings [n].
-List<Widget> inningsTables(BuildContext context, MatchRecord m, int n) {
+List<Widget> inningsTables(BuildContext context, MatchRecord m, int n, {bool links = true}) {
   final i = m.inningsAt(n);
   final bpo = i.rules.ballsPerOver;
   final side = m.battingSide(n);
@@ -377,6 +383,8 @@ List<Widget> inningsTables(BuildContext context, MatchRecord m, int n) {
           }(),
       ],
       subtitles: [for (final id in i.battingOrder) dismissalText(i.batters[id]!, m.playerName)],
+      onRowTap: links ? (r) => openPlayer(context, i.battingOrder[r]) : null,
+      onRowLongPress: links ? (r) => showPlayerPeek(context, i.battingOrder[r]) : null,
     ),
     Container(
       color: Colors.white,
@@ -417,6 +425,8 @@ List<Widget> inningsTables(BuildContext context, MatchRecord m, int n) {
             ];
           }(),
       ],
+      onRowTap: links ? (r) => openPlayer(context, i.bowlingOrder[r]) : null,
+      onRowLongPress: links ? (r) => showPlayerPeek(context, i.bowlingOrder[r]) : null,
     ),
     if (i.fow.isNotEmpty) ...[
       SectionBand(context.tr('fall_wickets')),

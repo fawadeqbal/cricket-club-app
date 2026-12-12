@@ -6,6 +6,9 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide Snapshot;
 
+import '../services/deep_links.dart';
+import '../services/notifications.dart';
+import '../services/push.dart';
 import '../config/env.dart';
 import '../l10n/strings.dart' show translate;
 import '../live/sponsors.dart';
@@ -66,7 +69,10 @@ class AppState extends ChangeNotifier {
 
   Snapshot get data => _snap!;
   Club get club => data.club;
-  bool get isPro => club.isPro;
+  /// Pro features work: paid Pro, the trial, the grace days after paid Pro
+  /// ended, or a renewal the admin is still checking (as the server's
+  /// club_plan() decides).
+  bool get isPro => club.isPro || graceUntil != null || keptForReview;
   bool get isUrdu => lang == 'ur';
   bool get connected => repo?.isRemote ?? false;
 
@@ -92,7 +98,13 @@ class AppState extends ChangeNotifier {
     );
     final p = await SharedPreferences.getInstance();
     lang = p.getString('lang') ?? 'en';
+    unawaited(Push.instance.start(lang));
+    DeepLinks.instance.pending.removeListener(_inviteBeforeClub);
+    DeepLinks.instance.pending.addListener(_inviteBeforeClub);
+    _inviteBeforeClub(); // a link that opened the app
     signInAlertsOn = p.getBool('signin_alerts') ?? true;
+    savedPromo = p.getString(_kSavedPromo) ?? '';
+    planReminders = p.getBool(_kPlanReminders) ?? true;
     await Env.load();
     try {
       if (Env.hasSupabase) {
@@ -149,6 +161,9 @@ class AppState extends ChangeNotifier {
     }
     stage = Stage.ready;
     notifyListeners();
+    unawaited(NotificationCenter.instance.attach(this));
+    // The first time on this phone the app asks to allow alerts.
+    if (r is SupabaseRepository) unawaited(Push.instance.askFirstTime());
     if (r is SupabaseRepository) {
       _backfillCards();
       _refreshInBackground();
@@ -313,9 +328,86 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> createClub(String name, String city, String owner) async {
+  /// Makes a club and opens it. [inviteCode]: the code of the club that
+  /// invited it, already checked. Saving it can still fail (the code was
+  /// used up a second ago, no internet): the club is made anyway and the
+  /// reason is returned, to show. The code can be added later in
+  /// Subscription.
+  Future<String?> createClub(String name, String city, String owner, {String inviteCode = ''}) async {
     final id = await SupabaseAuth.createClub(name, city, owner);
     await openClub(id);
+    if (inviteCode.trim().isEmpty) return null;
+    try {
+      await repo!.setClubReferrer(inviteCode);
+      unawaited(refreshBilling());
+      return null;
+    } catch (e) {
+      return '$e';
+    }
+  }
+
+  /// What a code typed while making a club is.
+  Future<SignupCode> checkSignupCode(String code) => signupCodeCheck(code);
+
+  /// Stands in for the server in tests.
+  @visibleForTesting
+  static Future<SignupCode> Function(String) signupCodeCheck = SupabaseAuth.checkSignupCode;
+
+  /// Saves who invited the open club (from Subscription, before the first
+  /// payment).
+  Future<SignupCode> addInviteCode(String code) async {
+    final r = await repo!.setClubReferrer(code);
+    await refreshBilling();
+    return r;
+  }
+
+  // ------------------------------------------------- saved promo code
+
+  static const _kSavedPromo = 'promo.saved';
+  static const _kPlanReminders = 'plan.reminders';
+
+  /// An invite link (/invite/?c=CODE) opened while no club is open: the
+  /// code goes to Create a new club. With a club open the shell handles it.
+  void _inviteBeforeClub() {
+    final t = DeepLinks.instance.pending.value;
+    if (t is! InviteTarget || stage == Stage.ready) return;
+    DeepLinks.instance.pending.value = null;
+    setPendingInviteCode(t.code);
+  }
+
+  /// An invite code that came with a link (/invite/?c=CODE): Create a new
+  /// club starts with it filled in.
+  String pendingInviteCode = '';
+
+  void setPendingInviteCode(String code) {
+    pendingInviteCode = code.trim().toUpperCase();
+    notifyListeners();
+  }
+
+  /// A promo code typed while making the club, kept on this phone and
+  /// filled in at checkout.
+  String savedPromo = '';
+
+  Future<void> savePromo(String code) async {
+    savedPromo = code.trim().toUpperCase();
+    final p = await SharedPreferences.getInstance();
+    if (savedPromo.isEmpty) {
+      await p.remove(_kSavedPromo);
+    } else {
+      await p.setString(_kSavedPromo, savedPromo);
+    }
+    notifyListeners();
+  }
+
+  /// Show "trial ends", "Pro ends" and "pay now" banners (a setting on this
+  /// phone, under Manage plan).
+  bool planReminders = true;
+
+  Future<void> setPlanReminders(bool on) async {
+    planReminders = on;
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kPlanReminders, on);
+    notifyListeners();
   }
 
   Future<void> joinClub(String code, String name, String phone) async {
@@ -338,7 +430,9 @@ class AppState extends ChangeNotifier {
     _beat?.cancel();
     _beat = null;
     signInAlerts = const [];
+    unawaited(NotificationCenter.instance.detach());
     if (supabaseReady && SupabaseAuth.user != null) {
+      if (!signedOutElsewhere) await Push.instance.unregister();
       if (!signedOutElsewhere) {
         try {
           await security?.noteSignOut().timeout(const Duration(seconds: 5));
@@ -439,6 +533,7 @@ class AppState extends ChangeNotifier {
     lang = l;
     final p = await SharedPreferences.getInstance();
     await p.setString('lang', l);
+    unawaited(Push.instance.makeChannels(l));
     notifyListeners();
   }
 
@@ -560,6 +655,36 @@ class AppState extends ChangeNotifier {
     return _after(repo!.saveGoal(g));
   }
 
+  /// I'm playing / Can't make it from a match reminder: the signed-in
+  /// person's own answer, on their member row in this club.
+  Future<bool> answerAvailability(String matchId, String answer) async {
+    final m = data.matches.where((x) => x.id == matchId).firstOrNull;
+    if (m == null || !{'yes', 'no', 'maybe'}.contains(answer)) return false;
+    try {
+      final memberId = await _myMemberId();
+      if (memberId == null) return false;
+      m.availability[memberId] = answer;
+      await saveMatch(m);
+      return true;
+    } catch (e) {
+      debugPrint('availability answer: $e');
+      return false;
+    }
+  }
+
+  Future<String?> _myMemberId() async {
+    if (repo is! SupabaseRepository) return null;
+    final uid = Supabase.instance.client.auth.currentUser?.id;
+    if (uid == null) return null;
+    final row = await Supabase.instance.client
+        .from('club_members')
+        .select('id')
+        .eq('club_id', club.id)
+        .eq('profile_id', uid)
+        .maybeSingle();
+    return row?['id'] as String?;
+  }
+
   Future<void> saveMatch(MatchRecord m) async {
     _upsert(data.matches, m, (x) => x.id);
     _refreshMatchCard(m);
@@ -617,6 +742,10 @@ class AppState extends ChangeNotifier {
       debugPrint('public card for tournament ${t.id} failed: $e');
     }
   }
+
+  /// Takes a match off every list while its Undo shows; nothing is
+  /// deleted until [deleteMatch]. Returns what puts it back.
+  VoidCallback hideMatch(String id) => _hide(data.matches, id, (x) => x.id);
 
   Future<void> deleteMatch(MatchRecord m) {
     data.matches.removeWhere((x) => x.id == m.id);
@@ -701,9 +830,45 @@ class AppState extends ChangeNotifier {
     resolveBracket(t);
     _upsert(data.tournaments, t, (x) => x.id);
     _refreshTournamentCard(t);
+    final added = _clubTeamsFor(t);
     final synced = _syncFixtureMatches(t);
     notifyListeners();
-    return _after(Future.wait([repo!.saveTournament(t), for (final m in synced) repo!.saveMatch(m)]));
+    return _after(Future.wait([
+      for (final x in added) repo!.saveTeam(x),
+      repo!.saveTournament(t),
+      for (final m in synced) repo!.saveMatch(m),
+    ]));
+  }
+
+  /// Every tournament team is also one of the club's teams, so it can be
+  /// picked for any later match and its squad and stats build up over time.
+  /// Adds the teams the club doesn't have yet (matched by name) and returns them.
+  List<Team> _clubTeamsFor(Tournament t) {
+    final have = {for (final x in data.teams) x.name.trim().toLowerCase()};
+    final out = <Team>[];
+    for (final tm in t.teams) {
+      final name = tm.name.trim();
+      if (name.isEmpty || !have.add(name.toLowerCase())) continue;
+      final x = Team(id: newId(), name: name, color: teamColors[data.teams.length % teamColors.length]);
+      data.teams.add(x);
+      out.add(x);
+    }
+    return out;
+  }
+
+  /// A tournament team was renamed (usually a typo fix). The club team made
+  /// for the old name follows, as long as it has no players or matches yet
+  /// and the new name isn't taken; otherwise the old team is left alone.
+  Future<void> renameUnusedTeam(String from, String to) async {
+    final old = teams.where((x) => !x.isOwn && x.name.trim().toLowerCase() == from.trim().toLowerCase()).firstOrNull;
+    if (old == null || to.trim().isEmpty) return;
+    if (teams.any((x) => x.id != old.id && x.name.trim().toLowerCase() == to.trim().toLowerCase())) return;
+    if (data.players.any((p) => p.teamId == old.id)) return;
+    if (data.matches.any((m) => m.teamAId == old.id || m.teamBId == old.id)) return;
+    old
+      ..name = to.trim()
+      ..shortName = shortNameOf(to.trim());
+    await saveTeam(old);
   }
 
   /// Scheduled matches made for a tournament fixture follow it: its date,
@@ -968,6 +1133,55 @@ class AppState extends ChangeNotifier {
 
   PaymentRequest? get pendingPayment => payments.where((p) => p.pending).firstOrNull;
 
+  /// Paid Pro ended but still works until this day (the grace period), or
+  /// null.
+  DateTime? get graceUntil {
+    final c = club;
+    final end = c.planExpiresAt;
+    if (c.plan != Plan.pro || end == null || c.inTrial) return null;
+    final now = DateTime.now();
+    if (end.isAfter(now)) return null;
+    final g = end.add(Duration(days: proPlan.graceDays));
+    return g.isAfter(now) ? g : null;
+  }
+
+  /// Paid Pro ended, but a renewal is waiting for the admin: Pro stays on
+  /// (for up to 14 days after it ended).
+  bool get keptForReview {
+    final c = club;
+    final end = c.planExpiresAt;
+    if (c.plan != Plan.pro || end == null || pendingPayment == null) return false;
+    final now = DateTime.now();
+    return end.isBefore(now) && end.isAfter(now.subtract(const Duration(days: 14)));
+  }
+
+  /// What the plan needs from the club now, for the Home banner and the
+  /// plan card. Null when nothing is due.
+  PlanAlert? get planAlert {
+    final c = club;
+    final now = DateTime.now();
+    int daysTo(DateTime d) => d.difference(now).inHours <= 0 ? 0 : (d.difference(now).inHours / 24).ceil();
+    if (pendingPayment != null) return null;
+    if (c.paidPro && c.planExpiresAt != null && daysTo(c.planExpiresAt!) <= 7) {
+      return PlanAlert(PlanAlertKind.proEnding, c.planExpiresAt!, daysTo(c.planExpiresAt!));
+    }
+    final g = graceUntil;
+    if (g != null) return PlanAlert(PlanAlertKind.grace, g, daysTo(g));
+    if (c.inTrial && daysTo(c.trialEndsAt!) <= 2) {
+      return PlanAlert(PlanAlertKind.trialEnding, c.trialEndsAt!, daysTo(c.trialEndsAt!));
+    }
+    if (!isPro && c.plan == Plan.pro && c.planExpiresAt != null &&
+        c.planExpiresAt!.isAfter(now.subtract(const Duration(days: 14)))) {
+      return PlanAlert(PlanAlertKind.ended, c.planExpiresAt!, 0);
+    }
+    return null;
+  }
+
+  /// Trial, free days, rewards and admin changes (payments are in
+  /// [payments]); loaded with [refreshBilling].
+  List<BillingEvent> billingHistory = const [];
+  ReferralInfo? referrals;
+
   Future<void> _loadCachedPlans() async {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString('plans.v1');
@@ -995,6 +1209,14 @@ class AppState extends ChangeNotifier {
       if (pl != null && pl.containsKey('free') && pl.containsKey('pro')) plans = pl;
       if (pay != null) payInfo = pay;
       payments = pays;
+      try {
+        final (h, ref) = await (r.loadBillingHistory(), r.loadReferrals()).wait;
+        billingHistory = h;
+        referrals = ref ?? referrals;
+      } catch (e) {
+        // Older servers have no history yet; the payments still show.
+        debugPrint('billing history: $e');
+      }
       if (c != null && _snap != null) _snap!.club = c;
       final p = await SharedPreferences.getInstance();
       await p.setString(
@@ -1024,6 +1246,7 @@ class AppState extends ChangeNotifier {
     required String payerNumber,
     required List<int> receipt,
     required String receiptExt,
+    String code = '',
   }) async {
     await repo!.submitPayment(
       period: period,
@@ -1032,8 +1255,21 @@ class AppState extends ChangeNotifier {
       payerNumber: payerNumber,
       receipt: receipt,
       receiptExt: receiptExt,
+      code: code,
     );
     payments = await repo!.loadPayments();
+    notifyListeners();
+  }
+
+  /// What Pro costs for [period] with [code]; throws with the reason when
+  /// the code can't be used.
+  Future<ProQuote> quotePro(String period, [String code = '']) => repo!.quotePro(period, code, proPlan);
+
+  /// Uses a free-days code: Pro turns on straight away.
+  Future<void> redeemPromoDays(String code) async {
+    final c = await repo!.redeemPromoDays(code);
+    if (c != null && _snap != null) _snap!.club = c;
+    await refreshBilling();
     notifyListeners();
   }
 
@@ -1159,4 +1395,15 @@ class AppState extends ChangeNotifier {
             m.startsAt.month == now.month)
         .length;
   }
+}
+
+enum PlanAlertKind { trialEnding, proEnding, grace, ended }
+
+/// Something about the plan to tell the club: [at] is when it happens (the
+/// end of the trial, of Pro, of the grace days), [days] how many are left.
+class PlanAlert {
+  final PlanAlertKind kind;
+  final DateTime at;
+  final int days;
+  const PlanAlert(this.kind, this.at, this.days);
 }

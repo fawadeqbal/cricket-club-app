@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../links.dart' show showPlayerPeek;
 import '../../data/app_state.dart';
 import '../../data/seed.dart' show newId;
 import '../../l10n/strings.dart';
@@ -138,7 +139,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
       context,
       StatefulBuilder(
         builder: (context, set) => Padding(
-          padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(context.tr('change_overs'), style: T.h2),
             const SizedBox(height: 4),
@@ -195,18 +196,10 @@ class _TournamentScreenState extends State<TournamentScreen> {
               ),
             ]),
             actions: [
-              IconButton(
-                tooltip: context.tr('share_link'),
-                icon: const Icon(Icons.link),
-                onPressed: () => showTournamentShare(context, t),
-              ),
-              IconButton(
-                tooltip: context.tr('fixtures_pdf'),
-                icon: const Icon(Icons.picture_as_pdf_outlined),
-                onPressed: t.fixtures.isEmpty ? null : () => _sharePdf(s, t),
-              ),
               AppMenuButton<String>(
                 onSelected: (v) => switch (v) {
+                  'link' => showTournamentShare(context, t),
+                  'pdf' => _sharePdf(s, t),
                   'report' => _push(TournamentReportScreen(tournamentId: t.id)),
                   'awards' => _push(TournamentAwardsScreen(tournamentId: t.id)),
                   'stages' => _push(StagesScreen(tournamentId: t.id)),
@@ -227,6 +220,12 @@ class _TournamentScreenState extends State<TournamentScreen> {
                   AppMenuItem(
                       value: 'report', icon: Icons.summarize_outlined, label: context.tr('tournament_report'), dividerAbove: t.organiser),
                   AppMenuItem(value: 'awards', icon: Icons.emoji_events_outlined, label: context.tr('tournament_awards')),
+                  AppMenuItem(value: 'link', icon: Icons.link, label: context.tr('share_link'), dividerAbove: true),
+                  AppMenuItem(
+                      value: 'pdf',
+                      icon: Icons.picture_as_pdf_outlined,
+                      label: context.tr('fixtures_pdf'),
+                      enabled: t.fixtures.isNotEmpty),
                   if (t.organiser && t.open && allDone)
                     AppMenuItem(
                         value: 'finish',
@@ -485,7 +484,11 @@ class _TournamentScreenState extends State<TournamentScreen> {
       t,
       f,
       borderRadius: BorderRadius.circular(R.card + 2),
-      child: StandardMatchCard(data: data, onTap: () => openFixture(context, t, f)),
+      child: StandardMatchCard(
+        data: data.copyWith(matchId: f.matchId),
+        onTap: () => openFixture(context, t, f),
+        onLongPress: () => openFixture(context, t, f),
+      ),
     );
   }
 
@@ -540,7 +543,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
               const IconCircle(Icons.account_tree_outlined),
               const SizedBox(width: 12),
               Expanded(child: Text(context.tr('knockout_bracket'), style: T.title)),
-              if (!s.can('brackets')) const StatusBadge.pro() else const Icon(Icons.chevron_right),
+              if (!s.can('brackets')) const ProTag(feature: 'brackets') else const Icon(Icons.chevron_right),
             ]),
           ),
         ),
@@ -588,6 +591,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
               subtitle: s.teamNameOf(p.playerId),
               trailing: Text(value(p), style: T.grotesk(15, 700, C.ink)),
               onTap: () => open(PlayerProfileScreen(playerId: p.playerId)),
+              onLongPress: () => showPlayerPeek(context, p.playerId),
             ),
       ]);
     }

@@ -9,6 +9,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import 'fee_ui.dart';
 import '../../widgets/tap_guard.dart';
 
@@ -169,6 +170,8 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
     );
     await s.saveEntry(e);
     if (!mounted) return;
+    showSavedTick(context,
+        label: translate(s.lang, 'mo_saved'), sub: '${signedPkr(e.isIn ? e.amount : -e.amount)} · ${e.partyName}');
     if (widget.existing != null) {
       Navigator.pop(context);
       return;
@@ -177,6 +180,7 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
     Navigator.pop(context);
     messenger.showSnackBar(SnackBar(
       content: Text(translate(s.lang, 'entry_saved')),
+      persist: false,
       action: SnackBarAction(
         label: translate(s.lang, 'undo'),
         onPressed: () => s.voidEntry(e, 'Undone right after saving'),
@@ -330,7 +334,7 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
         const SizedBox(height: 16),
         FieldBlock(label: context.tr('note'), child: TextField(controller: note)),
         const SizedBox(height: 24),
-        FilledButton(onPressed: _save, child: Text(context.tr('save_entry'))),
+        BusyButton(onPressed: _save, label: context.tr('save_entry')),
       ]),
     );
   }

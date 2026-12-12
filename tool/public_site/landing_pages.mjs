@@ -12,7 +12,7 @@
 // Download buttons carry data-b="<slug>_hero" / "<slug>_bottom" for the site's
 // button counter.
 
-export const UPDATED = '2026-12-11';
+export const UPDATED = '2026-12-12';
 
 export const LANDING = [
   {
@@ -22,15 +22,15 @@ export const LANDING = [
     en: {
       nav: 'Cricket scoring app',
       title: 'Free Cricket Scoring App for Android · Club Manager',
-      description: 'Score cricket matches ball by ball on your phone, free. Proper scorecards, extras, run outs and super overs, works with no signal, and fans follow live on a link. In English and Urdu.',
-      keywords: 'cricket scoring app, cricket scorer app, free cricket scoring app, cricket score app Android, ball by ball scoring, cricket scorecard app Pakistan',
+      description: 'A free digital cricket scorebook: score matches ball by ball on your phone. Proper scorecards, extras, run outs and super overs, works with no signal, and fans follow live on a link. In English and Urdu.',
+      keywords: 'cricket scoring app, cricket scorer app, free cricket scoring app, digital cricket scorebook, live cricket score tracker, cricket team scoring app, cricket score app Android, ball by ball scoring, cricket scorecard app Pakistan',
       eyebrow: 'Cricket scoring app',
       h1: 'The free cricket scoring app anyone at the ground can use',
-      lede: 'Throw away the paper scorebook. Tap what happens on big buttons and Club Manager keeps the strike, overs, extras and partnerships, with a proper scorecard at the end. Fans follow every ball on a link.',
+      lede: 'A digital cricket scorebook that replaces the paper one. Tap what happens on big buttons and Club Manager keeps the strike, overs, extras and partnerships, with a proper scorecard at the end. Fans follow every ball on a link.',
       imgAlt: ['Scoring Lions vs Eagles at 136/2, with the batters, this over and the run keypad', 'Player stats built from every scored match'],
       blocks: [
         { h: 'Ball-by-ball scoring that gets the scorecard right', p: 'Hand the phone to whoever is free. The app follows the MCC Laws, so totals, strike and overs are always right, and undo fixes any ball without breaking the card.', ticks: ['Wides, no balls, free hits, byes, leg byes, run outs and penalty runs', 'Playing XI, toss, captain and keeper, with a prompt for the next batter and bowler', 'Super overs, retirements and "last man bats" for tape-ball cricket', 'T20, T10, 50 overs or any number of overs you choose'] },
-        { h: 'No signal at the ground? Keep scoring', p: 'Every ball is saved on the phone first. When the signal comes back, the score catches up and the live link moves on by itself.', ticks: ['Works fully offline', 'Live score link for WhatsApp, no app needed to watch', 'Scorecard as a PDF for the group (Pro)', 'Every run and wicket goes into each player\'s record'] },
+        { h: 'No signal at the ground? Keep scoring', p: 'Every ball is saved on the phone first. When the signal comes back, the score catches up and the live score tracker link moves on by itself, so the whole team follows along.', ticks: ['Works fully offline', 'Live score link for WhatsApp, no app needed to watch', 'Scorecard as a PDF for the group (Pro)', 'Every run and wicket goes into each player\'s record'] },
       ],
       faqs: [
         ['Is Club Manager a free cricket scoring app?', 'Yes. Scoring, scorecards and live links are free. Small clubs can use the Free plan for good; Pro adds things like Facebook Live, unlimited matches and career stats.'],

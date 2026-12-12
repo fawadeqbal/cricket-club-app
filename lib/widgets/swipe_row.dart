@@ -7,6 +7,9 @@ import '../data/repository.dart';
 import '../l10n/strings.dart';
 import '../theme/tokens.dart';
 import 'ds.dart';
+import 'touch.dart';
+
+export 'touch.dart' show QuickAction, showQuickActions, Haptic, PressScale, TapZone;
 
 /// One button behind a row, shown when the row is swiped.
 class SwipeAction {
@@ -41,6 +44,10 @@ class SwipeAction {
 /// [end], usually Delete with More beside it. A long swipe runs the outer
 /// button. In Urdu the sides swap with the text. Only one row is open at a
 /// time, and a tap on an open row closes it.
+///
+/// A long press on the row opens the same actions as a sheet, headed by
+/// [title], with [quick] (Open, Share) first. So a person who never swipes
+/// still finds Edit and Delete.
 class SwipeRow extends StatefulWidget {
   final Widget child;
   final SwipeAction? start;
@@ -49,12 +56,28 @@ class SwipeRow extends StatefulWidget {
   /// Rounds the buttons to match a card. Rows inside a [ListGroup] are square.
   final BorderRadius borderRadius;
 
+  /// The name at the top of the long-press sheet.
+  final String? title;
+  final String? subtitle;
+  final Widget? leading;
+
+  /// Rows on the long-press sheet before the swipe actions: Open, Share.
+  final List<QuickAction> quick;
+
+  /// Off where the row's own long press does something else.
+  final bool longPress;
+
   const SwipeRow({
     super.key,
     required this.child,
     this.start,
     this.end = const [],
     this.borderRadius = BorderRadius.zero,
+    this.title,
+    this.subtitle,
+    this.leading,
+    this.quick = const [],
+    this.longPress = true,
   });
 
   /// The row that is open now, so opening another closes it.
@@ -169,12 +192,14 @@ class _SwipeRowState extends State<SwipeRow> with SingleTickerProviderStateMixin
                 opacity: ((width - 48) / 28).clamp(0.0, 1.0),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Text(a.label,
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: T.inter(12, 600, Colors.white)),
+                  child: Text(
+                    a.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: T.inter(12, 600, Colors.white),
+                  ),
                 ),
               ),
             ],
@@ -184,10 +209,38 @@ class _SwipeRowState extends State<SwipeRow> with SingleTickerProviderStateMixin
     ),
   );
 
+  /// Every action the row has, as a sheet: [SwipeRow.quick], then the
+  /// swipe buttons with Delete last.
+  void _quick() {
+    SwipeRow.closeAll();
+    final swipe = [?widget.start, ...widget.end];
+    swipe.sort((a, b) => (a.color == C.danger ? 1 : 0).compareTo(b.color == C.danger ? 1 : 0));
+    showQuickActions(
+      context,
+      title: widget.title,
+      subtitle: widget.subtitle,
+      leading: widget.leading,
+      actions: [
+        ...widget.quick,
+        for (final a in swipe) QuickAction(icon: a.icon, label: a.label, onTap: a.onTap, danger: a.color == C.danger),
+      ],
+    );
+  }
+
+  bool get _hasQuick => widget.longPress && (widget.quick.isNotEmpty || widget.start != null || widget.end.isNotEmpty);
+
   @override
   Widget build(BuildContext context) {
-    if (widget.start == null && widget.end.isEmpty) return widget.child;
+    if (widget.start == null && widget.end.isEmpty) {
+      if (!_hasQuick) return widget.child;
+      return GestureDetector(onLongPress: _quick, child: widget.child);
+    }
     final br = widget.borderRadius;
+    // On a card the whole row is clipped to the card's rounded shape, and
+    // the buttons reach a corner's width under the card, so no gap or
+    // notch shows where the card's corner meets the button.
+    final card = br != BorderRadius.zero;
+    final tuck = card ? br.topRight.x : 0.0;
     return LayoutBuilder(
       builder: (context, box) {
         _width = box.maxWidth;
@@ -197,10 +250,12 @@ class _SwipeRowState extends State<SwipeRow> with SingleTickerProviderStateMixin
           // The start button grows with the swipe, so a long swipe fills the row.
           behind = Align(
             alignment: AlignmentDirectional.centerStart,
-            child: _button(
-              widget.start!,
-              open,
-              BorderRadiusDirectional.horizontal(start: br.topLeft).resolve(Directionality.of(context)),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _button(widget.start!, open, BorderRadius.zero),
+                if (tuck > 0) Container(width: tuck, color: widget.start!.color),
+              ],
             ),
           );
         } else if (_dx < 0) {
@@ -211,15 +266,12 @@ class _SwipeRowState extends State<SwipeRow> with SingleTickerProviderStateMixin
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (tuck > 0) Container(width: tuck, color: (_passed ? widget.end.last : widget.end.first).color),
                 for (var i = 0; i < widget.end.length; i++)
                   if (i < widget.end.length - 1)
                     if (!_passed) _button(widget.end[i], each, BorderRadius.zero) else const SizedBox.shrink()
                   else
-                    _button(
-                      widget.end[i],
-                      outer,
-                      BorderRadiusDirectional.horizontal(end: br.topRight).resolve(Directionality.of(context)),
-                    ),
+                    _button(widget.end[i], outer, BorderRadius.zero),
               ],
             ),
           );
@@ -228,41 +280,65 @@ class _SwipeRowState extends State<SwipeRow> with SingleTickerProviderStateMixin
         }
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
+          onLongPress: _hasQuick && _dx == 0 ? _quick : null,
           onHorizontalDragUpdate: _drag,
           onHorizontalDragEnd: _release,
-          child: Stack(
-            children: [
-              Positioned.fill(child: behind),
-              Transform.translate(
-                offset: Offset(_rtl ? -_dx : _dx, 0),
-                child: _dx == 0
-                    ? widget.child
-                    : GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => _to(0),
-                        child: AbsorbPointer(child: widget.child),
-                      ),
-              ),
-            ],
+          child: _clip(
+            br,
+            Stack(
+              children: [
+                Positioned.fill(child: behind),
+                Transform.translate(
+                  offset: Offset(_rtl ? -_dx : _dx, 0),
+                  child: _dx == 0
+                      ? widget.child
+                      : GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _to(0),
+                          child: AbsorbPointer(child: widget.child),
+                        ),
+                ),
+              ],
+            ),
           ),
         );
       },
     );
   }
+
+  static Widget _clip(BorderRadius r, Widget child) =>
+      r == BorderRadius.zero ? child : ClipRRect(borderRadius: r, child: child);
 }
 
 /// Deletes a row at once and shows Undo for five seconds. The delete is
 /// saved only when the Undo goes away, so Undo leaves nothing behind.
-void deleteWithUndo(BuildContext context, DeleteKind kind, String id, String name) {
+void deleteWithUndo(BuildContext context, DeleteKind kind, String id, String name, {Future<void> Function()? before}) {
+  final s = context.read<AppState>();
+  undoable(
+    context,
+    translate(s.lang, 'sw_deleted', {'name': name}),
+    hide: () => s.hideRow(kind, id),
+    commit: () async {
+      if (before != null) await before();
+      await s.commitDelete(kind, id);
+    },
+  );
+}
+
+/// The one Undo for the whole app: [hide] takes the thing away on the
+/// phone at once and gives back what puts it back; [commit] runs only when
+/// the five-second Undo goes away without being pressed.
+void undoable(BuildContext context, String message,
+    {required VoidCallback Function() hide, required Future<void> Function() commit}) {
   final s = context.read<AppState>();
   final messenger = ScaffoldMessenger.of(context);
-  final restore = s.hideRow(kind, id);
+  final restore = hide();
   var undone = false;
   messenger.hideCurrentSnackBar();
   messenger
       .showSnackBar(
         SnackBar(
-          content: Text(translate(s.lang, 'sw_deleted', {'name': name})),
+          content: Text(message),
           duration: const Duration(seconds: 5),
           // Goes by itself even with its Undo button, so the delete is saved.
           persist: false,
@@ -277,7 +353,7 @@ void deleteWithUndo(BuildContext context, DeleteKind kind, String id, String nam
       )
       .closed
       .then((_) {
-        if (!undone) s.commitDelete(kind, id);
+        if (!undone) commit();
       });
 }
 

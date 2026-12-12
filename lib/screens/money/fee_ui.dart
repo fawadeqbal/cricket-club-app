@@ -10,6 +10,7 @@ import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import 'add_entry_screen.dart';
+import '../../widgets/touch.dart' show withTick;
 
 // ------------------------------------------------------------------ words
 
@@ -882,7 +883,7 @@ class _AdmissionSheetState extends State<AdmissionSheet> {
             title: Text(context.tr('waive_admission'), style: T.title),
             subtitle: Text(context.tr('waive_sub', {'name': first}), style: T.sub),
             value: waived,
-            onChanged: (v) => setState(() => waived = v),
+            onChanged: withTick((v) => setState(() => waived = v)),
           ),
           const SizedBox(height: 8),
           _Note(

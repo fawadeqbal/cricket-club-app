@@ -78,7 +78,7 @@ void main() {
 
     await t.tap(find.byIcon(Icons.more_vert));
     await t.pumpAndSettle();
-    await t.tap(find.text('Go live on Facebook'));
+    await t.tap(find.text('Go live'));
     await t.pumpAndSettle();
     expect(find.text('Starts now'), findsOneWidget);
     expect(find.text('Go live now'), findsOneWidget);
@@ -152,7 +152,9 @@ void main() {
     await t.tap(find.text('Manage'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
-    expect(find.text('Live on 3 places'), findsOneWidget);
+    // The club website and the three Facebook places.
+    expect(find.text('Live on 4 places'), findsOneWidget);
+    expect(find.text('Club website'), findsWidgets);
     check(t, 'manage');
     final retry = find.byKey(const ValueKey('places_retry'));
     await t.ensureVisible(retry);
@@ -173,7 +175,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byIcon(Icons.more_vert));
     await t.pumpAndSettle();
-    await t.tap(find.text('Go live on Facebook'));
+    await t.tap(find.text('Go live'));
     await t.pumpAndSettle();
     // Picked last time, but it can't go live: it will be skipped.
     expect(find.textContaining('Model Town Strikers can\'t go live.'), findsOneWidget);

@@ -13,6 +13,7 @@ import '../../scoring/engine.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import 'stream_graphics.dart';
+import '../../widgets/touch.dart' show withTick;
 
 /// The big stream panel over the keypad, while a camera streams the match.
 ///
@@ -1014,7 +1015,7 @@ class AutoShowSheet extends StatelessWidget {
           title: Text(title, style: T.inter(14.5, 500, C.ink)),
           subtitle: sub == null ? null : Text(sub, style: T.inter(11.5, 400, C.muted)),
           value: on,
-          onChanged: onChanged,
+          onChanged: withTick(onChanged),
         ),
       );
 }

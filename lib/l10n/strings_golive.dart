@@ -1,9 +1,19 @@
-/// Strings for the one Go live flow: the Live on Facebook card, its pickers
+/// Strings for the one Go live flow: the Live stream card, its pickers
 /// (where, who can watch, the post, who films), each place's status, and
 /// the videos after the match. `translate()` checks this table too.
 const Map<String, Map<String, String>> goLiveStrings = {
   'en': {
     // The card
+    'gl_card_title': 'Live stream',
+    'gl_goes_to': 'Goes live on',
+    'gl_website': 'Club website',
+    'gl_website_sub': 'Always on: your club\'s live page',
+    'gl_st_web_live': 'Live on the club page',
+    'gl_st_web_retry': 'Not sending yet, trying again',
+    'gl_facebook': 'Facebook',
+    'gl_no_fb': 'Connect a Facebook page or profile to go live there too.',
+    'gl_tap_start_web':
+        'Tap Start and the match goes live on the club website.',
     'gl_starts_now': 'Starts now',
     'gl_setup_sub': 'Connect a page or profile once',
     'gl_setup': 'Set up',
@@ -25,7 +35,8 @@ const Map<String, Map<String, String>> goLiveStrings = {
     'gl_pick': 'Pick where it goes live',
     // Where should it go live?
     'gl_where': 'Where should it go live?',
-    'gl_where_sub': 'Pick up to 3. Each one gets its own post.',
+    'gl_where_sub':
+        'The club website is always on. Add up to 3 Facebook pages or profiles.',
     'gl_main': 'MAIN',
     'gl_cant': 'CAN\'T',
     'gl_page_n': 'Page · {n} followers',
@@ -33,7 +44,7 @@ const Map<String, Map<String, String>> goLiveStrings = {
     'gl_why_followers': 'Needs 100 followers, has {n}',
     'gl_why_followers0': 'Needs 100 followers',
     'gl_why_age': 'The account must be 60 days old',
-    'gl_why_expired': 'Connect it again in More › Facebook live',
+    'gl_why_expired': 'Connect it again in More › Live settings',
     'gl_why_refused': 'Facebook turned it down',
     'gl_check_again': 'Check again',
     'gl_check_ok': 'Facebook says it can go live now.',
@@ -126,6 +137,15 @@ const Map<String, Map<String, String>> goLiveStrings = {
     'gl_tip_go': 'Continue to Facebook',
   },
   'ur': {
+    'gl_card_title': 'لائیو اسٹریم',
+    'gl_goes_to': 'یہاں لائیو ہو گا',
+    'gl_website': 'کلب ویب سائٹ',
+    'gl_website_sub': 'ہمیشہ آن: آپ کے کلب کا لائیو صفحہ',
+    'gl_st_web_live': 'کلب پیج پر لائیو',
+    'gl_st_web_retry': 'ابھی نہیں جا رہا، دوبارہ کوشش جاری',
+    'gl_facebook': 'فیس بک',
+    'gl_no_fb': 'وہاں بھی لائیو کرنے کے لیے فیس بک پیج یا پروفائل جوڑیں۔',
+    'gl_tap_start_web': 'شروع دبائیں اور میچ کلب ویب سائٹ پر لائیو ہو جائے گا۔',
     'gl_starts_now': 'ابھی شروع',
     'gl_setup_sub': 'ایک بار پیج یا پروفائل جوڑیں',
     'gl_setup': 'سیٹ اپ',
@@ -146,7 +166,8 @@ const Map<String, Map<String, String>> goLiveStrings = {
     'gl_none_can': 'آپ کی چنی ہوئی جگہوں میں سے کوئی ابھی لائیو نہیں ہو سکتی۔',
     'gl_pick': 'چنیں کہ کہاں لائیو ہو',
     'gl_where': 'کہاں لائیو کریں؟',
-    'gl_where_sub': '3 تک چنیں۔ ہر ایک کی اپنی پوسٹ بنے گی۔',
+    'gl_where_sub':
+        'کلب ویب سائٹ ہمیشہ آن ہے۔ 3 تک فیس بک پیج یا پروفائل شامل کریں۔',
     'gl_main': 'مین',
     'gl_cant': 'نہیں ہو سکتا',
     'gl_page_n': 'پیج · {n} فالوورز',
@@ -154,7 +175,7 @@ const Map<String, Map<String, String>> goLiveStrings = {
     'gl_why_followers': '100 فالوورز چاہئیں، ابھی {n} ہیں',
     'gl_why_followers0': '100 فالوورز چاہئیں',
     'gl_why_age': 'اکاؤنٹ کم از کم 60 دن پرانا ہونا چاہیے',
-    'gl_why_expired': 'مزید › فیس بک لائیو میں دوبارہ جوڑیں',
+    'gl_why_expired': 'مزید › لائیو سیٹنگز میں دوبارہ جوڑیں',
     'gl_why_refused': 'فیس بک نے انکار کر دیا',
     'gl_check_again': 'دوبارہ چیک کریں',
     'gl_check_ok': 'فیس بک کے مطابق اب یہ لائیو ہو سکتا ہے۔',

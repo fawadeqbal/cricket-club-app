@@ -22,6 +22,9 @@ export const KIND: Record<string, [string, Tone]> = {
   plan_changed: ["Plan changed", "info"],
   trial_started: ["Trial started", "trust"],
   trial_extended: ["Trial extended", "trust"],
+  payment_sent: ["Payment sent", "warn"],
+  promo_days: ["Free days (code)", "money"],
+  referral_reward: ["Invite reward", "money"],
 };
 
 export const billingColumns: Column<BillingEvent>[] = [

@@ -1,10 +1,11 @@
+import 'package:cricket_club/widgets/ds.dart';
 import 'package:cricket_club/data/app_state.dart';
 import 'package:cricket_club/main.dart';
 import 'package:cricket_club/models/models.dart';
 import 'package:cricket_club/screens/matches/awards_screens.dart';
 import 'package:cricket_club/screens/matches/new_match_screen.dart';
 import 'package:cricket_club/screens/matches/scoring_screen.dart';
-import 'package:cricket_club/screens/more/pro_screen.dart';
+import 'package:cricket_club/widgets/pro_gate.dart';
 import 'package:cricket_club/screens/players/player_screens.dart';
 import 'package:cricket_club/screens/teams/teams_screens.dart';
 import 'package:cricket_club/screens/tournaments/create_tournament_screen.dart';
@@ -105,7 +106,7 @@ void main() {
         await t.pumpAndSettle();
         check(t, '$lang ${e.key}');
         if (e.value is PlayerProfileScreen) {
-          for (final tab in find.byType(Tab).evaluate().toList()) {
+          for (final tab in find.byType(GreenTab).evaluate().toList()) {
             await t.tap(find.byWidget(tab.widget));
             await t.pumpAndSettle();
             check(t, '$lang ${e.key} tab');
@@ -117,7 +118,7 @@ void main() {
       // Tournament stats tab.
       nav(t).push(MaterialPageRoute(builder: (_) => const TournamentScreen(tournamentId: 'tour1')));
       await t.pumpAndSettle();
-      await t.tap(find.byType(Tab).at(2));
+      await t.tap(find.byType(GreenTab).at(2));
       await t.pumpAndSettle();
       check(t, '$lang tournament stats');
       nav(t).pop();
@@ -291,7 +292,7 @@ void main() {
     // A knockout opens Pro and stays on the format step.
     await tapText(t, 'Single knockout');
     await tapText(t, 'Next: teams');
-    expect(find.byType(ProScreen), findsOneWidget);
+    expect(find.byType(ProFeatureSheet), findsOneWidget);
     nav(t).pop();
     await t.pumpAndSettle();
     expect(find.text('Step 1 of 3 · Format'), findsOneWidget);
@@ -309,7 +310,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('come with Pro'), findsOneWidget);
     await tapText(t, 'Next: overs and dates');
-    expect(find.byType(ProScreen), findsOneWidget);
+    expect(find.byType(ProFeatureSheet), findsOneWidget);
     nav(t).pop();
     await t.pumpAndSettle();
     await t.tap(find.text('2 groups'));
@@ -318,7 +319,7 @@ void main() {
     await t.pumpAndSettle();
     await tapText(t, 'Next: overs and dates');
     check(t, 'free league rules step');
-    expect(find.byType(ProScreen), findsNothing);
+    expect(find.byType(ProFeatureSheet), findsNothing);
     await tapText(t, 'Create and generate fixtures');
     expect(s.data.tournaments.where((x) => x.name == 'Free Cup').single.format, 'league');
   });

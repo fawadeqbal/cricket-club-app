@@ -44,6 +44,8 @@ FPS = int(os.environ.get("FPS", "30"))
 
 NAME = re.compile(r"^cam_([0-9A-Z]{10})$")
 WATCH = re.compile(r"^watch_[0-9a-f]{16}$")
+# A drone streams RTMP to live/<drone key> (the key is per camera link).
+DRONE = re.compile(r"^live/([a-z0-9]{16})$")
 AUDIO = ("opus", "mpeg-4 audio", "aac", "g711", "g722", "lpcm", "mpeg-1/2 audio", "ac-3")
 
 
@@ -103,6 +105,23 @@ def token_ok(token, key=None, max_age=20):
     return ok
 
 
+_drones = {}  # drone key -> (ok, at)
+
+
+def drone_ok(key, max_age=20):
+    """drone_check(): the key belongs to a camera link that is still usable."""
+    hit = _drones.get(key)
+    if hit and hit[0] and time.time() - hit[1] < max_age:
+        return True
+    try:
+        ok = rpc("drone_check", {"p_key": key}) is True
+    except Exception as e:  # Supabase down: keep a drone that was allowed going
+        log("drone_check failed:", e)
+        ok = bool(hit and hit[0] and time.time() - hit[1] < 300)
+    _drones[key] = (ok, time.time())
+    return ok
+
+
 def report(token, state, note=""):
     try:
         rpc("relay_report", {"p_token": token, "p_secret": RELAY_SECRET, "p_state": state, "p_note": note})
@@ -112,12 +131,48 @@ def report(token, state, note=""):
 
 # ------------------------------------------------------------------ auth
 
+def route_networks(path="/proc/net/route"):
+    """The networks this container is on, from its routing table. The worker
+    is only on the relay network, so that is the studio's and MediaMTX's
+    network, and not Caddy's shared network."""
+    nets = []
+    try:
+        with open(path) as f:
+            next(f, None)
+            for line in f:
+                cols = line.split()
+                if len(cols) < 8 or cols[1] == "00000000":
+                    continue  # the default route
+                dest = ipaddress.IPv4Address(int(cols[1], 16).to_bytes(4, "little"))
+                mask = ipaddress.IPv4Address(int(cols[7], 16).to_bytes(4, "little"))
+                nets.append(ipaddress.ip_network(f"{dest}/{mask}", strict=False))
+    except (OSError, ValueError) as e:
+        log("couldn't read the routing table:", e)
+    return nets
+
+
+def trusted_networks():
+    """TRUSTED_NETS (comma separated) if set, else the relay network. Empty
+    means any private address, as before."""
+    env = [n.strip() for n in os.environ.get("TRUSTED_NETS", "").split(",") if n.strip()]
+    if env:
+        return [ipaddress.ip_network(n, strict=False) for n in env]
+    return route_networks()
+
+
+TRUSTED = []
+
+
 def private_ip(ip):
     try:
         a = ipaddress.ip_address((ip or "").split("%")[0])
     except ValueError:
         return False
-    return a.is_private or a.is_loopback
+    if a.is_loopback:
+        return True
+    if TRUSTED:
+        return any(a in n for n in TRUSTED if n.version == a.version)
+    return a.is_private
 
 
 def allowed(body):
@@ -135,6 +190,9 @@ def allowed(body):
         return False
     if action in ("read", "api"):
         return private_ip(ip)
+    d = DRONE.match(path)
+    if d:
+        return action == "publish" and proto == "rtmp" and drone_ok(d.group(1))
     if action == "publish":
         m = NAME.match(path)
         if not m or (body.get("protocol") or "webrtc") != "webrtc":
@@ -176,6 +234,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             with streams_lock:
                 n = len(streams)
+            late = stale()
+            if late:
+                return self._send(503, "stuck: " + ", ".join(late))
             return self._send(200, f"ok {n}")
         self._send(404)
 
@@ -296,9 +357,10 @@ def api_get(path):
 
 def kick(item):
     src = item.get("source") or {}
-    if src.get("type") == "webRTCSession" and src.get("id"):
+    kind = {"webRTCSession": "webrtcsessions", "rtmpConn": "rtmpconns"}.get(src.get("type"))
+    if kind and src.get("id"):
         try:
-            req = urllib.request.Request(f"{API}/v3/webrtcsessions/kick/{src['id']}", method="POST")
+            req = urllib.request.Request(f"{API}/v3/{kind}/kick/{src['id']}", method="POST")
             urllib.request.urlopen(req, timeout=5).read()
         except Exception as e:
             log("kick failed:", e)
@@ -321,71 +383,116 @@ def studio_on():
 
 dropped = set()  # paths the guard kicked off
 
+# ------------------------------------------------------------------ heartbeat
+#
+# Each loop notes when it last finished a pass. /health answers 503 when one
+# is late, and the watchdog ends the process when one is very late, so Docker
+# (restart: unless-stopped) starts a fresh worker instead of one that only
+# answers auth calls while nothing is sent to Facebook.
 
-def guard():
+STUCK_AFTER = int(os.environ.get("STUCK_AFTER", "120"))
+beats = {}  # loop name -> time.time() of its last finished pass
+
+
+def beat(name):
+    beats[name] = time.time()
+
+
+def stale(limit=60):
+    now = time.time()
+    return [n for n, at in beats.items() if now - at > limit]
+
+
+def watchdog():
+    while True:
+        time.sleep(15)
+        late = stale(STUCK_AFTER)
+        if late:
+            log("loop stuck for over", STUCK_AFTER, "s:", ", ".join(late), "- exiting so Docker restarts the worker")
+            os._exit(1)
+
+
+def forever(name, step):
+    """Runs step() again and again. An error in one pass is logged and the
+    loop goes on, so one bad reply can't stop the loop for good."""
+    beat(name)
+    while True:
+        try:
+            pause = step()
+        except Exception as e:
+            log(f"{name} pass failed:", repr(e))
+            pause = 5
+        beat(name)
+        time.sleep(pause)
+
+
+def guard_once():
     """Every 10 s, studio on or off: each camera on air must still be
     allowed (link not ended, device not removed in Manage). One that isn't is
     kicked off MediaMTX at once."""
-    while True:
-        time.sleep(10)
-        try:
-            items = api_get("/v3/paths/list?itemsPerPage=200").get("items") or []
-        except Exception as e:
-            log("mediamtx api:", e)
-            continue
-        for it in items:
-            m = NAME.match(it.get("name") or "")
-            if not m or not it.get("ready"):
-                continue
-            token = m.group(1)
-            if not token_ok(token, keys.get(token), max_age=0):
-                log(short(token), "not allowed any more (link ended or camera removed), dropping it")
+    try:
+        items = api_get("/v3/paths/list?itemsPerPage=200").get("items") or []
+    except Exception as e:
+        log("mediamtx api:", e)
+        return 10
+    for it in items:
+        d = DRONE.match(it.get("name") or "")
+        if d and it.get("ready"):
+            # A drone whose link ended: off at once.
+            if not drone_ok(d.group(1), max_age=0):
+                log("drone of an ended link kicked")
                 kick(it)
-                dropped.add(it["name"])
-                keys.pop(token, None)
+            continue
+        m = NAME.match(it.get("name") or "")
+        if not m or not it.get("ready"):
+            continue
+        token = m.group(1)
+        if not token_ok(token, keys.get(token), max_age=0):
+            log(short(token), "not allowed any more (link ended or camera removed), dropping it")
+            kick(it)
+            dropped.add(it["name"])
+            keys.pop(token, None)
+    return 10
 
 
-def supervise():
-    while True:
-        if studio_on():
-            dropped.clear()
-            with streams_lock:
-                for name in list(streams):
-                    s = streams.pop(name)
-                    s.stop()
-            time.sleep(5)
-            continue
-        try:
-            items = api_get("/v3/paths/list?itemsPerPage=200").get("items") or []
-        except Exception as e:
-            log("mediamtx api:", e)
-            time.sleep(3)
-            continue
-        ready = {}
-        for it in items:
-            m = NAME.match(it.get("name") or "")
-            if m and it.get("ready"):
-                ready[it["name"]] = (m.group(1), it)
+def supervise_once():
+    if studio_on():
+        dropped.clear()
         with streams_lock:
-            for name, (token, it) in ready.items():
-                s = streams.get(name)
-                if s is None:
-                    s = streams[name] = Stream(name, token)
-                # The guard below drops a camera whose link ended or whose
-                # device was removed; stop sending it too.
-                if name in dropped:
-                    dropped.discard(name)
-                    s.stop()
-                    s.set_state("idle", "Link ended")
-                    del streams[name]
-                    continue
-                tracks = [t if isinstance(t, str) else (t.get("codec") or "") for t in (it.get("tracks") or [])]
-                s.tick(tracks)
-            for name in [n for n in streams if n not in ready]:
+            for name in list(streams):
                 s = streams.pop(name)
                 s.stop()
-                s.set_state("idle", "Camera disconnected")
-        time.sleep(2)
+        return 5
+    try:
+        items = api_get("/v3/paths/list?itemsPerPage=200").get("items") or []
+    except Exception as e:
+        log("mediamtx api:", e)
+        return 3
+    ready = {}
+    for it in items:
+        m = NAME.match(it.get("name") or "")
+        if m and it.get("ready"):
+            ready[it["name"]] = (m.group(1), it)
+    with streams_lock:
+        for name, (token, it) in ready.items():
+            s = streams.get(name)
+            if s is None:
+                s = streams[name] = Stream(name, token)
+            # The guard below drops a camera whose link ended or whose
+            # device was removed; stop sending it too.
+            if name in dropped:
+                dropped.discard(name)
+                s.stop()
+                s.set_state("idle", "Link ended")
+                del streams[name]
+                continue
+            tracks = [t if isinstance(t, str) else (t.get("codec") or "") for t in (it.get("tracks") or [])]
+            s.tick(tracks)
+        for name in [n for n in streams if n not in ready]:
+            s = streams.pop(name)
+            s.stop()
+            s.set_state("idle", "Camera disconnected")
+    return 2
 
 
 def main():
@@ -395,8 +502,14 @@ def main():
         log("missing settings:", ", ".join(missing))
         sys.exit(1)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    threading.Thread(target=supervise, daemon=True).start()
-    threading.Thread(target=guard, daemon=True).start()
+    TRUSTED[:] = trusted_networks()
+    if TRUSTED:
+        log("reading and the API allowed from", ", ".join(map(str, TRUSTED)))
+    else:
+        log("relay network unknown: reading and the API allowed from any private address")
+    threading.Thread(target=forever, args=("supervise", supervise_once), daemon=True).start()
+    threading.Thread(target=forever, args=("guard", guard_once), daemon=True).start()
+    threading.Thread(target=watchdog, daemon=True).start()
     log(f"relay worker on :{PORT}, video {VIDEO_MODE}/{X264_PRESET} {VIDEO_KBPS}k (off while the studio is on)")
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 

@@ -109,6 +109,18 @@ Apply [`20270102000000_logos.sql`](../supabase/migrations/20270102000000_logos.s
 
 Until it is applied, every picture stays on the phone and the stream shows initials. After it, club, team, tournament and sponsor logos are uploaded when picked (and any picked before, the next time the club opens), and the camera page shows them on the club chip and the sponsor card. Photos of people never leave the phone. The relay's studio still draws initials: it has no image loader yet.
 
+## 8. Promo codes and invite rewards
+
+Apply [`20270104000000_promo_referrals.sql`](../supabase/migrations/20270104000000_promo_referrals.sql). It adds promo codes (made in the admin panel under **Promo codes**), an invite code for every club, invite rewards (settings under **Invite rewards**), and the club's own billing history in the app.
+
+The server works out every price: the app asks `quote_pro` and sends the code with `submit_payment`, which stores the plan price, the discount and the code, so the admin checks the receipt against the right amount. Protection against abuse:
+
+- A reward is given only when the admin approves the invited club's payment, once per invited club, and at most `referral_max_per_year` times a year per club (12 by default).
+- Clubs that share an owner, admin, treasurer or their phone number can't invite each other; a club can't use its own code or the code of a club it invited; an invite code works on the first payment only.
+- Each promo code works once per club, and can be limited to monthly or yearly, to first payments, to a number of uses and to a last day.
+- After 10 wrong codes in an hour (`code_attempts`), a person can't try codes for an hour.
+- A club can't write its own plan or invite fields; payments carry review notes for the admin (the same payer number as another club, a payer who is in the inviting club, a club made less than a day before).
+
 ## How sync works
 
 Every write is saved on the phone first, then sent to Supabase. If the phone is offline, the change waits in an outbox and is retried on the next start or when you pull to refresh on Home. A banner shows when changes are waiting.

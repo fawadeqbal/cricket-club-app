@@ -1,0 +1,54 @@
+APP NAME (30 max)
+Cricket Club Manager
+
+SHORT DESCRIPTION (80 max)
+Live cricket scoring, club fees and tournaments for your club. English and Urdu.
+
+FULL DESCRIPTION (4000 max)
+Club Manager is the cricket app for clubs: score every ball, track every rupee, and run your tournaments from one phone. Built for how clubs in Pakistan really play, tape ball or hard ball, in English or Urdu.
+
+SCORING THAT ANYONE CAN DO
+• Hand the phone to whoever is free. Big buttons for runs, wickets and extras
+• The app works out strike, overs, extras and partnerships for you
+• Wides, no balls, free hits, byes, run outs, penalty runs and super overs
+• "Last man bats" for tape-ball matches
+• Undo any ball without breaking the scorecard
+• No signal at the ground? Scoring carries on and catches up later
+
+FEES AND CLUB MONEY
+• Monthly, weekly or admission fees for each member
+• See who paid, who owes, and the cash in hand
+• Remind everyone who owes on WhatsApp in one tap
+• Record donations and match expenses. Nothing is ever deleted, mistakes are cancelled with a reason
+• Season statements as PDF and Excel (Pro)
+
+TOURNAMENTS
+• Type the team names, pick a format, and fixtures are made for you
+• Points table and net run rate update by themselves
+• Groups, semi-finals and finals (Pro), awards and player of the tournament
+
+LIVE LINKS FOR FANS
+• Every match gets a link. Share it in the WhatsApp group and family at home or abroad follow every ball, no app needed
+• Live score, full scorecard and ball-by-ball commentary
+
+FACEBOOK LIVE (Pro)
+• Point a phone at the pitch and go live on your club's Facebook page, profile or group
+• The score strip updates every ball, with batting and bowling cards between overs
+
+PLAYERS AND STATS
+• Save your squad once and pick the XI in seconds
+• Every run and wicket goes into each player's record: runs, wickets, average, strike rate and form
+• Leaderboards, player comparisons and team stats
+
+MADE FOR YOUR WHOLE CLUB
+• Owner, admin, treasurer, scorer and member roles, so everyone sees the right things
+• Switch the whole app between English and Urdu in one tap
+• Club money stays private and is never shown on public match pages
+
+Free to use. Pro unlocks advanced features for your club.
+
+Privacy policy: https://cricket.fawadiqbal.dev/privacy/
+
+CATEGORY: Sports
+CONTACT EMAIL: (yours)
+WEBSITE: https://cricket.fawadiqbal.dev

@@ -263,13 +263,39 @@ describe.skipIf(!PGRST)("Supabase backend on a local copy of the database", () =
   });
 
   it("announcements: draft, publish, delete (support yes, billing no)", async () => {
-    await support.saveAnnouncement({ title: "Ramzan offer", body: "Pro at half price", audience: "free", published: false });
+    const draft = { kind: "news", ownersOnly: false, action: "", url: "", promoCode: "" } as const;
+    await support.saveAnnouncement({ ...draft, title: "Ramzan offer", body: "Pro at half price", audience: "free", published: false });
     const a = (await support.announcements()).find((x) => x.title === "Ramzan offer")!;
+    expect(a.sentCount).toBeNull();
     await support.saveAnnouncement({ ...a, published: true });
     expect((await billing.announcements()).find((x) => x.id === a.id)?.published).toBe(true);
-    await expect(billing.saveAnnouncement({ title: "x", body: "y", audience: "all", published: false })).rejects.toThrow();
+    expect((await support.announcements()).find((x) => x.id === a.id)?.sentCount).toBeGreaterThanOrEqual(0);
+    await expect(billing.saveAnnouncement({ ...draft, title: "x", body: "y", audience: "all", published: false })).rejects.toThrow();
     await support.deleteAnnouncement(a.id);
     expect((await support.announcements()).some((x) => x.id === a.id)).toBe(false);
+  });
+
+  it("offers: a button, a code, owners only, the reach and a test to yourself", async () => {
+    const offer = {
+      title: "Eid offer",
+      body: "20% off a year of Pro.",
+      kind: "offer",
+      audience: "all",
+      ownersOnly: true,
+      action: "pro",
+      url: "",
+      promoCode: "eid20",
+      published: false,
+    } as const;
+    expect(await support.announcementReach("all", true)).toBeGreaterThan(0);
+    expect(await support.announcementReach("all", false)).toBeGreaterThanOrEqual(await support.announcementReach("all", true));
+    await support.saveAnnouncement(offer);
+    const a = (await support.announcements()).find((x) => x.title === "Eid offer")!;
+    expect(a).toMatchObject({ kind: "offer", ownersOnly: true, action: "pro", promoCode: "EID20" });
+    await expect(support.saveAnnouncement({ ...offer, action: "url", url: "javascript:alert(1)" })).rejects.toThrow();
+    await support.testAnnouncement({ ...offer, action: "url", url: "https://cricket.fawadiqbal.dev/" });
+    await expect(billing.testAnnouncement(offer)).rejects.toThrow();
+    await support.deleteAnnouncement(a.id);
   });
 
   it("admins: list, add, refuse to lose the last owner, remove", async () => {

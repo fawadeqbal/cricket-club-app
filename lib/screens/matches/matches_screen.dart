@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/app_state.dart';
@@ -6,6 +7,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import '../../widgets/match_card.dart';
 import '../../widgets/pro_gate.dart';
 import '../players/player_screens.dart';
@@ -24,7 +26,7 @@ class MatchesScreen extends StatefulWidget {
     final s = context.read<AppState>();
     // Free: a few scored matches a month (the plan's limit).
     final lim = s.plan.maxMatchesMonth;
-    if (lim != null && s.scoredThisMonth() >= lim && !await requirePro(context)) return;
+    if (lim != null && s.scoredThisMonth() >= lim && !await requirePro(context, null, 'matches')) return;
     if (context.mounted) {
       Navigator.push(context, MaterialPageRoute(builder: (_) => const NewMatchScreen()));
     }
@@ -95,31 +97,34 @@ class _MatchesScreenState extends State<MatchesScreen> {
           )
         ]);
 
-    Widget list(List<MatchRecord> ms) => ms.isEmpty
-        ? empty()
-        : ListView.separated(
-            padding: Insets.fabList,
-            itemCount: ms.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (_, i) => MatchCard(match: ms[i]),
-          );
+    Widget list(List<MatchRecord> ms) => BallRefresh(
+          onRefresh: s.syncNow,
+          child: ms.isEmpty
+              ? empty()
+              : ListView.separated(
+                  padding: Insets.fabList,
+                  itemCount: ms.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 12),
+                  itemBuilder: (_, i) => MatchCard(match: ms[i]),
+                ),
+        );
 
-    return DefaultTabController(
+    return FabScroll(child: DefaultTabController(
       length: 3,
       initialIndex: live.isEmpty && upcoming.isNotEmpty ? 1 : 0,
       child: Scaffold(
         appBar: AppBar(
           title: Text(context.tr('matches')),
           actions: [
-            IconButton(
-              tooltip: context.tr('teams_players'),
-              icon: const Icon(Icons.shield_outlined),
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeamsScreen())),
-            ),
-            IconButton(
-              tooltip: context.tr('stats_leaderboards'),
-              icon: const Icon(Icons.leaderboard_outlined),
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeaderboardsScreen())),
+            AppMenuButton<String>(
+              onSelected: (v) => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => v == 'teams' ? const TeamsScreen() : const LeaderboardsScreen())),
+              items: [
+                AppMenuItem(value: 'teams', icon: Icons.shield_outlined, label: context.tr('teams_players')),
+                AppMenuItem(value: 'stats', icon: Icons.leaderboard_outlined, label: context.tr('stats_leaderboards')),
+              ],
             ),
           ],
           bottom: GreenTabs([
@@ -128,18 +133,25 @@ class _MatchesScreenState extends State<MatchesScreen> {
             context.tr('completed'),
           ]),
         ),
-        floatingActionButton: FloatingActionButton(
-          heroTag: null,
-          tooltip: context.tr('new_match'),
-          backgroundColor: C.g700,
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        floatingActionButton: AutoFab(
+          icon: Icons.add,
+          label: context.tr('new_match'),
           onPressed: () => MatchesScreen.add(context),
-          child: const Icon(Icons.add),
         ),
-        body: TabBarView(children: [list(live), _upcoming(context, s, upcoming), list(done)]),
+        body: Column(children: [
+          LimitMeter(
+            used: s.scoredThisMonth(),
+            limit: s.plan.maxMatchesMonth,
+            label: 'lim_matches',
+            resets: context.tr('lim_resets', {
+              'd': DateFormat('d MMM').format(DateTime(DateTime.now().year, DateTime.now().month + 1, 1)),
+            }),
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          ),
+          Expanded(child: TabBarView(children: [list(live), _upcoming(context, s, upcoming), list(done)])),
+        ]),
       ),
-    );
+    ));
   }
 
   /// Scheduled matches by week (no date last), with filters.
@@ -268,12 +280,11 @@ class UpcomingMatchCard extends StatelessWidget {
             onPressed: () => openMatchActions(context, m),
           ),
           if (m.kind == 'match')
-            FilledButton(
-              style: FilledButton.styleFrom(minimumSize: const Size(80, 38), padding: const EdgeInsets.symmetric(horizontal: 14)),
+            MatchCardButton(
+              label: context.tr('start'),
               onPressed: known
                   ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => NewMatchScreen(existing: m)))
                   : null,
-              child: Text(context.tr('start')),
             ),
         ]),
       ),
@@ -299,7 +310,7 @@ class MatchCard extends StatelessWidget {
         data: MatchCardData.ofMatch(context, s, m),
         onTap: () => Navigator.push(
           context,
-          MaterialPageRoute(
+          GrowRoute<void>(
             builder: (_) => m.status == MatchStatus.live ? ScoringScreen(matchId: m.id) : MatchResultScreen(matchId: m.id),
           ),
         ),

@@ -56,22 +56,31 @@ camera page ─WebRTC─▶ MediaMTX ─RTSP─▶ camera decoder ─raw frames�
   allowed (paired by the app's QR, or approved by the scorer). Every 10 s the
   worker checks each camera on air again and kicks one whose link ended or
   whose device the scorer removed.
-* The club's live page: the encoder also publishes the finished picture (with
-  Opus sound) to MediaMTX as `watch_<first 16 hex of sha256(token)>`, which
-  anyone may play over WebRTC (WHEP) through the same Caddy address. The
-  public match page asks `public_watch(code)` every 15 s and plays it, about
-  a second behind the ground. `WATCH=0` in `.env` turns this off.
-* Several places at once: a link may go live on up to three pages and
-  profiles (`live_cameras.destination_id` and `extra_destinations`). The
-  studio asks `relay_targets(token, secret)` for every Facebook address
-  (main first; the server makes each place's live video and leaves out one
-  Facebook won't let go live yet) and the encoder sends the one picture to
-  all of them through ffmpeg's tee muxer. The main place stops the encoder
-  if it fails; another place that drops out is left out and brought back
-  after a minute (then 2, 4 ... up to 10 minutes), or straight away when the
-  scorer taps Retry (`live_cameras.retry_at`). Each place's state goes back
-  in `live_cameras.studio.targets` (sending, starting, failed). A server
-  without `relay_targets` gets the main place only, from `relay_target`.
+* Website first: the encoder publishes the finished picture (with Opus
+  sound) only to MediaMTX as `watch_<first 16 hex of sha256(token)>`, from
+  Go live on, whether or not Facebook has given an address. Anyone may play
+  it over WebRTC (WHEP) through the same Caddy address. The public match
+  page asks `public_watch(code)` every 15 s and plays it while
+  `live_cameras.studio.web` is `sending`, about a second behind the ground.
+* Facebook copies from it: one small ffmpeg per place (page or profile)
+  reads `watch_<id>` back over RTSP and sends it to Facebook (picture as it
+  is, sound as AAC). The studio asks `relay_targets(token, secret)` for
+  every Facebook address (main first; the server makes each place's live
+  video and leaves out one Facebook won't let go live yet or that is busy).
+  A place that fails (rate limit, timeout, ended video) is tried again on
+  its own after 3 s, then 5, 10, 20, 30, then every minute, or straight
+  away when the scorer taps Retry (`live_cameras.retry_at`). It never stops
+  the website stream or the other places. Each place's state goes back in
+  `live_cameras.studio.targets` (sending, starting, failed).
+* Facebook's request limits ((#4) and friends): the server waits 2, 4, 8,
+  then 15 minutes before asking Facebook for a new live video again, checks
+  a running one at most every 90 s, and pauses viewer and comment reading
+  for 5 minutes. The website live is not affected.
+* `WATCH=0` in `.env` turns the website stream off; the encoder then sends
+  to Facebook itself through ffmpeg's tee muxer, as before (the main place
+  stops the encoder if it fails; another is brought back after a minute,
+  then 2, 4 ... up to 10 minutes). A server without `relay_targets` gets
+  the main place only, from `relay_target`.
 * One scorer's phone at a time writes the strip, through `camera_direct()`.
   Another scorer's phone is view only until it takes over, or until the
   director's phone has been quiet for a minute.
@@ -91,6 +100,33 @@ camera page ─WebRTC─▶ MediaMTX ─RTSP─▶ camera decoder ─raw frames�
   of its streams and the worker sends each camera itself again. Neither
   ends the Facebook live video; only an ended link does.
 
+## Drone
+
+A drone (or any app that streams RTMP) is a second picture for a link:
+
+```
+DJI Fly ──RTMP :1935──▶ MediaMTX live/<drone key> ──RTSP──▶ studio (drone decoder) ─▶ mixer
+```
+
+* Each link has its own `live_cameras.drone_key`; the app shows
+  `rtmp://<relay host>/live/<drone key>` from `drone_address()`. The worker
+  lets a drone publish only over RTMP and only while `drone_check(key)` says
+  the link is in use, and kicks it within 10 s of the link ending.
+* The scorer cuts to it with `drone_show` (full or corner) and `drone_until`.
+  The studio shows the drone full screen (in the corner at the break or
+  result card), or the drone small in the top left over the ground camera,
+  then goes back when the time is up, the scorer taps Back, or no drone
+  frame came for `STALL_MS`. The ground camera's sound stays on throughout.
+* The studio reports `studio.drone` (sending | off) and
+  `studio.drone_view` (off | full | corner); the app's Drone button shows
+  only while the drone sends.
+* Studio only: a link with the studio off, or a phone that streams itself,
+  has no drone.
+* Open 1935/tcp once, in firewalld and the Oracle VCN security list:
+  ```
+  sudo firewall-cmd --permanent --add-port=1935/tcp && sudo firewall-cmd --reload
+  ```
+
 Settings in `.env` (all optional): `FEED_MS` (500, how often it reads the
 score), `FPS` (30), `VIDEO_KBPS` (2500),
 `X264_PRESET` (veryfast), `KEYINT_S` (2, Facebook wants 2 to 4), `HOLD_MS`
@@ -102,13 +138,39 @@ test camera to `cam_ABCDEFGHJK` over RTSP, and start the studio with
 (feed.json = a `studio_feed()` answer). Stop and start the test camera and
 look at /tmp/out.mkv. Several places: separate them with `|`, as in
 `TARGET_OVERRIDE="/tmp/a.mkv|/tmp/b.mkv|rtmp://127.0.0.1:9/x"` (the last
-one fails, and is brought back after a minute).
+one fails and is tried again on its own while the others and the website
+stream go on). `TARGET_OVERRIDE=none` tests a live with no Facebook at all:
+`watch_<id>` must still be published.
+
+## Accounts (Facebook calls)
+
+The `accounts` container is the only part that calls Facebook's Graph API
+for the relay's work: making, checking and ending videos, reading viewers and
+comments, posting the first comment. Supabase queues each call in
+`fb_private.jobs`; the service takes them with `accounts_claim`, adds the
+page's token, calls Facebook and hands the answer back with `accounts_done`,
+and Supabase finishes the step.
+
+While the service is down for more than 30 s, Supabase makes the calls
+itself as before, so a stopped container never strands a live. Its log shows
+only calls Facebook refused:
+
+    docker logs --tail 50 cricket-relay-accounts
 
 ## Install or update (on the server)
 
 ```
-bash install.sh                 # copies to /opt/cricket-relay, builds, starts
+SUPABASE_KEY=sb_secret_... bash install.sh   # first install: copies to /opt/cricket-relay, builds, starts
+bash install.sh                              # updates keep the existing .env
+PULL_MEDIAMTX=1 bash install.sh              # also pulls the MediaMTX image (after changing MEDIAMTX_VERSION)
 ```
+
+The relay needs the project's secret key (`sb_secret_...`): the relay
+functions are only granted to `service_role`. install.sh refuses to make a
+`.env` with the publishable key, and warns when an existing one has it.
+Pin MediaMTX by adding `MEDIAMTX_VERSION=1.x.y` (the version you tested) to
+`.env`; without it the image is `:latest`, and install.sh only pulls it with
+`PULL_MEDIAMTX=1`.
 
 It prints the public IP and the SHA-256 of the relay secret. Then, once:
 
@@ -124,18 +186,36 @@ It prints the public IP and the SHA-256 of the relay secret. Then, once:
    docker exec global-caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
    docker exec global-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
    ```
-3. Open 8189 in firewalld and in the Oracle VCN security list (ingress, TCP and UDP):
+3. Open 8189 (TCP and UDP) and 1935 (TCP, drones) in firewalld and in the Oracle VCN security list (ingress):
    ```
-   sudo firewall-cmd --permanent --add-port=8189/udp --add-port=8189/tcp && sudo firewall-cmd --reload
+   sudo firewall-cmd --permanent --add-port=8189/udp --add-port=8189/tcp --add-port=1935/tcp && sudo firewall-cmd --reload
    ```
 
 ## Checking it
 
 ```
+docker compose -f /opt/cricket-relay/docker-compose.yml ps   # worker and studio show (healthy)
 docker logs -f cricket-relay-worker     # publish ok/refused, ffmpeg started, sending/retrying
 docker logs -f cricket-relay-mediamtx
 curl -si -X OPTIONS https://cam.145-241-156-60.sslip.io/cam_ABCDEFGHJK/whip   # 204 with CORS headers
 ```
+
+Health: the worker's `/health` answers 503 when its supervise or guard loop
+hasn't finished a pass for 60 s, and the worker exits after 120 s stuck
+(`STUCK_AFTER`), so Docker restarts it. The studio touches
+`/tmp/studio-heartbeat` on each supervise pass (healthcheck: under 90 s old),
+and each `studio_links` call notes `relay_private.config.studio_seen_at` in
+Supabase. While the studio is on, a cron job alerts the platform admins when
+it hasn't been seen for 3 minutes. The studio asks Supabase every 2 s while a
+link or stand-in runs and every 10 s while idle (`BUSY_MS`, `IDLE_MS`).
+While every place is sending, it asks for the Facebook addresses every 2
+minutes (`TARGET_OK_MS`; 30 s otherwise, 10 s while failing), since each ask
+makes Supabase call Facebook. When the frame loop falls behind, the studio
+logs it once a minute ("the server is short of CPU").
+
+Reading streams and MediaMTX's API are allowed only from the relay network
+(the worker reads it from its routing table at start; `TRUSTED_NETS` overrides
+it, comma separated). Caddy's shared network is not trusted.
 
 Settings in `.env`: `VIDEO_MODE=x264|copy` (copy skips re-encoding when the
 camera sends H.264, but Facebook then gets the browser's irregular

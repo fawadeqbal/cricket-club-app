@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
+import '../../services/app_links.dart';
 import '../../services/export_service.dart';
 import '../../stats/stats.dart';
 import '../../stats/tournament_report.dart';
@@ -37,7 +38,7 @@ Future<void> _share(BuildContext context, String title, String Function() text, 
           ListRow(
             leading: const IconCircle(Icons.picture_as_pdf_outlined),
             title: context.tr('pdf_doc'),
-            trailing: context.read<AppState>().can('exports') ? null : const StatusBadge.pro(),
+            trailing: context.read<AppState>().can('exports') ? null : const ProTag(feature: 'exports'),
             onTap: () => Navigator.pop(context, 'pdf'),
           ),
         ]),
@@ -46,7 +47,7 @@ Future<void> _share(BuildContext context, String title, String Function() text, 
   );
   if (!context.mounted) return;
   if (choice == 'wa') {
-    await ExportService.whatsapp(text());
+    await ExportService.whatsapp(withAppLink(context.read<AppState>().lang, text(), 'tournament_report'));
   } else if (choice == 'pdf' && await requirePro(context, 'exports')) {
     final (bytes, name) = await pdf();
     final f = await ExportService.save(bytes, name);
@@ -73,11 +74,10 @@ class TournamentReportScreen extends StatelessWidget {
         appBar: AppBar(
           title: Text(context.tr('tournament_report')),
           actions: [
-            IconButton(
-              tooltip: context.tr('share_report'),
-              icon: const Icon(Icons.ios_share),
-              onPressed: () => _share(context, context.tr('share_report'), r.whatsappText,
+            AppMenuButton<String>(
+              onSelected: (_) => _share(context, context.tr('share_report'), r.whatsappText,
                   () async => (await ExportService.tournamentPdf(r), '${_file(t.name)}_report.pdf')),
+              items: [AppMenuItem(value: 'share', icon: Icons.ios_share, label: context.tr('share_report'))],
             ),
           ],
           bottom: GreenTabs([
@@ -371,11 +371,10 @@ class PlayerTournamentReportScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text(name),
         actions: [
-          IconButton(
-            tooltip: context.tr('share_report'),
-            icon: const Icon(Icons.ios_share),
-            onPressed: () => _share(context, context.tr('share_report'), r.whatsappText,
+          AppMenuButton<String>(
+            onSelected: (_) => _share(context, context.tr('share_report'), r.whatsappText,
                 () async => (await ExportService.playerTournamentPdf(r), '${_file(name)}_${_file(t.name)}.pdf')),
+            items: [AppMenuItem(value: 'share', icon: Icons.ios_share, label: context.tr('share_report'))],
           ),
         ],
       ),

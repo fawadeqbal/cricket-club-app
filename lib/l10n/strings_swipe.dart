@@ -18,6 +18,9 @@ const Map<String, Map<String, String>> swipeStrings = {
     'sw_inactive_short': 'Inactive',
     'sw_active_short': 'Active',
     'sw_live_no_delete': 'A live match can\'t be deleted. Finish or abandon it first.',
+    'refresh_pull': 'Pull down to refresh',
+    'refresh_release': 'Release to refresh',
+    'refresh_busy': 'Updating…',
   },
   'ur': {
     'sw_delete': 'حذف کریں',
@@ -37,5 +40,8 @@ const Map<String, Map<String, String>> swipeStrings = {
     'sw_inactive_short': 'غیر فعال',
     'sw_active_short': 'فعال',
     'sw_live_no_delete': 'لائیو میچ حذف نہیں ہو سکتا۔ پہلے اسے ختم یا منسوخ کریں۔',
+    'refresh_pull': 'تازہ کرنے کے لیے نیچے کھینچیں',
+    'refresh_release': 'تازہ کرنے کے لیے چھوڑ دیں',
+    'refresh_busy': 'تازہ ہو رہا ہے…',
   },
 };

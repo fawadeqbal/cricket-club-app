@@ -39,6 +39,7 @@ import '../../widgets/charts.dart' show Shot;
 import 'shot_picker.dart';
 import '../../stats/stats.dart';
 import '../../widgets/pro_gate.dart';
+import '../../widgets/touch.dart' show withTick;
 
 /// Score on top, 15-key keypad below. Every tap is saved to the phone first.
 class ScoringScreen extends StatefulWidget {
@@ -121,7 +122,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
       final app = context.read<AppState>();
       final earlier = <Shot>[
         for (final l in inn.log)
-          if (l.striker == id && l.ball.dir != null && l.ball.extra == Extra.none)
+          if (l.striker == id && l.ball.dir != null && l.ball.offBat > 0)
             (l.ball.dir!, l.ball.runs, l.ball.dist),
       ];
       final lefty = m.leftHanded(id, app.data.matches);
@@ -719,7 +720,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     final cam = _cam;
     final repo = context.read<AppState>().repo;
     if (cam == null || repo == null) return false;
-    if (plan.cam.onPhone) {
+    if (plan.phoneStreams) {
       await plan.remember(repo);
       final next = plan.next;
       return next != null && await _phoneLive(next);
@@ -978,6 +979,9 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
           out.add(ScoreCue(context.tr('fb_wide', {'n': b.total}), CueKind.extra));
         } else if (b.extra == Extra.noBall) {
           out.add(ScoreCue(context.tr(inn.freeHitNext ? 'fb_noball' : 'fb_noball_plain', {'n': b.total}), CueKind.extra));
+          // A four or six hit off the no ball is still the batter's boundary.
+          if (b.batBoundary && b.runs == 6) out.add(ScoreCue(context.tr('fb_six'), CueKind.six));
+          if (b.batBoundary && b.runs == 4) out.add(ScoreCue(context.tr('fb_four'), CueKind.four));
         } else if (b.extra == Extra.bye) {
           out.add(ScoreCue(context.tr('fb_byes', {'n': b.runs}), CueKind.extra));
         } else if (b.extra == Extra.legBye) {
@@ -1592,20 +1596,13 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
       toolbarHeight: land ? 48 : null,
       title: Text('${m.teamA} ${context.tr('vs')} ${m.teamB}'),
       actions: [
-        IconButton(
-          tooltip: context.tr('share_link'),
-          icon: const Icon(Icons.link),
-          onPressed: () => showMatchShare(context, m),
-        ),
-        IconButton(
-          tooltip: context.tr('scorecard'),
-          icon: const Icon(Icons.table_chart_outlined),
-          onPressed: () => Navigator.push(
-              context, MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id))),
-        ),
         AppMenuButton<String>(
           onSelected: (v) async {
-            if (v == 'commentary') {
+            if (v == 'scorecard') {
+              Navigator.push(context, MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id)));
+            } else if (v == 'link') {
+              showMatchShare(context, m);
+            } else if (v == 'commentary') {
               Navigator.push(context,
                   MaterialPageRoute(builder: (_) => ScorecardScreen(matchId: m.id, initialTab: 2)));
             } else if (v == 'end') {
@@ -1632,13 +1629,17 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
             }
           },
           items: [
+            AppMenuItem(value: 'scorecard', icon: Icons.table_chart_outlined, label: context.tr('scorecard')),
             AppMenuItem(
                 value: 'commentary', icon: Icons.subject, label: context.tr('commentary')),
+            AppMenuItem(value: 'link', icon: Icons.link, label: context.tr('share_link')),
             if (!streaming && _cam != null && !_camOn)
               AppMenuItem(
                 value: 'golive',
                 icon: Icons.sensors,
                 label: context.tr('go_live_fb'),
+                badge: const ProTag(feature: 'live_stream'),
+                dividerAbove: true,
               ),
             if (!streaming && _cam != null && _camOn)
               AppMenuItem(
@@ -1651,6 +1652,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
                   CameraStatus.live => 'menu_cam_live',
                   CameraStatus.reconnecting || CameraStatus.lost => 'menu_cam_down',
                 }),
+                dividerAbove: true,
               ),
             if (!streaming && _camOn)
               AppMenuItem(value: 'fans', icon: Icons.forum_outlined, label: context.tr('fans_title')),
@@ -1659,6 +1661,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
               icon: Icons.explore_outlined,
               label: context.tr('shot_record'),
               on: _shotDirs,
+              dividerAbove: true,
             ),
             AppMenuItem(
               value: 'end',
@@ -2362,7 +2365,7 @@ class _ExtraSheetState extends State<_ExtraSheet> {
             contentPadding: EdgeInsets.zero,
             value: boundary,
             title: Text(context.tr('boundary'), style: T.body),
-            onChanged: (v) => setState(() => boundary = v ?? false),
+            onChanged: withTick((v) => setState(() => boundary = v ?? false)),
           ),
         const SizedBox(height: 8),
         AppCard(color: C.g50, borderColor: C.g100, padding: const EdgeInsets.all(12), child: Text(preview, style: T.sub)),
@@ -2436,7 +2439,9 @@ class _WicketSheetState extends State<_WicketSheet> {
             onChanged: (d) => setState(() {
               how = d;
               if (!(d == Dismissal.runOut || d == Dismissal.obstructing)) out = widget.striker;
-              if (d == Dismissal.stumped && on == Extra.noBall) on = Extra.none;
+              // Keep the delivery only if this dismissal can happen off it.
+              if (on == Extra.noBall && !d.allowedOnNoBall) on = Extra.none;
+              if (on == Extra.wide && !d.allowedOnWide) on = Extra.none;
             }),
             options: [for (final d in showMore ? [...main, ...more] : main) (d, _labels[d]!)],
           ),
@@ -2445,7 +2450,9 @@ class _WicketSheetState extends State<_WicketSheet> {
               onPressed: () => setState(() => showMore = true),
               child: const Text('More: obstructing, hit twice'),
             ),
-          if (how == Dismissal.runOut || how == Dismissal.stumped) ...[
+          // Off a wide: run out, stumped, hit wicket, obstructing (Law 22).
+          // Off a no ball: run out, obstructing, hit twice (Law 21).
+          if (how.allowedOnWide || how.allowedOnNoBall) ...[
             const SizedBox(height: 8),
             Text('Delivery', style: T.inter(14, 600)),
             const SizedBox(height: 6),
@@ -2454,8 +2461,8 @@ class _WicketSheetState extends State<_WicketSheet> {
               onChanged: (v) => setState(() => on = v),
               options: [
                 (Extra.none, 'Legal'),
-                (Extra.wide, 'Wide'),
-                if (how == Dismissal.runOut) (Extra.noBall, 'No ball'),
+                if (how.allowedOnWide) (Extra.wide, 'Wide'),
+                if (how.allowedOnNoBall) (Extra.noBall, 'No ball'),
               ],
             ),
           ],
@@ -2492,7 +2499,7 @@ class _WicketSheetState extends State<_WicketSheet> {
               contentPadding: EdgeInsets.zero,
               value: crossed,
               title: Text(context.tr('crossed'), style: T.body),
-              onChanged: (v) => setState(() => crossed = v ?? false),
+              onChanged: withTick((v) => setState(() => crossed = v ?? false)),
             ),
           ],
           const SizedBox(height: 12),
@@ -2544,7 +2551,7 @@ class _LatePlayerSheetState extends State<_LatePlayerSheet> {
         ? <ClubPlayer>[]
         : s.similarIn(teamId, name.text).where((p) => m.player(p.id) == null).toList();
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(context.tr('add_to_match'), style: T.h2),
         const SizedBox(height: 12),
@@ -2607,7 +2614,7 @@ class _LatePlayerSheetState extends State<_LatePlayerSheet> {
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             value: save,
-            onChanged: (v) => setState(() => save = v ?? true),
+            onChanged: withTick((v) => setState(() => save = v ?? true)),
             title: Text(context.tr('save_to_squad', {'team': m.team(side)}), style: T.body),
           ),
         const SizedBox(height: 8),

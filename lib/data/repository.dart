@@ -171,6 +171,10 @@ abstract class Repository {
   /// Asks Facebook again, now, for every place of the link that failed.
   Future<void> cameraRetry(String id) async {}
 
+  /// Where a drone streams for this link: {server, key, url} (RTMP). Null
+  /// when the relay has no address.
+  Future<Map<String, dynamic>?> droneAddress(String id) async => null;
+
   /// Whether Facebook lets a page or profile go live through apps now
   /// (fb_check_live). [force] makes a profile's hidden test video.
   Future<Map<String, dynamic>?> fbCheckLive(String destinationId, {bool force = false}) async => null;
@@ -273,8 +277,33 @@ abstract class Repository {
     required String payerNumber,
     required List<int> receipt,
     required String receiptExt,
+    String code = '',
   }) async =>
       throw UnsupportedError('Payments need the club to be online.');
+
+  /// The price for [period] with [code] (a promo or invite code, or none).
+  /// Throws with a message to show when the code can't be used. Without a
+  /// server only the plan price is known and codes can't be checked.
+  Future<ProQuote> quotePro(String period, String code, PlanLimits pro) async {
+    if (code.trim().isNotEmpty) throw UnsupportedError('Codes need the club to be online.');
+    return ProQuote(period: period, list: period == 'year' ? pro.priceYear : pro.priceMonth);
+  }
+
+  /// Uses a free-days code and returns the club as it is now.
+  Future<Club?> redeemPromoDays(String code) async =>
+      throw UnsupportedError('Codes need the club to be online.');
+
+  /// The club's plan history apart from payments (trial, free days,
+  /// rewards, admin changes), newest first.
+  Future<List<BillingEvent>> loadBillingHistory() async => const [];
+
+  /// Saves the club that invited this one, from its invite code. Throws
+  /// with a message to show when the code can't be used.
+  Future<SignupCode> setClubReferrer(String code) async =>
+      throw UnsupportedError('Codes need the club to be online.');
+
+  /// The club's invite code and the clubs that used it. Null offline.
+  Future<ReferralInfo?> loadReferrals() async => null;
 
   /// The club's row from the server (plan, trial), or null.
   Future<Club?> reloadClub() async => null;

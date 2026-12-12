@@ -10,6 +10,7 @@ import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
 import 'fee_ui.dart';
 import 'members_screen.dart';
+import '../../widgets/touch.dart' show withTick;
 
 class DuesScreen extends StatefulWidget {
   const DuesScreen({super.key});
@@ -103,8 +104,8 @@ class _DuesScreenState extends State<DuesScreen> {
               ListRow(
                 leading: Checkbox(
                   value: !unselected.contains(d.member.id),
-                  onChanged: (v) => setState(() =>
-                      v == true ? unselected.remove(d.member.id) : unselected.add(d.member.id)),
+                  onChanged: withTick((v) => setState(() =>
+                      v == true ? unselected.remove(d.member.id) : unselected.add(d.member.id))),
                 ),
                 title: d.member.name,
                 subtitle: duesLine(s.lang, d.status),
@@ -149,7 +150,7 @@ class _DuesScreenState extends State<DuesScreen> {
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             Flexible(child: Text(context.tr('auto_reminders'), style: T.sub, textAlign: TextAlign.center)),
             const SizedBox(width: 6),
-            const StatusBadge.pro(),
+            const ProTag(feature: 'auto_reminders'),
           ]),
         ),
       ]),

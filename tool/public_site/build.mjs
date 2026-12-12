@@ -26,6 +26,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BOTH, fillPlans, renderPage, WORDS } from './site_layout.mjs';
 import { LANDING, landingSource } from './landing_pages.mjs';
+import QRCode from 'qrcode';
 
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -142,6 +143,12 @@ const SITE_VER = createHash('sha1')
       env.GOOGLE_SITE_VERIFICATION && `<meta name="google-site-verification" content="${esc(env.GOOGLE_SITE_VERIFICATION)}">\n`,
       env.BING_SITE_VERIFICATION && `<meta name="msvalidate.01" content="${esc(env.BING_SITE_VERIFICATION)}">\n`,
     ].filter(Boolean).join(''),
+    // QR code next to the hero download button, for visitors on a computer.
+    // It opens the download page on the phone; utm_source=qr lets the
+    // analytics show those visits as their own source.
+    __QR__: (await QRCode.toString(`${SITE_URL}download/?utm_source=qr&utm_medium=website&utm_campaign=home`,
+      { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#0B3D2E', light: '#ffffff' } }))
+      .replace('<svg ', '<svg role="img" aria-label="QR code for the download page" '),
     __CFG__: JSON.stringify({ url: SUPABASE_URL, key: SUPABASE_KEY }).replace(/</g, '\\u003c'),
     // Privacy and data deletion pages (Meta needs both before the Facebook
     // app can go Live). CONTACT_EMAIL is a repository variable.
@@ -155,6 +162,9 @@ const SITE_VER = createHash('sha1')
   const fill = (html) => html.replace(/__[A-Z_]+__/g, (k) => (k in vals ? vals[k] : k));
   cpSync(join(siteSrc, 'img'), join(site, 'img'), { recursive: true });
   for (const f of ['site.css', 'site.js']) cpSync(join(siteSrc, f), join(site, f));
+  // Android App Links: lets shared /m/, /t/ and /invite/ links open the app
+  // (the release key's fingerprint; see AndroidManifest.xml).
+  cpSync(join(siteSrc, '.well-known'), join(site, '.well-known'), { recursive: true });
   cpSync(join(root, 'web/favicon.png'), join(site, 'favicon.png'));
   // Every page is web_site/<path>/index.html. A page that starts with a
   // <!--page {...}--> settings line gets the shared layout and plan values.
@@ -275,9 +285,12 @@ write(join(site, 'cam', 'index.html'), readFileSync(join(root, 'web_public/cam.h
 
 // ---------------------------------------------------------------- 404 router
 // GitHub Pages serves 404.html for any unknown path. /m/<code> and /t/<code>
-// render the public page; anything else goes to the home page.
+// render the public page; /invite/<code> (typed by hand) opens the invite
+// page with that code; anything else goes to the home page.
 write(join(site, '404.html'), pageHtml({ title: generic.title, meta: ogMeta({ ...generic, url: SITE_URL }) })
-  .replace('<head>', `<head>\n<script>if (!/\\/(m|t)\\/[A-Za-z0-9-]{4,40}\\/?$/.test(location.pathname)) location.replace(${JSON.stringify(BASE)});</script>`));
+  .replace('<head>', `<head>\n<script>(function (p, b) { var i = /\\/(ur\\/)?invite\\/([A-Za-z0-9]{6,12})\\/?$/.exec(p);
+if (i) location.replace(b + (i[1] || '') + 'invite/?c=' + i[2].toUpperCase());
+else if (!/\\/(m|t)\\/[A-Za-z0-9-]{4,40}\\/?$/.test(p)) location.replace(b); })(location.pathname, ${JSON.stringify(BASE)});</script>`));
 
 // ---------------------------------------------------------------- per-match pages
 async function recent() {

@@ -12,6 +12,7 @@ import '../../scoring/engine.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/charts.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/touch.dart' show withTick;
 
 // ------------------------------------------------------------------ settings
 
@@ -287,7 +288,7 @@ class GraphicsDirector extends ChangeNotifier {
         whys[GraphicKind.wicket] = UpNextWhy.wicket;
       } else if (settings.auto[GraphicKind.batter] == AutoRule.milestone) {
         final c = inn.batters[last.striker];
-        final off = last.ball.extra == Extra.none ? last.ball.runs : 0;
+        final off = last.ball.offBat; // a fifty can come off a no ball too
         if (c != null && off > 0 && [50, 100].any((t) => c.runs >= t && c.runs - off < t)) {
           wants.insert(0, GraphicKind.batter);
           whys[GraphicKind.batter] = UpNextWhy.milestone;
@@ -684,10 +685,10 @@ class GraphicsSheet extends StatelessWidget {
               title: Text(context.tr('gfx_ask_first'), style: T.title),
               subtitle: Text(context.tr('gfx_ask_first_sub'), style: T.sub),
               value: d.settings.askFirst,
-              onChanged: (v) {
+              onChanged: withTick((v) {
                 d.settings.askFirst = v;
                 d.saveSettings();
-              },
+              }),
             ),
             const SizedBox(height: 4),
             Text(context.tr('gfx_where'), style: T.help),

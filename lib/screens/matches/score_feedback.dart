@@ -1,8 +1,12 @@
 import 'dart:async';
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../theme/tokens.dart';
+import '../../widgets/motion.dart';
 
 /// What kind of change a cue reports; sets its colour and icon.
 enum CueKind { runs, dot, four, six, wicket, extra, over, info, milestone, undo }
@@ -99,6 +103,16 @@ class ScoreCues {
     }
     final c = _queue.removeAt(0);
     _now.value = (++_id, c);
+    // A boundary gets a firm tap, a wicket a heavy one, so the scorer
+    // feels the big moments without looking.
+    switch (c.kind) {
+      case CueKind.four || CueKind.six:
+        HapticFeedback.mediumImpact();
+      case CueKind.wicket:
+        HapticFeedback.heavyImpact();
+      default:
+        break;
+    }
     _timer = Timer(Duration(milliseconds: c.kind == CueKind.runs || c.kind == CueKind.dot ? 900 : 1500), _next);
   }
 
@@ -110,12 +124,64 @@ class ScoreCues {
   }
 }
 
-class _Pill extends StatelessWidget {
+/// The cue pill. A four or six pops in with a burst of rays around it; a
+/// wicket shakes. Everything else just slides in.
+class _Pill extends StatefulWidget {
   final ScoreCue cue;
   const _Pill({required this.cue});
 
   @override
+  State<_Pill> createState() => _PillState();
+}
+
+class _PillState extends State<_Pill> with SingleTickerProviderStateMixin {
+  late final AnimationController _c;
+
+  @override
+  void initState() {
+    super.initState();
+    _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
+  }
+
+  bool get _moment => const [CueKind.four, CueKind.six, CueKind.wicket].contains(widget.cue.kind);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_moment && !reduceMotion(context) && _c.value == 0) _c.forward();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (!_moment) return _pill();
+    final (bg, _, _) = widget.cue.style;
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, child) {
+        final v = _c.value;
+        if (widget.cue.kind == CueKind.wicket) {
+          // Three quick shakes that die away.
+          final dx = math.sin(v * math.pi * 6) * 7 * (1 - v);
+          return Transform.translate(offset: Offset(dx, 0), child: child);
+        }
+        final pop = .8 + .2 * Curves.elasticOut.transform(v);
+        return CustomPaint(
+          painter: _BurstPainter(v, widget.cue.kind == CueKind.six ? C.gold : bg),
+          child: Transform.scale(scale: v < 1 ? pop : 1, child: child),
+        );
+      },
+      child: _pill(),
+    );
+  }
+
+  Widget _pill() {
+    final cue = widget.cue;
     final (bg, fg, icon) = cue.style;
     return Semantics(
       liveRegion: true,
@@ -137,4 +203,34 @@ class _Pill extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Short rays that fly out from the pill and fade, for a four or a six.
+class _BurstPainter extends CustomPainter {
+  final double t;
+  final Color color;
+  _BurstPainter(this.t, this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (t <= 0 || t >= 1) return;
+    final c = size.center(Offset.zero);
+    final e = Curves.easeOut.transform(t);
+    final paint = Paint()
+      ..color = color.withValues(alpha: 1 - t)
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round;
+    const n = 10;
+    final rx = size.width / 2 + 4, ry = size.height / 2 + 4;
+    for (var i = 0; i < n; i++) {
+      final a = i * 2 * math.pi / n;
+      final dir = Offset(math.cos(a), math.sin(a));
+      final from = c + Offset(dir.dx * (rx + 14 * e), dir.dy * (ry + 10 * e));
+      final to = c + Offset(dir.dx * (rx + 26 * e), dir.dy * (ry + 20 * e));
+      canvas.drawLine(from, to, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BurstPainter old) => old.t != t;
 }

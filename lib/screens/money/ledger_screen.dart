@@ -7,6 +7,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import '../../widgets/swipe_row.dart';
 import 'add_entry_screen.dart';
 import 'entry_detail_screen.dart';
@@ -33,7 +34,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    return DefaultTabController(
+    return FabScroll(child: DefaultTabController(
       length: 3,
       child: Scaffold(
         appBar: AppBar(
@@ -54,31 +55,41 @@ class _LedgerScreenState extends State<LedgerScreen> {
                 )
               : Text(context.tr('money')),
           actions: [
-            IconButton(
-              icon: Icon(searching ? Icons.close : Icons.search),
-              onPressed: () => setState(() {
-                searching = !searching;
-                query = '';
-              }),
-            ),
-            IconButton(
-              tooltip: context.tr('statement'),
-              icon: const Icon(Icons.receipt_long_outlined),
-              onPressed: () => Navigator.push(
-                  context, MaterialPageRoute(builder: (_) => const StatementScreen())),
-            ),
+            // While searching, an X closes the search field; otherwise
+            // Search and Statement sit in the ⋮.
+            if (searching)
+              IconButton(
+                tooltip: context.tr('close'),
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() {
+                  searching = false;
+                  query = '';
+                }),
+              )
+            else
+              AppMenuButton<String>(
+                onSelected: (v) {
+                  if (v == 'search') {
+                    setState(() {
+                      searching = true;
+                      query = '';
+                    });
+                  } else {
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const StatementScreen()));
+                  }
+                },
+                items: [
+                  AppMenuItem(value: 'search', icon: Icons.search, label: context.tr('search')),
+                  AppMenuItem(value: 'statement', icon: Icons.receipt_long_outlined, label: context.tr('statement')),
+                ],
+              ),
           ],
           bottom: GreenTabs([context.tr('all'), context.tr('in'), context.tr('out')]),
         ),
-        floatingActionButton: FloatingActionButton(
-        heroTag: null,
-          tooltip: context.tr('add_entry'),
-          backgroundColor: C.g700,
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          onPressed: () => Navigator.push(
-              context, MaterialPageRoute(builder: (_) => const AddEntryScreen())),
-          child: const Icon(Icons.add),
+        floatingActionButton: AutoFab(
+          icon: Icons.add,
+          label: context.tr('add_entry'),
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AddEntryScreen())),
         ),
         body: TabBarView(children: [
           _list(context, s, null),
@@ -86,7 +97,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
           _list(context, s, Direction.outflow),
         ]),
       ),
-    );
+    ));
   }
 
   Widget _list(BuildContext context, AppState s, Direction? dir) {
@@ -108,7 +119,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
       groups.putIfAbsent(k, () => []).add(e);
     }
 
-    return ListView(padding: Insets.fabList, children: [
+    return BallRefresh(onRefresh: s.syncNow, child: ListView(padding: Insets.fabList, children: [
       if (query.isEmpty)
         Row(children: [
           IconButton(
@@ -145,7 +156,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
         const SizedBox(height: 8),
         ListGroup(children: [for (final e in g.value) EntryRow(entry: e)]),
       ],
-    ]);
+    ]));
   }
 }
 
@@ -162,7 +173,12 @@ class EntryRow extends StatelessWidget {
             ? null
             : PicRef.person(e.memberId!);
     final canWrite = const ['owner', 'admin', 'treasurer'].contains(context.read<AppState>().myRole);
+    void open() => Navigator.push(context, MaterialPageRoute(builder: (_) => EntryDetailScreen(entryId: e.id)));
     return SwipeRow(
+      title: e.partyName,
+      subtitle: [signedPkr(e.isIn ? e.amount : -e.amount), e.category].join(' · '),
+      leading: e.isIn ? Avatar(initials, pic: pic) : Avatar.out(initials, pic: pic),
+      quick: [QuickAction.open(context, open)],
       start: e.voided || !canWrite
           ? null
           : SwipeAction.edit(
@@ -185,8 +201,7 @@ class EntryRow extends StatelessWidget {
             ? StatusBadge(context.tr('void').toUpperCase(), BadgeKind.voided)
             : Text(signedPkr(e.isIn ? e.amount : -e.amount),
                 style: T.grotesk(15, 700, e.isIn ? C.success : C.danger)),
-        onTap: () => Navigator.push(
-            context, MaterialPageRoute(builder: (_) => EntryDetailScreen(entryId: e.id))),
+        onTap: open,
       ),
     );
   }

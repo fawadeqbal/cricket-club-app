@@ -98,7 +98,7 @@ class _StatementScreenState extends State<StatementScreen> {
                 icon: const Icon(Icons.picture_as_pdf_outlined),
                 label: Row(mainAxisSize: MainAxisSize.min, children: [
                   const Text('PDF'),
-                  if (!s.can('exports')) ...[const SizedBox(width: 6), const StatusBadge.pro()],
+                  if (!s.can('exports')) ...[const SizedBox(width: 6), const ProTag(feature: 'exports')],
                 ]),
                 onPressed: () => showAppSheet(context, ExportSheet(data: d, cardKey: cardKey)),
               ),
@@ -160,7 +160,7 @@ class _ExportSheetState extends State<ExportSheet> {
           leading: IconCircle(icon),
           title: title,
           subtitle: sub,
-          trailing: pro && !s.can('exports') ? const StatusBadge.pro() : const Icon(Icons.chevron_right, color: C.muted),
+          trailing: pro && !s.can('exports') ? const ProTag(feature: 'exports') : const Icon(Icons.chevron_right, color: C.muted),
           onTap: busy ? null : onTap,
         );
     return Padding(

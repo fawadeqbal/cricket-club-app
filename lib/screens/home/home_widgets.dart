@@ -5,6 +5,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../links.dart' show showPlayerPeek, showNextMatchQuickActions;
 import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
@@ -791,6 +792,7 @@ class NextMatchCard extends StatelessWidget {
         data: MatchCardData.ofMatch(context, s, match),
         now: now,
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AvailabilityScreen(matchId: match.id))),
+        onLongPress: () => showNextMatchQuickActions(context, match),
         action: Row(children: [
           Expanded(
             child: Text.rich(TextSpan(children: [
@@ -801,6 +803,7 @@ class NextMatchCard extends StatelessWidget {
           AppChip(
             label: context.tr('im_in'),
             selected: mine == 'yes',
+            icon: mine == 'yes' ? const Icon(Icons.check_rounded, size: 18, color: Colors.white) : null,
             onTap: me == null
                 ? null
                 : () {
@@ -850,6 +853,8 @@ class ClubFormCard extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(child: SectionLabel(context.tr('club_form'))),
+            const ProTag(feature: 'player_stats'),
+            const SizedBox(width: 6),
             if (streak >= 2) ...[
               const Icon(Icons.local_fire_department, size: 16, color: Color(0xFFE2641C)),
               const SizedBox(width: 2),
@@ -997,6 +1002,7 @@ class _Star extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerProfileScreen(playerId: id))),
+        onLongPress: () => showPlayerPeek(context, id),
         child: Padding(
           padding: const EdgeInsets.all(10),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1092,6 +1098,7 @@ class MilestoneCard extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(R.card),
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerProfileScreen(playerId: m.playerId))),
+          onLongPress: () => showPlayerPeek(context, m.playerId),
           child: Ink(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
             decoration: BoxDecoration(

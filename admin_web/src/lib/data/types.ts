@@ -154,6 +154,56 @@ export interface Payment {
   createdAt: string;
   decidedAt: string | null;
   receiptPath: string;
+  /** Before the code: the plan price. */
+  listPrice: number;
+  discount: number;
+  /** The promo or invite code used, or "". */
+  code: string;
+  /** The club whose invite code was used. */
+  referrerName: string;
+  /** Things to look at before approving (same payer number as another club, ...). */
+  reviewNotes: string[];
+}
+
+/** A promo code made in the panel. */
+export interface PromoCode {
+  id: string;
+  code: string;
+  kind: "percent" | "amount" | "days";
+  value: number;
+  appliesTo: "month" | "year" | "both";
+  firstPaymentOnly: boolean;
+  maxUses: number | null;
+  expiresAt: string | null;
+  active: boolean;
+  note: string;
+  createdAt: string;
+  /** Approved payments and free-days uses. */
+  used: number;
+  pending: number;
+  /** PKR taken off approved payments. */
+  given: number;
+}
+
+/** A club that paid with another club's invite code. */
+export interface Referral {
+  id: string;
+  referrerId: string;
+  referrerName: string;
+  referredId: string;
+  referredName: string;
+  status: "pending" | "approved" | "rejected" | "rewarded";
+  discount: number;
+  rewardDays: number | null;
+  at: string;
+}
+
+export interface ReferralSettings {
+  on: boolean;
+  rewardDays: number;
+  discountPct: number;
+  /** Rewards a club can earn in a year. */
+  maxPerYear: number;
 }
 
 export interface Plan {
@@ -162,6 +212,8 @@ export interface Plan {
   priceMonth: number;
   priceYear: number;
   trialDays: number;
+  /** Days Pro keeps working after it ends (Pro only). */
+  graceDays: number;
   maxMembers: number | null;
   maxMatchesMonth: number | null;
   maxActiveTournaments: number | null;
@@ -274,9 +326,21 @@ export interface Announcement {
   id: string;
   title: string;
   body: string;
-  audience: "all" | "free" | "pro";
+  /** news: a feature or tip; offer: a deal, with a button and maybe a code. */
+  kind: "news" | "offer";
+  /** Clubs on a Pro trial count as "trial", not "pro". */
+  audience: "all" | "free" | "trial" | "pro";
+  /** Only the club owner, admins and treasurer (the people who pay). */
+  ownersOnly: boolean;
+  /** The alert's button: Get Pro, Invite clubs, a web page, or none. */
+  action: "" | "pro" | "invite" | "url";
+  url: string;
+  promoCode: string;
   published: boolean;
   createdAt: string;
+  /** People it reached when published; null until then. */
+  sentCount: number | null;
+  sentAt: string | null;
 }
 
 export interface SiteSettings {

@@ -6,9 +6,12 @@ import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../public/share_sheet.dart';
+import '../../services/app_links.dart';
 import '../../services/export_service.dart';
+import '../../services/live_follow.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import 'follow_match.dart';
 import 'new_match_screen.dart';
 
 /// "Who's coming Sunday?" Yes / No / Maybe per member.
@@ -31,15 +34,28 @@ class AvailabilityScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('availability')), actions: [
-        IconButton(
-          tooltip: context.tr('share_link'),
-          icon: const Icon(Icons.link),
-          onPressed: () => showMatchShare(context, m),
-        ),
-        IconButton(
-          icon: const Icon(Icons.share),
-          onPressed: () => ExportService.whatsapp(
-              "Who's coming? ${m.teamA} vs ${m.teamB}, $when at ${m.ground}. Reply Yes / No / Maybe."),
+        ListenableBuilder(
+          listenable: LiveFollow.instance,
+          builder: (context, _) {
+            final code = shortCode(m.id);
+            final follow = m.isPublic && m.status != MatchStatus.completed && s.connected;
+            return AppMenuButton<String>(
+              onSelected: (v) => switch (v) {
+                'ask' => ExportService.whatsapp(withAppLink(
+                    context.read<AppState>().lang,
+                    "Who's coming? ${m.teamA} vs ${m.teamB}, $when at ${m.ground}. Reply Yes / No / Maybe.",
+                    'availability')),
+                'follow' => toggleFollow(context, code, card: m.publicCard, live: m.status == MatchStatus.live),
+                'link' => showMatchShare(context, m),
+                _ => null,
+              },
+              items: [
+                AppMenuItem(value: 'ask', icon: Icons.share, label: context.tr('hdr_ask_whatsapp')),
+                AppMenuItem(value: 'link', icon: Icons.link, label: context.tr('share_link')),
+                if (follow) followMenuItem(context, code, dividerAbove: true),
+              ],
+            );
+          },
         ),
       ]),
       body: ListView(padding: const EdgeInsets.all(16), children: [

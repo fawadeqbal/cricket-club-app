@@ -681,6 +681,7 @@ class TournamentTeamsScreen extends StatelessWidget {
       if (tm == null) {
         t.teams.add(TournamentTeam(id: newId(), name: n, group: group));
       } else {
+        if (tm.name != n) await s.renameUnusedTeam(tm.name, n);
         tm
           ..name = n
           ..group = group;

@@ -9,11 +9,13 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import '../../widgets/picture_sheet.dart';
 import '../../widgets/swipe_row.dart';
 import '../../widgets/pro_gate.dart';
 import 'fee_ui.dart';
 import 'ledger_screen.dart';
+import '../../widgets/touch.dart' show withTick;
 
 class MembersScreen extends StatefulWidget {
   const MembersScreen({super.key});
@@ -43,21 +45,29 @@ class _MembersScreenState extends State<MembersScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('members'))),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: _lockIfFull(
+        s.plan.maxMembers != null && active.length >= s.plan.maxMembers!,
+        FloatingActionButton(
         heroTag: null,
         tooltip: context.tr('add_member'),
         backgroundColor: C.g700,
         foregroundColor: Colors.white,
         onPressed: () async {
           final lim = s.plan.maxMembers;
-          if (lim != null && active.length >= lim && !await requirePro(context)) return;
+          if (lim != null && active.length >= lim && !await requirePro(context, null, 'members')) return;
           if (context.mounted) {
             Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberEditScreen()));
           }
         },
         child: const Icon(Icons.person_add_alt_1),
       ),
+      ),
       body: ListView(padding: Insets.fabList, children: [
+        LimitMeter(
+            used: active.length,
+            limit: s.plan.maxMembers,
+            label: 'lim_members',
+            margin: const EdgeInsets.only(bottom: 12)),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(children: [
@@ -81,6 +91,13 @@ class _MembersScreenState extends State<MembersScreen> {
           ListGroup(children: [
             for (final m in list)
               SwipeRow(
+                title: m.name,
+                subtitle: _role(m.role),
+                leading: Avatar(m.initials, pic: PicRef.person(m.id)),
+                quick: [
+                  QuickAction.open(context,
+                      () => Navigator.push(context, MaterialPageRoute(builder: (_) => MemberProfileScreen(memberId: m.id)))),
+                ],
                 start: SwipeAction.edit(context,
                     () => Navigator.push(context, MaterialPageRoute(builder: (_) => MemberEditScreen(member: m)))),
                 end: [
@@ -137,11 +154,10 @@ class MemberProfileScreen extends StatelessWidget {
     final total = payments.where((e) => !e.voided && e.isIn).fold<int>(0, (a, e) => a + e.amount);
     return Scaffold(
       appBar: AppBar(title: Text(m.name), actions: [
-        IconButton(
-          tooltip: context.tr('edit'),
-          icon: const Icon(Icons.edit_outlined),
-          onPressed: () => Navigator.push(
+        AppMenuButton<String>(
+          onSelected: (_) => Navigator.push(
               context, MaterialPageRoute(builder: (_) => MemberEditScreen(member: m))),
+          items: [AppMenuItem(value: 'edit', icon: Icons.edit_outlined, label: context.tr('hdr_edit_member'))],
         ),
       ]),
       body: ListView(padding: const EdgeInsets.all(16), children: [
@@ -283,7 +299,7 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
           contentPadding: EdgeInsets.zero,
           title: Text(context.tr('active'), style: T.title),
           value: active,
-          onChanged: (v) => setState(() => active = v),
+          onChanged: withTick((v) => setState(() => active = v)),
         ),
         if (!_adding) ...[
           const SizedBox(height: 4),
@@ -450,6 +466,7 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
         date: DateTime.now(),
       ));
     }
+    if (mounted) showSavedTick(context, label: translate(s.lang, 'mo_saved'), sub: m.name);
     nav.pop();
     if (_adding) {
       messenger.showSnackBar(SnackBar(
@@ -462,6 +479,7 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
                   : 'member_added',
           {'name': m.name, 'amt': pkr(m.admissionFee)},
         )),
+        persist: false,
         action: SnackBarAction(
           label: translate(s.lang, 'view'),
           onPressed: () => nav.push(MaterialPageRoute(builder: (_) => MemberProfileScreen(memberId: m.id))),
@@ -476,5 +494,7 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
 Future<void> deleteMember(BuildContext context, Member m) async {
   final ok = await confirmDelete(context,
       title: context.trr('sw_del_member_t'), body: context.trr('sw_del_member_b', {'name': m.name}));
-  if (ok && context.mounted) await context.read<AppState>().commitDelete(DeleteKind.member, m.id);
+  if (ok && context.mounted) deleteWithUndo(context, DeleteKind.member, m.id, m.name);
 }
+
+Widget _lockIfFull(bool full, Widget fab) => full ? ProLocked.button(child: fab) : fab;

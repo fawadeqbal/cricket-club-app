@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../links.dart' show showPlayerPeek;
 import '../../data/app_state.dart';
 import '../../data/repository.dart' show DeleteKind;
 import '../../data/seed.dart' show newId;
@@ -9,14 +10,13 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import '../../widgets/picture_sheet.dart';
 import '../../widgets/pro_gate.dart';
 import '../../widgets/swipe_row.dart';
 import '../../widgets/tap_guard.dart';
 import '../players/player_screens.dart';
 import '../players/stats_views.dart';
-
-const teamColors = [0xFF0F5C46, 0xFF1F5FD1, 0xFFC2570C, 0xFF5B3FA6, 0xFFB3261E, 0xFF0B3D2E, 0xFF6B4E16, 0xFF0E7490];
 
 /// A team's logo, or its short name in its colour (the shared [Avatar]).
 class TeamBadge extends StatelessWidget {
@@ -72,6 +72,17 @@ class TeamsScreen extends StatelessWidget {
       final n = s.squadOf(t.id).length;
       final last = s.lastPlayed(t.id);
       return SwipeRow(
+        title: t.name,
+        subtitle: context.tr('n_players', {'n': n}),
+        leading: TeamBadge(t),
+        quick: [
+          QuickAction.open(context,
+              () => Navigator.push(context, MaterialPageRoute(builder: (_) => TeamSquadScreen(teamId: t.id)))),
+          QuickAction(
+              icon: Icons.insights_outlined,
+              label: context.tr('team_stats'),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TeamStatsScreen(teamId: t.id)))),
+        ],
         start: SwipeAction.edit(context, () => editTeamSheet(context, t)),
         end: [
           if (!t.isOwn && s.canDelete(DeleteKind.team)) SwipeAction.delete(context, () => deleteTeam(context, t)),
@@ -89,15 +100,13 @@ class TeamsScreen extends StatelessWidget {
       );
     }
 
-    return Scaffold(
+    return FabScroll(child: Scaffold(
       appBar: AppBar(title: Text(context.tr('teams'))),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: AutoFab(
         heroTag: 'new_team',
-        backgroundColor: C.g700,
-        foregroundColor: Colors.white,
+        icon: Icons.add,
+        label: context.tr('new_team'),
         onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NewTeamScreen())),
-        icon: const Icon(Icons.add),
-        label: Text(context.tr('new_team')),
       ),
       body: ListView(padding: Insets.fabList, children: [
         if (own.isNotEmpty) ...[
@@ -115,7 +124,7 @@ class TeamsScreen extends StatelessWidget {
         else
           ListGroup(children: [for (final t in others) row(t)]),
       ]),
-    );
+    ));
   }
 }
 
@@ -128,7 +137,7 @@ Future<void> editTeamSheet(BuildContext context, Team t) async {
     context,
     StatefulBuilder(
       builder: (context, set) => Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(context.tr('edit_team'), style: T.h2),
           const SizedBox(height: 12),
@@ -171,7 +180,7 @@ Future<void> editTeamSheet(BuildContext context, Team t) async {
 Future<void> deleteTeam(BuildContext context, Team t) async {
   final ok = await confirmDelete(context,
       title: context.trr('sw_del_team_t'), body: context.trr('sw_del_team_b', {'name': t.name}));
-  if (ok && context.mounted) await context.read<AppState>().commitDelete(DeleteKind.team, t.id);
+  if (ok && context.mounted) deleteWithUndo(context, DeleteKind.team, t.id, t.name);
 }
 
 /// A player row in a squad list: swipe right to edit, left to delete or
@@ -179,6 +188,8 @@ Future<void> deleteTeam(BuildContext context, Team t) async {
 Widget playerSwipe(BuildContext context, ClubPlayer p, {required Widget child}) {
   final s = context.read<AppState>();
   return SwipeRow(
+    // A long press shows the player's numbers first (see [showPlayerPeek]).
+    longPress: false,
     start: SwipeAction.edit(context, () => showAppSheet(context, EditPlayerSheet(player: p))),
     end: [
       SwipeAction(
@@ -352,15 +363,25 @@ class _TeamSquadScreenState extends State<TeamSquadScreen> {
       appBar: AppBar(
         title: Text(context.tr('squad_of', {'team': t.name})),
         actions: [
-          IconButton(
-            tooltip: context.tr('team_stats'),
-            icon: const Icon(Icons.insights_outlined),
-            onPressed: () async {
-              if (!await requirePro(context, 'player_stats') || !context.mounted) return;
-              Navigator.push(context, MaterialPageRoute(builder: (_) => TeamStatsScreen(teamId: t.id)));
+          AppMenuButton<String>(
+            onSelected: (v) async {
+              if (v == 'edit') {
+                editTeamSheet(context, t);
+              } else {
+                if (!await requirePro(context, 'player_stats') || !context.mounted) return;
+                Navigator.push(context, MaterialPageRoute(builder: (_) => TeamStatsScreen(teamId: t.id)));
+              }
             },
+            items: [
+              AppMenuItem(
+                value: 'stats',
+                icon: Icons.insights_outlined,
+                label: context.tr('team_stats'),
+                badge: const ProTag(feature: 'player_stats'),
+              ),
+              AppMenuItem(value: 'edit', icon: Icons.edit_outlined, label: context.tr('edit_team'), dividerAbove: true),
+            ],
           ),
-          IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => editTeamSheet(context, t)),
         ],
       ),
       body: all.isEmpty
@@ -442,6 +463,19 @@ class _TeamSquadScreenState extends State<TeamSquadScreen> {
                           ]),
                           onTap: () => Navigator.push(
                               context, MaterialPageRoute(builder: (_) => PlayerProfileScreen(playerId: p.id))),
+                          onLongPress: () => showPlayerPeek(context, p.id, more: [
+                            QuickAction(
+                              icon: p.active ? Icons.pause_circle_outline : Icons.play_circle_outline,
+                              label: context.trr(p.active ? 'sw_inactive_short' : 'sw_active_short'),
+                              onTap: () {
+                                p.active = !p.active;
+                                s.savePlayers([p]);
+                              },
+                            ),
+                            if (p.isGuest && s.canDelete(DeleteKind.player))
+                              QuickAction.delete(
+                                  context, () => deleteWithUndo(context, DeleteKind.player, p.id, p.name)),
+                          ]),
                         ),
                     ),
                 ]),
@@ -559,19 +593,31 @@ class _QuickAddPlayersScreenState extends State<QuickAddPlayersScreen> {
           ),
         FieldBlock(
           label: context.tr('player_name'),
-          child: TextField(
-            controller: name,
-            focusNode: focus,
-            autofocus: true,
-            textCapitalization: TextCapitalization.words,
-            textInputAction: TextInputAction.next,
-            onChanged: (_) => setState(() => hint = null),
-            onSubmitted: (_) => _add(),
-            decoration: InputDecoration(
-              helperText: context.tr('enter_to_add'),
-              suffixIcon: IconButton(icon: const Icon(Icons.add_circle, color: C.g700), onPressed: _add),
+          // Same name field and Add button as the playing XI and the
+          // scoring "pick a player" sheet.
+          child: Row(children: [
+            Expanded(
+              child: TextField(
+                controller: name,
+                focusNode: focus,
+                autofocus: true,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.next,
+                onChanged: (_) => setState(() => hint = null),
+                onSubmitted: (_) => _add(),
+              ),
             ),
-          ),
+            const SizedBox(width: 8),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(72, 48)),
+              onPressed: name.text.trim().isEmpty ? null : _add,
+              child: Text(context.tr('add')),
+            ),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(context.tr('enter_to_add'), style: T.help),
         ),
         if (hint != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(hint!, style: T.err)),
         if (similar.isNotEmpty && hint == null)
@@ -796,6 +842,7 @@ class _MergePlayersScreenState extends State<MergePlayersScreen> {
             Navigator.pop(context, true);
             messenger.showSnackBar(SnackBar(
               content: Text(msg),
+              persist: false,
               action: SnackBarAction(label: undo, onPressed: () => s.unmerge(drop)),
             ));
           },

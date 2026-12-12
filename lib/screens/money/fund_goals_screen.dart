@@ -72,6 +72,8 @@ class FundGoalsScreen extends StatelessWidget {
         for (final g in s.data.goals) ...[
           SwipeRow(
             borderRadius: BorderRadius.circular(R.card),
+            title: g.title,
+            subtitle: '${pkr(s.goalRaised(g))} / ${pkr(g.target)}',
             start: SwipeAction.edit(context, () => _edit(context, g)),
             end: [
               if (s.canDelete(DeleteKind.goal))

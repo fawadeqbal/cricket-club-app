@@ -5,6 +5,7 @@ library;
 
 import 'dart:io';
 
+import 'package:cricket_club/widgets/ds.dart';
 import 'package:cricket_club/data/app_state.dart';
 import 'package:cricket_club/main.dart';
 import 'package:cricket_club/services/weather.dart';
@@ -67,7 +68,7 @@ void main() {
     testWidgets('matches $tab', (t) async {
       await open(t);
       await nav(t, 'Matches');
-      await t.tap(find.byType(Tab).at(i));
+      await t.tap(find.byType(GreenTab).at(i));
       await t.pumpAndSettle();
       await shot('matches_$tab');
     });
@@ -84,7 +85,7 @@ void main() {
   testWidgets('matches upcoming urdu', (t) async {
     await open(t, lang: 'ur');
     await nav(t, 'میچز');
-    await t.tap(find.byType(Tab).at(1));
+    await t.tap(find.byType(GreenTab).at(1));
     await t.pumpAndSettle();
     await shot('matches_upcoming_urdu');
   });

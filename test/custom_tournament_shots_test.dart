@@ -337,7 +337,7 @@ void main() {
   testWidgets('matches_upcoming', (t) => shot(t, 'matches_upcoming', then: (t, s) async {
         schedule(s);
         await push(t, const MatchesScreen());
-        await t.tap(find.byType(Tab).at(1));
+        await t.tap(find.byType(GreenTab).at(1));
       }));
   testWidgets('match_add_menu', (t) => shot(t, 'match_add_menu', then: (t, s) async {
         await push(t, const MatchesScreen());
