@@ -1571,7 +1571,10 @@ class LivePlaceRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final d = dest;
-    final name = d == null
+    final web = place.id == 'website';
+    final name = web
+        ? context.tr('gl_website')
+        : d == null
         ? (place.main && link.destinationName.isNotEmpty
               ? link.destinationName
               : context.tr('fbl_live_on_fb'))
@@ -1591,7 +1594,9 @@ class LivePlaceRow extends StatelessWidget {
     switch (place.state) {
       case PlaceState.live:
         lead = const Icon(Icons.check_circle, size: 20, color: C.success);
-        sub = place.viewers == null
+        sub = web
+            ? context.tr('gl_st_web_live')
+            : place.viewers == null
             ? context.tr('gl_st_live0', {'aud': aud})
             : context.tr('gl_st_live', {'aud': aud, 'n': place.viewers!});
         tag = _Tag(context.tr('gl_live'), C.danger, Colors.white);
@@ -1615,7 +1620,9 @@ class LivePlaceRow extends StatelessWidget {
         );
       case PlaceState.failed:
         lead = const Icon(Icons.error, size: 20, color: C.danger);
-        sub = place.reason != null && d != null
+        sub = web
+            ? context.tr('gl_st_web_retry')
+            : place.reason != null && d != null
             ? placeWhy(context, d, place.reason)
             : place.error.isNotEmpty
             ? place.error
@@ -1638,7 +1645,18 @@ class LivePlaceRow extends StatelessWidget {
         children: [
           SizedBox(width: 22, child: Center(child: lead)),
           const SizedBox(width: 8),
-          FbAvatar(name, profile: profile, size: 28),
+          if (web)
+            Container(
+              width: 28,
+              height: 28,
+              decoration: const BoxDecoration(
+                color: C.g100,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.language, size: 17, color: C.g700),
+            )
+          else
+            FbAvatar(name, profile: profile, size: 28),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -1698,9 +1716,11 @@ class LivePlacesList extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = controller.active;
     if (l == null) return const SizedBox.shrink();
+    final web = l.website;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (web != null) LivePlaceRow(place: web, link: l),
         for (final p in l.places)
           LivePlaceRow(
             place: p,

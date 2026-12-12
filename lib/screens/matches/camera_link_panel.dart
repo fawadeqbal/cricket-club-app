@@ -701,7 +701,9 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
       final d = c.placeDests[p.id];
       return d != null && d.kind == 'profile' && d.cap != null && d.audience == 'public' && p.state != PlaceState.ended;
     });
-    final many = places.length > 1;
+    // The club website counts as a place too.
+    final count = places.length + (l.website == null ? 0 : 1);
+    final many = count > 1;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -714,7 +716,7 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
         ]),
         const SizedBox(height: 12),
         if (many || failed || capped) ...[
-          if (many) Text(context.tr('gl_live_on_n', {'n': places.length}), style: T.title),
+          if (many) Text(context.tr('gl_live_on_n', {'n': count}), style: T.title),
           if (many) Text(context.tr('gl_one_pic'), style: T.sub),
           AppCard(
             padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
