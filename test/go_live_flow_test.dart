@@ -78,7 +78,7 @@ void main() {
 
     await t.tap(find.byIcon(Icons.more_vert));
     await t.pumpAndSettle();
-    await t.tap(find.text('Go live on Facebook'));
+    await t.tap(find.text('Go live'));
     await t.pumpAndSettle();
     expect(find.text('Starts now'), findsOneWidget);
     expect(find.text('Go live now'), findsOneWidget);
@@ -173,7 +173,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byIcon(Icons.more_vert));
     await t.pumpAndSettle();
-    await t.tap(find.text('Go live on Facebook'));
+    await t.tap(find.text('Go live'));
     await t.pumpAndSettle();
     // Picked last time, but it can't go live: it will be skipped.
     expect(find.textContaining('Model Town Strikers can\'t go live.'), findsOneWidget);

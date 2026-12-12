@@ -67,7 +67,8 @@ Map<String, Object> pages({bool capped = true}) => {
     };
 
 Map<String, dynamic> clubRow({bool open = true, List<String> places = const [lions, juniors]}) => {
-      'destination_id': places.first,
+      'destination_id': places.firstOrNull,
+      'website_only': places.isEmpty,
       'extra_destinations': places.skip(1).toList(),
       'auto_start': true,
       'show_strip': true,
@@ -144,7 +145,8 @@ void main() {
     SharedPreferences.setMockInitialValues({'demo': true, 'lang': lang, ...prefs});
     final s = AppState();
     await t.runAsync(() => s.init());
-    s.repo = (db ?? FakeCameraDb())..clubLive = club;
+    // The club's studio is on, as it is for a real club: the website live.
+    s.repo = (db ?? (FakeCameraDb()..studio = true))..clubLive = club;
     if (pro) {
       s.club.plan = Plan.pro;
     } else {
@@ -191,6 +193,11 @@ void main() {
   testWidgets('go_live_tournament', (t) => shot(t, 'go_live_tournament',
       () => startStep(title: 'Start match', tournament: 'Summer Cup 2026 · Group A · Match 4'),
       club: clubRow(), prefs: pages()));
+  // The club website alone: no Facebook place picked.
+  testWidgets('go_live_website_only', (t) => shot(t, 'go_live_website_only', startStep,
+      club: clubRow(places: []), prefs: pages()));
+  testWidgets('go_live_website_places', (t) => shot(t, 'go_live_website_places', startStep,
+      club: clubRow(places: []), prefs: pages(), then: (t) => tapKey(t, 'live_places_row')));
   // 8: not set up yet, and the Free plan.
   testWidgets('go_live_not_set_up', (t) => shot(t, 'go_live_not_set_up', startStep, club: clubRow()));
   testWidgets('go_live_free', (t) => shot(t, 'go_live_free', startStep, club: clubRow(), prefs: pages(), pro: false));
@@ -242,7 +249,7 @@ void main() {
       club: clubRow(), prefs: pages(), db: FakeCameraDb()..studio = true, then: (t) async {
     await t.tap(find.byIcon(Icons.more_vert));
     await t.pumpAndSettle();
-    await t.tap(find.text('Go live on Facebook'));
+    await t.tap(find.text('Go live'));
   }));
 
   // 10, 11: each place while live.

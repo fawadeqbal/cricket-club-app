@@ -720,7 +720,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     final cam = _cam;
     final repo = context.read<AppState>().repo;
     if (cam == null || repo == null) return false;
-    if (plan.cam.onPhone) {
+    if (plan.phoneStreams) {
       await plan.remember(repo);
       final next = plan.next;
       return next != null && await _phoneLive(next);
