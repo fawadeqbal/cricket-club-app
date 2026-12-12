@@ -87,6 +87,7 @@ class CameraLink {
   // studio['drone_view'], and whether the drone sends is studio['drone'].
   String droneShow = 'off';
   DateTime? droneUntil;
+  DateTime? droneCutAt; // when the cut on screen now began (a swap keeps it)
   // More places the camera goes live on (up to two), each place's video as
   // the server says, and the Facebook post (text, first comment).
   List<String> extraDestinations = const [];
@@ -156,6 +157,7 @@ class CameraLink {
     if (r['drone_show'] is String) {
       droneShow = r['drone_show'] as String;
       droneUntil = _time(r['drone_until']);
+      droneCutAt = _time(r['drone_cut_at']);
     }
     if (r['extra_destinations'] is List) extraDestinations = [for (final x in r['extra_destinations'] as List) '$x'];
     if (r['lives'] is Map) lives = Map<String, dynamic>.from(r['lives'] as Map);
@@ -237,8 +239,39 @@ class CameraLink {
   String get studioOutput => '${studio['output'] ?? ''}';
   String get studioNote => '${studio['note'] ?? ''}';
 
-  /// The drone's picture reaches the studio now.
-  bool droneSending([DateTime? now]) => studio['drone'] == 'sending' && studioLive(now);
+  /// The drone's connection, as the studio sees it (relay/studio/studio.js):
+  /// none (nothing has come), connecting, nopicture (connected, no picture
+  /// after 10 s), ready, weak (under 20 fps), lost (no picture, waiting for
+  /// it to reconnect) or gone (lost 2 minutes). none while the studio is off.
+  String droneState([DateTime? now]) {
+    if (!studioLive(now)) return 'none';
+    final s = studio['drone_state'];
+    if (s is String && droneStates.contains(s)) return s;
+    return studio['drone'] == 'sending' ? 'ready' : 'none'; // a studio from before the states
+  }
+
+  static const droneStates = {'none', 'connecting', 'nopicture', 'ready', 'weak', 'lost', 'gone'};
+
+  /// The drone's picture reaches the studio now: it can go on screen.
+  bool droneSending([DateTime? now]) => const {'ready', 'weak'}.contains(droneState(now));
+
+  int? get droneFps => (studio['drone_fps'] as num?)?.toInt();
+
+  /// "720p" from the drone's picture size ("1280x720").
+  String get droneQuality {
+    final m = RegExp(r'^(\d+)x(\d+)$').firstMatch('${studio['drone_size'] ?? ''}');
+    return m == null ? '' : '${m.group(2)}p';
+  }
+
+  /// When the last drone picture came.
+  DateTime? get droneSeen => _time(studio['drone_seen']);
+
+  /// The studio ended the cut on screen now because the drone was lost: it
+  /// won't come back on by itself, the scorer starts a new cut.
+  bool get droneCutLost {
+    final lost = _time(studio['drone_cut_lost']);
+    return lost != null && droneCutAt != null && lost.isAtSameMomentAs(droneCutAt!);
+  }
 
   /// What the drone adds on the stream now, as the studio says: off, full
   /// or corner.
@@ -247,9 +280,10 @@ class CameraLink {
           ? '${studio['drone_view']}'
           : 'off';
 
-  /// The scorer's cut is still on (the time hasn't run out).
+  /// The scorer's cut is still on (the time hasn't run out, the drone wasn't
+  /// lost on screen).
   bool droneAsked([DateTime? now]) =>
-      droneShow != 'off' && (droneUntil == null || droneUntil!.isAfter(now ?? DateTime.now()));
+      droneShow != 'off' && !droneCutLost && (droneUntil == null || droneUntil!.isAfter(now ?? DateTime.now()));
 
   /// When the live video began: Go live, or the camera's first picture.
   DateTime? get onAirSince => switch ((onAirAt, liveSince)) {
@@ -795,21 +829,55 @@ class CameraLinkController extends ChangeNotifier {
   Future<void> showDrone(String view, Duration? length) async {
     final l = active;
     if (l == null || !const {'full', 'corner'}.contains(view)) return;
-    final was = (l.droneShow, l.droneUntil);
+    final was = (l.droneShow, l.droneUntil, l.droneCutAt);
     l.droneShow = view;
     l.droneUntil = length == null ? null : DateTime.now().add(length);
+    // A new cut: one the drone's loss ended stays ended in the studio.
+    l.droneCutAt = DateTime.now();
     _notify();
     try {
       await repo.updateCameraLink(l.id, {
         'drone_show': view,
         'drone_until': l.droneUntil?.toUtc().toIso8601String(),
+        'drone_cut_at': l.droneCutAt!.toUtc().toIso8601String(),
       });
     } catch (e) {
       l.droneShow = was.$1;
       l.droneUntil = was.$2;
+      l.droneCutAt = was.$3;
       _notify();
       rethrow;
     }
+  }
+
+  /// Full screen ⇄ corner while the drone is on screen: the same cut, the
+  /// same time left.
+  Future<void> swapDrone() async {
+    final l = active;
+    if (l == null || !l.droneAsked()) return;
+    final was = l.droneShow;
+    final to = was == 'full' ? 'corner' : 'full';
+    l.droneShow = to;
+    _notify();
+    try {
+      await repo.updateCameraLink(l.id, {'drone_show': to});
+    } catch (e) {
+      l.droneShow = was;
+      _notify();
+      rethrow;
+    }
+  }
+
+  /// When this phone gave out the drone address for a link (the app says
+  /// Waiting from then on, and offers help after a minute of nothing).
+  final Map<String, DateTime> droneSharedAt = {};
+
+  void markDroneShared() {
+    final l = active;
+    if (l == null || droneSharedAt.containsKey(l.id)) return;
+    // No notify: it's called while the drone sheet opens (in a build), and
+    // the screens that show it tick every second.
+    droneSharedAt[l.id] = DateTime.now();
   }
 
   /// Back to the ground camera now.

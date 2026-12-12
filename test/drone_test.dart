@@ -108,11 +108,107 @@ void main() {
     final c = await setUp(t);
     await t.pumpWidget(app(CameraManageSheet(controller: c, onResend: () {})));
     expect(find.text('Drone'), findsOneWidget);
-    expect(find.text('Not sending yet'), findsOneWidget);
+    expect(find.text('Not connected yet'), findsOneWidget);
     expect(find.byKey(const ValueKey('drone_cut')), findsNothing);
     c.active!.update({'studio': {'background': 'camera', 'output': 'sending', 'at': ago(1), 'drone': 'sending', 'drone_view': 'off'}});
     await t.pump(const Duration(seconds: 1));
     expect(find.byKey(const ValueKey('drone_cut')), findsOneWidget);
+    c.dispose();
+    await t.pumpWidget(const SizedBox());
+  });
+
+  Map<String, dynamic> studio(String state, {String view = 'off', int? fps, String? lost}) => {
+        'background': view == 'full' ? 'drone' : 'camera',
+        'output': 'sending',
+        'at': ago(1),
+        'drone': const {'ready', 'weak'}.contains(state) ? 'sending' : 'off',
+        'drone_state': state,
+        'drone_view': view,
+        'drone_fps': ?fps,
+        'drone_size': '1280x720',
+        'drone_seen': ago(200),
+        'drone_cut_lost': ?lost,
+      };
+
+  testWidgets('the drone card follows every state of the connection', (t) async {
+    t.view.physicalSize = const Size(400, 1600);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final c = await setUp(t);
+    Future<void> render() => t.pumpWidget(app(DroneCard(controller: c, link: c.active!)));
+    await render();
+    String status() => t.widget<Text>(find.byKey(const ValueKey('drone_status'))).data!;
+    expect(status(), 'Not connected yet');
+    expect(find.text('Connect'), findsOneWidget);
+
+    // The address given out: Waiting, and help after a minute of nothing.
+    c.droneSharedAt[c.active!.id] = DateTime.now();
+    c.active!.update({'studio': studio('none')});
+    await render();
+    expect(status(), 'Waiting for the drone');
+    expect(find.byKey(const ValueKey('drone_help')), findsNothing);
+    c.droneSharedAt[c.active!.id] = DateTime.now().subtract(const Duration(seconds: 61));
+    c.active!.update({'studio': studio('none')});
+    await render();
+    expect(find.byKey(const ValueKey('drone_help')), findsOneWidget);
+
+    final want = {
+      'connecting': 'Drone connecting…',
+      'nopicture': 'Connected, but no picture yet',
+      'ready': 'Drone ready · 720p 30 fps',
+      'weak': 'Drone signal weak · 12 fps',
+      'lost': 'Drone lost · waiting for it to reconnect',
+    };
+    for (final e in want.entries) {
+      c.active!.update({'studio': studio(e.key, fps: e.key == 'weak' ? 12 : 30)});
+      await render();
+      expect(status(), e.value, reason: e.key);
+      expect(find.byKey(const ValueKey('drone_cut')), const {'ready', 'weak'}.contains(e.key) ? findsOneWidget : findsNothing,
+          reason: e.key);
+    }
+    expect(find.byKey(const ValueKey('drone_help')), findsNothing, reason: 'help goes once something came');
+    c.active!.update({'studio': studio('nopicture')});
+    await render();
+    expect(find.text('Connected, but no picture. In DJI Fly:'), findsOneWidget);
+    c.active!.update({'studio': studio('gone')});
+    await render();
+    expect(status(), startsWith('Drone last seen'));
+    c.dispose();
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('on screen: swap full and corner, same cut; a drone lost on screen ends the cut and the scorer is told', (t) async {
+    final c = await setUp(t);
+    await t.runAsync(() => c.showDrone('full', const Duration(seconds: 45)));
+    final cut = c.active!.droneCutAt!;
+    expect(db.updates.last['drone_cut_at'], isNotNull);
+    c.active!.update({'studio': studio('ready', view: 'full')});
+    await t.runAsync(() => c.swapDrone());
+    expect(db.updates.last, {'drone_show': 'corner'});
+    expect(c.active!.droneCutAt, cut);
+
+    await t.pumpWidget(host(CameraLinkBar(controller: c, onCreate: () {}, onManage: () {}, onResend: () {})));
+    // The drone drops while on screen: the studio ends this cut.
+    c.active!.update({
+      'drone_cut_at': cut.toUtc().toIso8601String(),
+      'studio': studio('lost', lost: cut.toUtc().toIso8601String()),
+    });
+    c.active!.update({'drone_show': 'corner', 'drone_until': null, 'drone_cut_at': cut.toUtc().toIso8601String()});
+    await t.runAsync(() => c.refresh());
+    await t.pump();
+    expect(c.active!.droneCutLost, isTrue);
+    expect(c.active!.droneAsked(), isFalse);
+    expect(find.text('Drone signal lost. Viewers are back on the ground camera.'), findsOneWidget);
+    // Back again: the button offers a new cut, which has a new id.
+    c.active!.update({'studio': studio('ready', lost: cut.toUtc().toIso8601String())});
+    await t.pump(const Duration(seconds: 5));
+    expect(find.text('Drone'), findsOneWidget);
+    await t.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await c.showDrone('full', null);
+    });
+    expect(c.active!.droneCutAt!.isAfter(cut), isTrue);
+    expect(c.active!.droneCutLost, isFalse);
     c.dispose();
     await t.pumpWidget(const SizedBox());
   });
