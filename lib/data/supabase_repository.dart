@@ -1031,14 +1031,32 @@ class SupabaseAuth {
 
   /// Emails a sign-in code. On the web the email's link (if the template
   /// still has one) returns to this page, which then signs in by itself.
-  static Future<void> sendCode(String email) => _db.auth.signInWithOtp(
-        email: email.trim(),
-        shouldCreateUser: true,
-        emailRedirectTo: kIsWeb ? '${Uri.base.origin}${Uri.base.path}' : null,
-      );
+  static Future<void> sendCode(String email) async {
+    if (isReviewer(email)) return;
+    await _db.auth.signInWithOtp(
+      email: email.trim(),
+      shouldCreateUser: true,
+      emailRedirectTo: kIsWeb ? '${Uri.base.origin}${Uri.base.path}' : null,
+    );
+  }
 
-  static Future<void> verify(String email, String code) =>
-      _db.auth.verifyOTP(email: email.trim(), token: code.trim(), type: OtpType.email);
+  static Future<void> verify(String email, String code) async {
+    if (isReviewer(email)) {
+      await _db.auth.signInWithPassword(email: email.trim(), password: code.trim());
+      return;
+    }
+    await _db.auth.verifyOTP(email: email.trim(), token: code.trim(), type: OtpType.email);
+  }
+
+  /// Google Play's reviewers can't read emailed codes, so this one demo
+  /// account skips the email: its six-digit password goes in the code boxes.
+  /// The account is made by hand in Supabase (Authentication > Add user) and
+  /// only belongs to a demo club. Build with REVIEW_EMAIL= to turn it off.
+  static const reviewEmail =
+      String.fromEnvironment('REVIEW_EMAIL', defaultValue: 'play-review@cricket.fawadiqbal.dev');
+
+  static bool isReviewer(String email) =>
+      reviewEmail.isNotEmpty && email.trim().toLowerCase() == reviewEmail.toLowerCase();
 
   static Future<void> signOut() => _db.auth.signOut();
 
