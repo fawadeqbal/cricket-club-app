@@ -82,6 +82,11 @@ class CameraLink {
   String background = 'auto'; // the scorer's choice: auto, camera or score
   Map<String, dynamic> studio = const {}; // what the studio shows: background, output, at
   String note = ''; // one line for viewers on the score screen
+  // The drone: the scorer's cut (off, full or corner) and when it goes back
+  // by itself (null: when the scorer says). What viewers see is
+  // studio['drone_view'], and whether the drone sends is studio['drone'].
+  String droneShow = 'off';
+  DateTime? droneUntil;
   // More places the camera goes live on (up to two), each place's video as
   // the server says, and the Facebook post (text, first comment).
   List<String> extraDestinations = const [];
@@ -148,6 +153,10 @@ class CameraLink {
     if (r['background'] is String) background = r['background'] as String;
     if (r['studio'] is Map) studio = Map<String, dynamic>.from(r['studio'] as Map);
     if (r['note'] is String) note = r['note'] as String;
+    if (r['drone_show'] is String) {
+      droneShow = r['drone_show'] as String;
+      droneUntil = _time(r['drone_until']);
+    }
     if (r['extra_destinations'] is List) extraDestinations = [for (final x in r['extra_destinations'] as List) '$x'];
     if (r['lives'] is Map) lives = Map<String, dynamic>.from(r['lives'] as Map);
     if (r['post'] is Map) post = Map<String, dynamic>.from(r['post'] as Map);
@@ -227,6 +236,20 @@ class CameraLink {
   String get studioBackground => '${studio['background'] ?? ''}';
   String get studioOutput => '${studio['output'] ?? ''}';
   String get studioNote => '${studio['note'] ?? ''}';
+
+  /// The drone's picture reaches the studio now.
+  bool droneSending([DateTime? now]) => studio['drone'] == 'sending' && studioLive(now);
+
+  /// What the drone adds on the stream now, as the studio says: off, full
+  /// or corner.
+  String droneView([DateTime? now]) =>
+      studioLive(now) && (studio['drone_view'] == 'full' || studio['drone_view'] == 'corner')
+          ? '${studio['drone_view']}'
+          : 'off';
+
+  /// The scorer's cut is still on (the time hasn't run out).
+  bool droneAsked([DateTime? now]) =>
+      droneShow != 'off' && (droneUntil == null || droneUntil!.isAfter(now ?? DateTime.now()));
 
   /// When the live video began: Go live, or the camera's first picture.
   DateTime? get onAirSince => switch ((onAirAt, liveSince)) {
@@ -764,6 +787,46 @@ class CameraLinkController extends ChangeNotifier {
       _notify();
       rethrow;
     }
+  }
+
+  /// Cuts to the drone: [view] full (the drone takes the screen) or corner
+  /// (small, top left), for [length] (null: until [droneBack]). The studio
+  /// goes back by itself when the time is up or the drone stops sending.
+  Future<void> showDrone(String view, Duration? length) async {
+    final l = active;
+    if (l == null || !const {'full', 'corner'}.contains(view)) return;
+    final was = (l.droneShow, l.droneUntil);
+    l.droneShow = view;
+    l.droneUntil = length == null ? null : DateTime.now().add(length);
+    _notify();
+    try {
+      await repo.updateCameraLink(l.id, {
+        'drone_show': view,
+        'drone_until': l.droneUntil?.toUtc().toIso8601String(),
+      });
+    } catch (e) {
+      l.droneShow = was.$1;
+      l.droneUntil = was.$2;
+      _notify();
+      rethrow;
+    }
+  }
+
+  /// Back to the ground camera now.
+  Future<void> droneBack() async {
+    final l = active;
+    if (l == null) return;
+    l.droneShow = 'off';
+    l.droneUntil = null;
+    _notify();
+    await repo.updateCameraLink(l.id, {'drone_show': 'off', 'drone_until': null});
+  }
+
+  /// Where the drone streams: {server, key, url}. Null when unknown.
+  Future<Map<String, dynamic>?> droneAddress() async {
+    final l = active;
+    if (l == null) return null;
+    return repo.droneAddress(l.id);
   }
 
   /// The pairing QR's address: a code that works once, for 2 minutes.

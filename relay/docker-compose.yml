@@ -13,6 +13,8 @@ services:
       # WebRTC media. The WHIP request itself comes through Caddy on 443.
       - "8189:8189/udp"
       - "8189:8189/tcp"
+      # A drone's RTMP (DJI Fly: Live Streaming Platforms → RTMP).
+      - "1935:1935/tcp"
     networks: [global-proxy, relay]
     mem_limit: 256m
     logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }

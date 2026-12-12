@@ -44,6 +44,8 @@ FPS = int(os.environ.get("FPS", "30"))
 
 NAME = re.compile(r"^cam_([0-9A-Z]{10})$")
 WATCH = re.compile(r"^watch_[0-9a-f]{16}$")
+# A drone streams RTMP to live/<drone key> (the key is per camera link).
+DRONE = re.compile(r"^live/([a-z0-9]{16})$")
 AUDIO = ("opus", "mpeg-4 audio", "aac", "g711", "g722", "lpcm", "mpeg-1/2 audio", "ac-3")
 
 
@@ -103,6 +105,23 @@ def token_ok(token, key=None, max_age=20):
     return ok
 
 
+_drones = {}  # drone key -> (ok, at)
+
+
+def drone_ok(key, max_age=20):
+    """drone_check(): the key belongs to a camera link that is still usable."""
+    hit = _drones.get(key)
+    if hit and hit[0] and time.time() - hit[1] < max_age:
+        return True
+    try:
+        ok = rpc("drone_check", {"p_key": key}) is True
+    except Exception as e:  # Supabase down: keep a drone that was allowed going
+        log("drone_check failed:", e)
+        ok = bool(hit and hit[0] and time.time() - hit[1] < 300)
+    _drones[key] = (ok, time.time())
+    return ok
+
+
 def report(token, state, note=""):
     try:
         rpc("relay_report", {"p_token": token, "p_secret": RELAY_SECRET, "p_state": state, "p_note": note})
@@ -135,6 +154,9 @@ def allowed(body):
         return False
     if action in ("read", "api"):
         return private_ip(ip)
+    d = DRONE.match(path)
+    if d:
+        return action == "publish" and proto == "rtmp" and drone_ok(d.group(1))
     if action == "publish":
         m = NAME.match(path)
         if not m or (body.get("protocol") or "webrtc") != "webrtc":
@@ -296,9 +318,10 @@ def api_get(path):
 
 def kick(item):
     src = item.get("source") or {}
-    if src.get("type") == "webRTCSession" and src.get("id"):
+    kind = {"webRTCSession": "webrtcsessions", "rtmpConn": "rtmpconns"}.get(src.get("type"))
+    if kind and src.get("id"):
         try:
-            req = urllib.request.Request(f"{API}/v3/webrtcsessions/kick/{src['id']}", method="POST")
+            req = urllib.request.Request(f"{API}/v3/{kind}/kick/{src['id']}", method="POST")
             urllib.request.urlopen(req, timeout=5).read()
         except Exception as e:
             log("kick failed:", e)
@@ -334,6 +357,13 @@ def guard():
             log("mediamtx api:", e)
             continue
         for it in items:
+            d = DRONE.match(it.get("name") or "")
+            if d and it.get("ready"):
+                # A drone whose link ended: off at once.
+                if not drone_ok(d.group(1), max_age=0):
+                    log("drone of an ended link kicked")
+                    kick(it)
+                continue
             m = NAME.match(it.get("name") or "")
             if not m or not it.get("ready"):
                 continue

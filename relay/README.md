@@ -100,6 +100,33 @@ camera page ─WebRTC─▶ MediaMTX ─RTSP─▶ camera decoder ─raw frames�
   of its streams and the worker sends each camera itself again. Neither
   ends the Facebook live video; only an ended link does.
 
+## Drone
+
+A drone (or any app that streams RTMP) is a second picture for a link:
+
+```
+DJI Fly ──RTMP :1935──▶ MediaMTX live/<drone key> ──RTSP──▶ studio (drone decoder) ─▶ mixer
+```
+
+* Each link has its own `live_cameras.drone_key`; the app shows
+  `rtmp://<relay host>/live/<drone key>` from `drone_address()`. The worker
+  lets a drone publish only over RTMP and only while `drone_check(key)` says
+  the link is in use, and kicks it within 10 s of the link ending.
+* The scorer cuts to it with `drone_show` (full or corner) and `drone_until`.
+  The studio shows the drone full screen (in the corner at the break or
+  result card), or the drone small in the top left over the ground camera,
+  then goes back when the time is up, the scorer taps Back, or no drone
+  frame came for `STALL_MS`. The ground camera's sound stays on throughout.
+* The studio reports `studio.drone` (sending | off) and
+  `studio.drone_view` (off | full | corner); the app's Drone button shows
+  only while the drone sends.
+* Studio only: a link with the studio off, or a phone that streams itself,
+  has no drone.
+* Open 1935/tcp once, in firewalld and the Oracle VCN security list:
+  ```
+  sudo firewall-cmd --permanent --add-port=1935/tcp && sudo firewall-cmd --reload
+  ```
+
 Settings in `.env` (all optional): `FEED_MS` (500, how often it reads the
 score), `FPS` (30), `VIDEO_KBPS` (2500),
 `X264_PRESET` (veryfast), `KEYINT_S` (2, Facebook wants 2 to 4), `HOLD_MS`
@@ -135,9 +162,9 @@ It prints the public IP and the SHA-256 of the relay secret. Then, once:
    docker exec global-caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
    docker exec global-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
    ```
-3. Open 8189 in firewalld and in the Oracle VCN security list (ingress, TCP and UDP):
+3. Open 8189 (TCP and UDP) and 1935 (TCP, drones) in firewalld and in the Oracle VCN security list (ingress):
    ```
-   sudo firewall-cmd --permanent --add-port=8189/udp --add-port=8189/tcp && sudo firewall-cmd --reload
+   sudo firewall-cmd --permanent --add-port=8189/udp --add-port=8189/tcp --add-port=1935/tcp && sudo firewall-cmd --reload
    ```
 
 ## Checking it

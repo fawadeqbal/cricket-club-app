@@ -234,6 +234,13 @@ class FakeCameraDb extends LocalRepository {
   }
 
   @override
+  Future<Map<String, dynamic>?> droneAddress(String id) async => {
+        'server': 'rtmp://cam.145-241-156-60.sslip.io/live',
+        'key': 'k7qx2m9plar4tw8e',
+        'url': 'rtmp://cam.145-241-156-60.sslip.io/live/k7qx2m9plar4tw8e',
+      };
+
+  @override
   Future<void> updateCameraLink(String id, Map<String, dynamic> fields) async {
     if (offline) throw StateError('offline');
     updates.add(fields);

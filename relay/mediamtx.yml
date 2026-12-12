@@ -23,7 +23,8 @@ rtsp: true
 rtspTransports: [tcp]
 rtspAddress: :8554
 
-rtmp: false
+rtmp: true
+rtmpAddress: :1935
 hls: false
 srt: false
 moq: false
@@ -45,3 +46,5 @@ pathDefaults:
 paths:
   "~^cam_[0-9A-Z]{10}$": {}
   "~^watch_[0-9a-f]{16}$": {}
+  # A drone (DJI Fly, or any app that streams to RTMP): rtmp://<server>/live/<drone key>
+  "~^live/[a-z0-9]{16}$": {}

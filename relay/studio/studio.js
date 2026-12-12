@@ -22,6 +22,12 @@
  *   3. cards, 4. moments: also strip.js
  * plus a small status note at the top centre.
  *
+ * A drone (DJI Fly's RTMP, or any app that streams RTMP) publishes to
+ * live/<drone key>. When the scorer cuts to it (drone_show: full or
+ * corner), layer 1 is the drone's picture, or the ground camera with the
+ * drone small in the corner, until drone_left runs out, the scorer switches
+ * back, or the drone stops sending. The ground camera's sound stays on.
+ *
  * Camera loss only changes layer 1. The encoder keeps getting frames and
  * silence, so Facebook keeps the same live video.
  *
@@ -63,6 +69,7 @@ const W = 1280, H = 720, FRAME = W * H * 4;
 const SAMPLES = Math.round(48000 / FPS), AUDIO_FRAME = SAMPLES * 4; // s16le stereo
 
 const NAME = /^cam_([0-9A-Z]{10})$/;
+const DRONE = /^live\/[a-z0-9]{16}$/;
 
 function log(...a) { console.log(new Date().toISOString().slice(11, 19), ...a); }
 function short(t) { return t.slice(0, 3) + '…'; }
@@ -114,16 +121,20 @@ async function mediamtxReady() {
   for (const it of j.items || []) {
     const m = NAME.exec(it.name || '');
     if (m && it.ready) ready.add(m[1]);
+    if (DRONE.test(it.name || '') && it.ready) ready.add(it.name);
   }
   return ready;
 }
 
 // ------------------------------------------------------------------ camera
 
-/** Reads one camera from MediaMTX: raw 1280x720 RGBA frames and 48 kHz sound. */
+/** Reads one camera (or the drone) from MediaMTX: raw 1280x720 RGBA frames and 48 kHz sound. */
 class CameraIn {
-  constructor(token) {
+  constructor(token, name = `cam_${token}`, what = 'camera', sound = true) {
     this.token = token;
+    this.name = name;
+    this.what = what;
+    this.sound = sound; // the drone: picture only (many send no sound track)
     this.proc = null;
     this.frame = null; // latest full frame (Buffer)
     this.frameAt = 0;
@@ -139,10 +150,10 @@ class CameraIn {
     const args = ['-hide_banner', '-nostdin', '-loglevel', 'error',
       '-fflags', 'nobuffer', '-flags', 'low_delay',
       '-rtsp_transport', 'tcp', '-timeout', '5000000',
-      '-i', `${RTSP}/cam_${this.token}`,
+      '-i', `${RTSP}/${this.name}`,
       '-map', '0:v:0', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}`,
       '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1',
-      '-map', '0:a:0?', '-ar', '48000', '-ac', '2', '-f', 's16le', 'pipe:3'];
+      ...(this.sound ? ['-map', '0:a:0?', '-ar', '48000', '-ac', '2', '-f', 's16le', 'pipe:3'] : [])];
     const p = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
     this.proc = p; this.startedAt = Date.now();
     let pending = [], have = 0;
@@ -161,9 +172,9 @@ class CameraIn {
       // Never more than half a second behind.
       while (this.audioBytes > 48000 * 4 / 2) this.audioBytes -= this.audio.shift().length;
     });
-    p.stderr.on('data', (d) => { const s = String(d).trim(); if (s) log(short(this.token), 'camera:', s.slice(0, 200)); });
-    p.on('exit', (code) => { log(short(this.token), 'camera decoder exited', code); this.proc = null; });
-    log(short(this.token), 'camera decoder started');
+    p.stderr.on('data', (d) => { const s = String(d).trim(); if (s) log(short(this.token), `${this.what}:`, s.slice(0, 200)); });
+    p.on('exit', (code) => { log(short(this.token), this.what, 'decoder exited', code); this.proc = null; });
+    log(short(this.token), this.what, 'decoder started');
   }
 
   stop() { if (this.proc) { try { this.proc.kill('SIGKILL'); } catch (e) { /* gone */ } this.proc = null; } }
@@ -502,6 +513,12 @@ class Studio {
     this.seq = -1;
     this.stage = Strip.stage ? Strip.stage() : null;
     this.camera = new CameraIn(token);
+    this.drone = null; // CameraIn for live/<drone key>, made once the feed gives the key
+    this.droneCanvas = createCanvas(W, H);
+    this.droneCtx = this.droneCanvas.getContext('2d');
+    this.droneView = 'off'; // what the drone adds now: off | full | corner
+    this.droneSince = 0; // when the drone came on screen
+    this.droneUntil = null; // when it goes back by itself (null: when the scorer says)
     this.encoder = new Encoder(this);
     this.fans = new FanFollower(this);
     this.canvas = createCanvas(W, H);
@@ -681,6 +698,29 @@ class Studio {
       if (this.places !== undefined && f.places !== this.places) this.targetAt = 0;
       this.places = f.places;
     }
+    if (typeof f.drone_key === 'string' && /^[a-z0-9]{16}$/.test(f.drone_key) &&
+        (!this.drone || this.drone.name !== `live/${f.drone_key}`)) {
+      if (this.drone) this.drone.stop();
+      this.drone = new CameraIn(this.token, `live/${f.drone_key}`, 'drone', false);
+    }
+    this.droneUntil = typeof f.drone_left === 'number' ? Date.now() + f.drone_left * 1000 : null;
+  }
+
+  /** The drone's picture is coming in now. */
+  get droneFresh() { return !!(this.drone && this.drone.frame && Date.now() - this.drone.frameAt < STALL_MS); }
+
+  /** What the drone adds this frame: the scorer's choice while the drone
+   *  sends and the time hasn't run out; otherwise off, straight away. */
+  updateDrone(now) {
+    const f = this.feed || {};
+    const show = f.drone_show === 'full' || f.drone_show === 'corner' ? f.drone_show : 'off';
+    const timeUp = this.droneUntil !== null && now >= this.droneUntil;
+    const want = show !== 'off' && !timeUp && this.droneFresh ? show : 'off';
+    if (want !== this.droneView) {
+      log(short(this.token), 'drone', this.droneView, '→', want);
+      if (want !== 'off' && this.droneView === 'off') this.droneSince = now;
+      this.droneView = want;
+    }
   }
 
   get mode() { return (this.feed && this.feed.background) || 'auto'; }
@@ -716,11 +756,24 @@ class Studio {
   drawFrame(now) {
     const c = this.ctx, d = this.feed && this.feed.overlay;
     this.updateBackground(now);
+    this.updateDrone(now);
     c.globalAlpha = 1;
     let scoreScreen = false;
-    if (this.bg === 'camera') {
+    if (this.droneView !== 'off') {
+      this.droneCtx.putImageData(new ImageData(new Uint8ClampedArray(this.drone.frame.buffer, this.drone.frame.byteOffset, FRAME), W, H), 0, 0);
+    }
+    if (this.bg === 'camera' && this.camera.frame) {
+      // Kept up to date under the drone too, for a camera drop afterwards.
       this.heldCtx.putImageData(new ImageData(new Uint8ClampedArray(this.camera.frame.buffer, this.camera.frame.byteOffset, FRAME), W, H), 0, 0);
       this.hasHeld = true;
+    }
+    if (this.droneView === 'full') {
+      // The drone takes the screen; at the break or result, the corner.
+      if (d && d.card) {
+        Strip.background(c);
+        this.drawPip(c, this.droneCanvas);
+      } else c.drawImage(this.droneCanvas, 0, 0);
+    } else if (this.bg === 'camera') {
       if (d && d.card) {
         // Innings break or result: the card takes the screen and the
         // camera goes small, top left, above the card.
@@ -753,6 +806,9 @@ class Studio {
       scoreScreen = !!d && !d.graphic && !d.card && !d.pre;
       if (scoreScreen) Strip.scoreScreen(c, d);
     }
+    // Corner: the ground camera (or score screen) stays, the drone small,
+    // top left (the card's corner is taken at the break or result).
+    if (this.droneView === 'corner' && !(d && d.card)) this.drawPip(c, this.droneCanvas);
     if (d) {
       const f = this.feed;
       Strip.draw(c, d, {
@@ -764,13 +820,28 @@ class Studio {
     // Status note, top centre: the camera's state first, then the scorer's
     // note for viewers (rain, drinks), then "pictures back soon".
     const note = this.feed && typeof this.feed.note === 'string' ? this.feed.note.trim().slice(0, 80) : '';
-    if (this.bg === 'held') Strip.note(c, 'Camera reconnecting… score stays live', 'amber');
+    if (this.droneView === 'full' && now - this.droneSince < 3000) {
+      Strip.note(c, 'Drone view', 'dark', Math.min(1, (3000 - (now - this.droneSince)) / 500));
+    } else if (this.droneView === 'full') { /* the picture says it */ }
+    else if (this.bg === 'held') Strip.note(c, 'Camera reconnecting… score stays live', 'amber');
     else if (this.bg === 'score' && note) Strip.note(c, note, 'dark');
     else if (this.bg === 'score' && this.mode !== 'score' && this.hasHeld) Strip.note(c, 'Pictures back soon · live score continues', 'dark');
     else if (this.bg === 'camera' && this.backAt && now - this.backAt < 3000) {
       Strip.note(c, '✓ Pictures back', 'green', Math.min(1, (3000 - (now - this.backAt)) / 500));
     }
     return this.canvas.data();
+  }
+
+  /** A picture small in the top left corner, with a shadow. */
+  drawPip(c, img) {
+    c.save();
+    c.shadowColor = 'rgba(0,0,0,0.45)'; c.shadowBlur = 24; c.shadowOffsetY = 6;
+    c.beginPath(); c.roundRect(PIP.x, PIP.y, PIP.w, PIP.h, 12);
+    c.fillStyle = '#000'; c.fill();
+    c.restore();
+    c.save(); c.beginPath(); c.roundRect(PIP.x, PIP.y, PIP.w, PIP.h, 12); c.clip();
+    c.drawImage(img, PIP.x, PIP.y, PIP.w, PIP.h);
+    c.restore();
   }
 
   /** Called FPS times a second. */
@@ -815,6 +886,8 @@ class Studio {
   }
 
   takeAudio() {
+    // The ground camera's sound, under the drone too (the drone's own
+    // isn't read: propellers, or the pilot's phone).
     const audio = (this.bg === 'camera' && this.camera.takeAudio()) || SILENCE;
     if (this.bg !== 'camera') this.camera.takeAudio(); // keep the queue short
     return audio;
@@ -826,6 +899,11 @@ class Studio {
     const ready = readySet.has(this.token);
     if (ready && !this.camera.running) this.camera.start();
     if (!ready && this.camera.running && Date.now() - this.camera.frameAt > 5000) this.camera.stop();
+    if (this.drone) {
+      const up = readySet.has(this.drone.name);
+      if (up && !this.drone.running) this.drone.start();
+      if (!up && this.drone.running && Date.now() - this.drone.frameAt > 5000) this.drone.stop();
+    }
     // The Facebook address: at the start, every 30 s (if Facebook ended the
     // live video itself, relay_target makes a new one and the encoder moves
     // to it), and before retrying a failing encoder.
@@ -857,14 +935,17 @@ class Studio {
       targets[t.dest] = this.failed.has(i) ? 'failed'
         : this.encoder.up && this.output.state === 'sending' ? 'sending' : 'starting';
     });
-    const state = JSON.stringify({ bg: this.bg, mode: this.mode, out: this.output.state, web: this.web, targets });
+    const drone = this.droneFresh ? 'sending' : 'off';
+    const background = this.droneView === 'full' ? 'drone' : this.bg;
+    const state = JSON.stringify({ bg: background, mode: this.mode, out: this.output.state, web: this.web, targets, drone, dv: this.droneView });
     if (!force && state === this.reported && Date.now() - (this.reportedAt || 0) < 20000) return;
     this.reported = state;
     this.reportedAt = Date.now();
     rpc('studio_report', {
       p_token: this.token, p_secret: RELAY_SECRET,
       // web: the club's live page (public_watch shows it while sending).
-      p_state: { background: this.bg, mode: this.mode, output: this.output.state, note: this.output.note,
+      // drone: whether the drone sends now; drone_view: off | full | corner.
+      p_state: { background, drone, drone_view: this.droneView, mode: this.mode, output: this.output.state, note: this.output.note,
         web: this.split ? this.web : this.output.state,
         lost_at: this.lostAt ? new Date(this.lostAt).toISOString() : null, targets },
     }).catch((e) => log(short(this.token), 'studio_report failed:', e.message));
@@ -875,6 +956,7 @@ class Studio {
     this.ended = true;
     log(short(this.token), 'studio ending:', why);
     this.camera.stop();
+    if (this.drone) this.drone.stop();
     this.encoder.stop();
     for (const p of this.pushers.values()) p.stop();
     this.fans.stop();
@@ -1068,7 +1150,7 @@ function main() {
   sup();
   const bye = () => {
     stopping = true;
-    for (const s of studios.values()) { s.camera.stop(); s.encoder.stop(); for (const p of s.pushers.values()) p.stop(); }
+    for (const s of studios.values()) { s.camera.stop(); if (s.drone) s.drone.stop(); s.encoder.stop(); for (const p of s.pushers.values()) p.stop(); }
     for (const s of standIns.values()) s.encoder.stop();
     setTimeout(() => process.exit(0), 300);
   };

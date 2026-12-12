@@ -171,6 +171,10 @@ abstract class Repository {
   /// Asks Facebook again, now, for every place of the link that failed.
   Future<void> cameraRetry(String id) async {}
 
+  /// Where a drone streams for this link: {server, key, url} (RTMP). Null
+  /// when the relay has no address.
+  Future<Map<String, dynamic>?> droneAddress(String id) async => null;
+
   /// Whether Facebook lets a page or profile go live through apps now
   /// (fb_check_live). [force] makes a profile's hidden test video.
   Future<Map<String, dynamic>?> fbCheckLive(String destinationId, {bool force = false}) async => null;

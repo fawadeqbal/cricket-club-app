@@ -11,6 +11,7 @@ import '../../public/share_sheet.dart' show QrPainter;
 import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import 'drone_sheets.dart';
 import 'live_destinations.dart';
 import 'live_setup_card.dart' show LivePlacesList;
 import '../../widgets/touch.dart' show withTick;
@@ -91,6 +92,7 @@ Future<void> _decide(BuildContext context, CameraLinkController c, CameraDevice 
 String _showing(BuildContext context, CameraLink l) => context.tr(switch (l.studioBackground) {
       'camera' => 'cam_show_camera',
       'held' => 'cam_show_held',
+      'drone' => 'cam_show_drone',
       _ => 'cam_show_score',
     });
 
@@ -223,6 +225,28 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
     );
   }
 
+  /// While the drone sends: a Drone button before Manage (cut to it), or
+  /// Back while it is on screen.
+  Widget _withDrone(BuildContext context, CameraLink l, DateTime now, bool small, Widget manage) {
+    final c = widget.controller;
+    if (!c.studioOn || !l.droneSending(now)) return manage;
+    final on = l.droneView(now) != 'off';
+    final drone = FilledButton.icon(
+      key: const ValueKey('bar_drone'),
+      style: FilledButton.styleFrom(
+        backgroundColor: on ? C.gold : Colors.white,
+        foregroundColor: C.g900,
+        minimumSize: Size(0, small ? 30 : 40),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        textStyle: T.inter(13, 700, C.g900),
+      ),
+      onPressed: on ? () => droneBack(context, c) : () => openDroneCut(context, c),
+      icon: Icon(on ? Icons.videocam_outlined : Icons.flight_rounded, size: 18),
+      label: Text(context.tr(on ? 'drone_back_short' : 'drone_title')),
+    );
+    return Row(mainAxisSize: MainAxisSize.min, children: [drone, const SizedBox(width: 6), manage]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
@@ -317,8 +341,9 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
         fg: Colors.white,
         subFg: C.gold,
         onTap: widget.onManage,
-        action: FilledButton(
-            style: tight(const Color(0x33FFFFFF), Colors.white), onPressed: widget.onManage, child: Text(context.tr('cam_manage'))),
+        action: _withDrone(context, l, now, small,
+            FilledButton(
+                style: tight(const Color(0x33FFFFFF), Colors.white), onPressed: widget.onManage, child: Text(context.tr('cam_manage')))),
       );
     }
     if (c.studioOn && st == CameraStatus.waiting && l.onAirAt != null) {
@@ -362,8 +387,9 @@ class _CameraLinkBarState extends State<CameraLinkBar> {
           subFg: warn ? C.gold : const Color(0xFFCFE7DC),
           badge: _batteryBadge(l, Colors.white, C.gold),
           onTap: widget.onManage,
-          action: FilledButton(
-              style: tight(const Color(0x33FFFFFF), Colors.white), onPressed: widget.onManage, child: Text(context.tr('cam_manage'))),
+          action: _withDrone(context, l, now, small,
+              FilledButton(
+                  style: tight(const Color(0x33FFFFFF), Colors.white), onPressed: widget.onManage, child: Text(context.tr('cam_manage')))),
         );
       case CameraStatus.reconnecting:
       case CameraStatus.lost:
@@ -780,6 +806,8 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
               }
             },
           ),
+          const SizedBox(height: 12),
+          DroneCard(controller: c, link: l),
           const SizedBox(height: 16),
           _NoteField(controller: c, link: l),
         ],
