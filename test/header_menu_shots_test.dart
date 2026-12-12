@@ -10,7 +10,6 @@ import 'package:cricket_club/data/app_state.dart';
 import 'package:cricket_club/main.dart';
 import 'package:cricket_club/screens/matches/availability_screen.dart';
 import 'package:cricket_club/screens/matches/awards_screens.dart';
-import 'package:cricket_club/screens/matches/go_live_screen.dart';
 import 'package:cricket_club/screens/matches/matches_screen.dart';
 import 'package:cricket_club/screens/matches/scorecard_screen.dart';
 import 'package:cricket_club/screens/matches/scoring_screen.dart';
@@ -92,7 +91,6 @@ void main() {
     'tournament': (s) => const TournamentScreen(tournamentId: 'tour1'),
     'tournament_report': (s) => const TournamentReportScreen(tournamentId: 'tour1'),
     'tournament_awards': (s) => const TournamentAwardsScreen(tournamentId: 'tour1'),
-    'go_live': (s) => const GoLiveScreen(matchId: 'match_live', innings: 0),
   };
 
   for (final e in screens.entries) {

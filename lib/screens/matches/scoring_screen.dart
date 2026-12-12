@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -23,7 +22,7 @@ import '../../live/camera_link.dart';
 import '../../live/club_live.dart';
 import '../../data/repository.dart';
 import '../../live/live_plan.dart';
-import '../../live/phone_live.dart';
+import '../../live/phone_camera.dart';
 import '../../live/live_stream.dart';
 import '../../live/fan_commentary.dart';
 import '../../live/fans.dart';
@@ -77,32 +76,15 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
   OverlayMoment? get _moment => _banners.firstOrNull is OverlayMoment ? _banners.first as OverlayMoment : null;
   bool get _streamingThis => live.matchId == m.id && live.hasPreview;
 
-  // This phone's live video on Facebook for the match: kept, so coming back
-  // to the match carries on with the same video, and ended when the scorer
-  // ends the live. While the app is open and wants the live it says so every
-  // 8 s, with the score. The club's relay sends the score screen to the same
-  // live while the camera is off, the app is away or the phone is offline,
-  // and lets go when the phone sends its picture again.
-  String? _phoneLiveId;
-  String? _phoneUrl; // where the phone sends its picture
-  LiveStart? _phoneStart;
-  String _phoneMode = 'auto'; // 'auto': camera on; 'score': camera off
-  bool _phoneModes = false; // the server knows the score screen
-  String? _standIn; // what the relay says it does: starting | sending | null
-  DateTime? _scoreAsked; // when the camera went off, for "taking long"
-  bool _handing = false; // camera coming on: waiting for the relay to let go
+  // This phone films the match's camera link, like a camera page would: it
+  // sends its picture to the club's relay, and the studio draws the strip
+  // and sends the live to the website and Facebook. While the phone isn't
+  // sending (camera off, the app away, offline) the studio shows the score
+  // screen. Coming back to the match carries on filming.
+  PhoneCamera? _filming;
+  bool _starting = false; // the camera is coming on
+  bool _camOff = false; // this phone films the link, with its camera off for now
   bool _away = false; // the app is in the background
-  Timer? _seenTimer;
-  Timer? _overlaySync;
-  String? _sentOverlay; // the score last sent for the score screen (JSON)
-  bool _resuming = false;
-
-  /// This phone's live has the camera off: the relay sends the score screen.
-  bool get _phoneScore => _phoneLiveId != null && _phoneMode == 'score';
-
-  /// Camera off is offered: the server and the club's relay can send the
-  /// score screen to this phone's live.
-  bool get _canCameraOff => _phoneLiveId != null && _phoneModes && (_cam?.studioOn ?? false);
 
   // Camera link: another phone or laptop films through a web page.
   CameraLinkController? _cam;
@@ -160,7 +142,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
       if (start != null && mounted) {
         _afterStart(start);
       } else {
-        _resumePhoneLive();
+        _resumeFilming();
       }
     });
     WidgetsBinding.instance.addObserver(this);
@@ -204,17 +186,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _seenTimer?.cancel();
-    _overlaySync?.cancel();
-    // Leaving the match: the relay sends the score screen until the scorer
-    // is back (the camera stops below).
-    final id = _phoneLiveId, repo = _app.repo;
-    if (id != null && repo != null && !_away && _phoneMode == 'auto') {
-      repo.fbPhoneSeen(id, away: true).catchError((Object e) {
-        debugPrint('phone live away failed: $e');
-        return null;
-      });
-    }
+    _filming?.stop();
     live.removeListener(_onLive);
     _cam?.removeListener(_onCam);
     _cam?.dispose();
@@ -222,8 +194,8 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     _overTimer?.cancel();
     _gfx.dispose();
     _cues.dispose();
-    // The camera is only shown here: leaving the scorer stops the stream.
-    // The video stays on Facebook a while, and coming back carries on with it.
+    // The camera is only shown here: leaving the scorer stops the picture.
+    // The studio shows the score screen meanwhile, and coming back carries on.
     if (live.matchId == m.id) live.close();
     super.dispose();
   }
@@ -235,23 +207,19 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     } else if (state == AppLifecycleState.resumed) {
       // Back from another app: the phone stopped sending meanwhile.
       _away = false;
-      if (_phoneScore) {
-        _syncSeen();
-      } else {
-        _resumePhoneLive();
-      }
+      _resumeFilming();
     }
   }
 
   /// The app went to the background, where Android takes the camera away:
-  /// the phone lets go of the live and the relay sends the score screen
-  /// until the app is back.
+  /// the phone stops sending, and the studio shows the score screen until
+  /// the app is back.
   Future<void> _goingAway() async {
-    if (_phoneLiveId == null || _away) return;
+    if (_filming == null || _away) return;
     _away = true;
-    _syncSeen();
-    if (_phoneMode == 'auto' && live.matchId == m.id) await live.close();
-    await _seen(away: true);
+    _filming?.stop();
+    _filming = null;
+    if (live.matchId == m.id) await live.close();
   }
 
   LiveState? _lastLiveState;
@@ -261,101 +229,74 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
       _toast(context.trr('stream_failed', {'reason': live.error ?? ''}),
           action: context.trr('stream_retry'), onAction: () => live.start());
     }
-    _syncSeen();
     _lastLiveState = live.state;
     setState(() {});
   }
 
-  /// The app wants this phone's live now: the phone is sending or trying
-  /// to, the camera is coming on, or the camera is off (the relay sends the
-  /// score screen). Otherwise the relay steps in after 20 s.
-  bool get _wantsPhoneLive =>
-      _phoneLiveId != null &&
-      !_away &&
-      (_phoneMode == 'score' || _handing || (live.matchId == m.id && live.onAir));
-
-  /// Says every 8 s that the app wants the live, while it does.
-  void _syncSeen() {
-    final want = _wantsPhoneLive;
-    if (want && _seenTimer == null) {
-      _seen();
-      _seenTimer = Timer.periodic(const Duration(seconds: 8), (_) => _seen());
-    } else if (!want && _seenTimer != null) {
-      _seenTimer?.cancel();
-      _seenTimer = null;
+  /// This phone films the match's camera link: it becomes the link's camera
+  /// and sends its picture to the club's relay. True once it is going.
+  /// [resume]: back to the match, filming again.
+  Future<bool> _filmHere({bool resume = false}) async {
+    final cam = _cam, link = cam?.active, repo = context.read<AppState>().repo;
+    if (cam == null || link == null || repo == null || _starting) return false;
+    if (!LiveStream.supported) {
+      _toast(context.tr('live_android_only'));
+      return false;
     }
-  }
-
-  /// The score for the relay's score screen, when it changed since it was
-  /// last sent: its JSON and the map. Pop-ups stay on the phone's picture.
-  (String, Map<String, dynamic>)? _scoreForRelay() {
-    final j = _overlay().withBanners().toJson();
-    final s = jsonEncode(j);
-    return s == _sentOverlay ? null : (s, j);
-  }
-
-  /// Tells the server the app wants the live (or, [away], that it went to
-  /// the background), with the score when it changed. Returns the server's
-  /// answer: what the relay does, or that the live has ended.
-  Future<Map<String, dynamic>?> _seen({bool away = false}) async {
-    final id = _phoneLiveId;
-    if (!mounted || id == null || (_away && !away)) return null;
-    final repo = context.read<AppState>().repo;
-    if (repo == null) return null;
-    final score = _scoreForRelay();
+    if (!await live.askPermissions()) {
+      if (mounted) _toast(context.tr('camera_denied'));
+      return false;
+    }
+    if (!mounted) return false;
+    setState(() => _starting = true);
+    final f = PhoneCamera(repo, live);
     try {
-      final r = await repo.fbPhoneSeen(id, overlay: score?.$2, away: away);
-      if (score != null && r != null) _sentOverlay = score.$1;
-      if (mounted && id == _phoneLiveId) _phoneState(r);
-      return r;
+      final url = await f.join(link.id);
+      final st = await LiveSettings.load(repo: repo);
+      // The studio draws the strip: the phone sends its picture alone.
+      st
+        ..liveUrl = url
+        ..strip = false
+        ..popups = false;
+      if (live.matchId == m.id) await live.close();
+      if (!mounted) return false;
+      await live.open(m.id, st);
+      await live.start();
+      _filming?.stop();
+      _filming = f..onStop = _filmingStopped;
+      f.startReports();
+      _camOff = false;
+      await PhoneCamera.remember(m.id, link.id);
+      if (resume && mounted) _toast(context.tr('gl_resumed'));
+      return true;
+    } on PlatformException catch (e) {
+      f.stop();
+      if (live.matchId == m.id) await live.close();
+      if (mounted) _toast(context.trr('camera_failed', {'reason': e.message ?? e.code}));
+    } on StateError catch (e) {
+      f.stop();
+      if (e.message == 'ended') {
+        await PhoneCamera.forget(m.id);
+      } else if (mounted) {
+        _toast(context.tr(e.message == 'no_relay' ? 'phone_cam_no_relay' : 'phone_cam_offline'));
+      }
     } catch (e) {
-      debugPrint('phone live seen failed: $e');
-      return null;
+      f.stop();
+      debugPrint('phone camera failed: $e');
+      if (mounted) _toast(context.tr('phone_cam_offline'));
+    } finally {
+      _starting = false;
+      if (mounted) setState(() {});
     }
+    return false;
   }
 
-  /// The score changed: the relay gets it within a second (for the score
-  /// screen it may be sending now, or in a moment).
-  void _syncScore() {
-    if (_phoneLiveId == null || _away || !_phoneModes) return;
-    _overlaySync?.cancel();
-    _overlaySync = Timer(const Duration(milliseconds: 800), () {
-      if (mounted && _scoreForRelay() != null) _seen();
-    });
-  }
-
-  /// The server's word on this phone's live: what the relay does, or that
-  /// the live has ended (from another phone, or after a long time away).
-  void _phoneState(Map<String, dynamic>? r) {
-    if (r == null || !mounted) return;
-    if (r['ended'] == true) {
-      _phoneLiveGone();
-      return;
-    }
-    if (r.containsKey('mode')) _phoneModes = true;
-    final was = _standIn;
-    final st = r['stand_in'];
-    _standIn = st is String && st.isNotEmpty ? st : null;
-    // Back online while the relay had the live: the phone stops trying,
-    // waits for the relay to let go, then sends its picture again.
-    if (_standIn != null &&
-        _phoneMode == 'auto' &&
-        !_handing &&
-        live.matchId == m.id &&
-        (live.state == LiveState.reconnecting || live.state == LiveState.connecting)) {
-      unawaited(_takeBack());
-    }
-    if (was != _standIn || (_phoneScore && _standIn != 'sending')) setState(() {});
-  }
-
-  /// Facebook's live has ended without this phone (another phone ended it,
-  /// or the app was away too long): the camera stops.
-  Future<void> _phoneLiveGone() async {
-    _phoneLiveId = null;
-    _phoneMode = 'auto';
-    _standIn = null;
-    _syncSeen();
-    await PhoneLiveSaved.clear(m.id);
+  /// The server says this phone is no longer the camera: the live ended,
+  /// or another phone or laptop took over.
+  Future<void> _filmingStopped() async {
+    _filming = null;
+    _camOff = false;
+    await PhoneCamera.forget(m.id);
     if (live.matchId == m.id) await live.close();
     if (mounted) {
       setState(() {});
@@ -363,167 +304,38 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     }
   }
 
-  /// Waits until the relay has let go of the live (at most 20 s), so the
-  /// phone and the relay don't send to it at the same time.
-  Future<void> _waitForRelay() async {
-    final until = DateTime.now().add(const Duration(seconds: 20));
-    while (mounted && _phoneLiveId != null && !_away && DateTime.now().isBefore(until)) {
-      await Future<void>.delayed(const Duration(seconds: 2));
-      if (!mounted) return;
-      final r = await _seen();
-      if (r == null || r['ended'] == true || _standIn == null) return;
-    }
+  /// This phone stops filming. [keep]: the live goes on with the score
+  /// screen, and Camera on brings the picture back.
+  Future<void> _stopFilming({bool keep = false}) async {
+    _filming?.stop();
+    _filming = null;
+    _camOff = keep;
+    if (!keep) await PhoneCamera.forget(m.id);
+    if (live.matchId == m.id) await live.close();
+    if (mounted) setState(() {});
   }
 
-  /// The relay has the live while this phone tries to send again: the
-  /// phone pauses, the relay lets go, and the phone's picture goes out.
-  Future<void> _takeBack() async {
-    if (_handing) return;
-    setState(() => _handing = true);
-    try {
-      if (live.matchId == m.id && live.onAir) await live.stop();
-      await _waitForRelay();
-      if (mounted && _phoneMode == 'auto' && _phoneLiveId != null && live.matchId == m.id && !live.onAir) {
-        await live.start();
-      }
-    } finally {
-      _handing = false;
-      if (mounted) {
-        _syncSeen();
-        setState(() {});
-      }
-    }
-  }
-
-  /// Camera off: viewers see the score screen, which the relay sends to the
-  /// same live, and this phone's camera stops. Camera on brings it back.
+  /// Camera off: viewers see the score screen, which the studio shows
+  /// while no picture comes. Camera on brings it back.
   Future<void> _cameraOff() async {
-    final id = _phoneLiveId;
-    final repo = context.read<AppState>().repo;
-    if (id == null || repo == null || _phoneMode == 'score' || _handing) return;
-    final score = _overlay().withBanners().toJson();
-    try {
-      final r = await repo.fbPhoneMode(id, 'score', overlay: score);
-      if (!mounted || id != _phoneLiveId) return;
-      if (r == null) throw StateError('no score screen');
-      if (r['ended'] == true) {
-        await _phoneLiveGone();
-        return;
-      }
-      _sentOverlay = jsonEncode(score);
-      _phoneMode = 'score';
-      _scoreAsked = DateTime.now();
-      _phoneState(r);
-      // The phone lets go of the live, so the relay can take it.
-      if (live.matchId == m.id) await live.close();
-      _syncSeen();
-      if (mounted) {
-        setState(() {});
-        _toast(context.tr('phone_cam_off_done'));
-      }
-    } catch (e) {
-      debugPrint('camera off failed: $e');
-      if (mounted) _toast(context.tr('cam_bg_failed'));
-    }
+    await _stopFilming(keep: true);
+    if (mounted) _toast(context.tr('phone_cam_off_done'));
   }
 
-  /// Camera on: the camera opens, the relay lets go of the live, and this
-  /// phone's picture goes out on it again.
-  Future<void> _cameraOn() async {
-    final id = _phoneLiveId, url = _phoneUrl, p = _phoneStart;
-    final repo = context.read<AppState>().repo;
-    if (id == null || url == null || p == null || repo == null || _phoneMode != 'score' || _handing) return;
-    if (!await live.askPermissions()) {
-      if (mounted) _toast(context.tr('camera_denied'));
+  /// Back to a match this phone was filming (the app closed, or the scorer
+  /// left the match without ending the live): it films again.
+  Future<void> _resumeFilming() async {
+    if (_starting || _camOff || _away || !LiveStream.supported || m.status == MatchStatus.completed) return;
+    if (live.matchId == m.id && live.onAir) return;
+    final linkId = await PhoneCamera.recall(m.id);
+    if (linkId == null || !mounted) return;
+    await _camReady;
+    if (!mounted) return;
+    if (_cam?.active?.id != linkId) {
+      await PhoneCamera.forget(m.id);
       return;
     }
-    if (!mounted) return;
-    setState(() => _handing = true);
-    try {
-      final r = await repo.fbPhoneMode(id, 'auto');
-      if (!mounted || id != _phoneLiveId) return;
-      if (r == null) throw StateError('no score screen');
-      if (r['ended'] == true) {
-        await _phoneLiveGone();
-        return;
-      }
-      _phoneMode = 'auto';
-      _phoneState(r);
-      try {
-        await _openCamera(p, url);
-      } on PlatformException catch (e) {
-        // No camera after all: the score screen stays on.
-        _phoneMode = 'score';
-        await repo.fbPhoneMode(id, 'score').catchError((Object _) => null);
-        if (mounted) _toast(context.trr('camera_failed', {'reason': e.message ?? e.code}));
-        return;
-      }
-      if (r['wait'] == true || _standIn != null) await _waitForRelay();
-      if (mounted && _phoneMode == 'auto' && id == _phoneLiveId && live.matchId == m.id && !live.onAir) {
-        await live.start();
-        _pushOverlay();
-      }
-    } catch (e) {
-      debugPrint('camera on failed: $e');
-      if (mounted) _toast(context.tr('cam_bg_failed'));
-    } finally {
-      _handing = false;
-      if (mounted) {
-        _syncSeen();
-        setState(() {});
-      }
-    }
-  }
-
-  /// Opens this phone's camera for its live (the picture shows; sending
-  /// starts with live.start()).
-  Future<void> _openCamera(LiveStart p, String url) async {
-    final st = await LiveSettings.load(repo: context.read<AppState>().repo);
-    st
-      ..currentId = p.destinationId
-      ..strip = p.strip
-      ..popups = p.popups
-      ..liveUrl = url;
-    if (live.matchId == m.id) await live.close();
-    await live.open(m.id, st);
-    _pushOverlay();
-  }
-
-  /// Ends this phone's video on Facebook and forgets it. Carries on after
-  /// the scorer has left the screen.
-  Future<void> _endPhoneLive() async {
-    final repo = context.read<AppState>().repo;
-    final known = _phoneLiveId;
-    _phoneLiveId = null;
-    _phoneMode = 'auto';
-    _standIn = null;
-    _seenTimer?.cancel();
-    _seenTimer = null;
-    _overlaySync?.cancel();
-    final id = known ?? (await PhoneLiveSaved.load(m.id))?.liveId;
-    await PhoneLiveSaved.clear(m.id);
-    if (id == null || repo == null) return;
-    try {
-      await repo.fbPhoneEnd(id);
-    } catch (e) {
-      debugPrint('phone live end failed: $e');
-    }
-  }
-
-  /// Back to a match this phone was live on (the app closed, or the scorer
-  /// left the match without ending the live): the same video carries on.
-  Future<void> _resumePhoneLive() async {
-    if (_resuming || !LiveStream.supported || m.status == MatchStatus.completed) return;
-    if (_handing || _phoneScore || (live.matchId == m.id && live.onAir)) return;
-    _resuming = true;
-    try {
-      final saved = await PhoneLiveSaved.load(m.id);
-      if (saved == null || !mounted) return;
-      if (live.matchId == m.id) await live.close();
-      if (mounted) await _phoneLive(saved.start, resume: true);
-    } finally {
-      _resuming = false;
-    }
+    await _filmHere(resume: true);
   }
 
   CameraStatus? _lastCam;
@@ -592,20 +404,10 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
   /// the fans (viewers, reactions, a comment, the poll).
   Map<String, dynamic> _camOverlay() => {..._overlay().toJson(), ...?_cam?.fanOverlay};
 
-  /// Redraws the score strip on the stream after a change: on this phone's
-  /// stream, and for the camera page of a camera link.
+  /// Sends the score strip after a change to the camera link: the studio
+  /// draws it on the live, whoever films.
   Future<void> _pushOverlay() async {
     if (_camOn) _cam!.pushOverlay(_camOverlay());
-    _syncScore();
-    if (!_streamingThis) return;
-    final st = live.settings;
-    if (!st.strip) {
-      await live.setOverlay(null);
-      return;
-    }
-    final d = st.popups ? _overlay() : _overlay().withBanners();
-    final png = await renderOverlayPng(d, width: st.width, height: st.height);
-    if (_streamingThis) await live.setOverlay(png);
   }
 
   /// Queues the banners for the ball just scored. A new pop-up replaces an
@@ -661,8 +463,12 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
       yes: context.tr('end_stream'),
     );
     if (!yes) return;
-    await live.close();
-    await _endPhoneLive();
+    await _stopFilming();
+    try {
+      await _cam?.end();
+    } catch (e) {
+      debugPrint('live end failed: $e');
+    }
     if (mounted) setState(() {}); // the camera-off bar goes too
   }
 
@@ -701,8 +507,8 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
       _toast(context.tr('cam_not_online'));
       return;
     }
-    if (_streamingThis || _phoneLiveId != null) {
-      _toast(context.tr('cam_phone_live_first'));
+    if (cam.active != null) {
+      await _cameraLink();
       return;
     }
     final plan = LivePlan(now: true);
@@ -713,18 +519,17 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     if (repo != null && plan.settings != null) _loadPlaces(repo, plan.settings);
     // Another phone films: send it the link now.
     if (plan.cam == LiveCam.link && cam.active != null) _cameraLink();
+    if (plan.cam == LiveCam.phone) await _filmHere();
+    if (plan.cam == LiveCam.score) _camOff = true;
+    if (mounted) setState(() {});
   }
 
-  /// Starts the live from the Go live sheet. True when it did.
+  /// Starts the live from the Go live sheet: the match's camera link, to
+  /// the website and the Facebook places picked. True when it did.
   Future<bool> _goLive(LivePlan plan) async {
     final cam = _cam;
     final repo = context.read<AppState>().repo;
     if (cam == null || repo == null) return false;
-    if (plan.phoneStreams) {
-      await plan.remember(repo);
-      final next = plan.next;
-      return next != null && await _phoneLive(next);
-    }
     try {
       await plan.remember(repo);
       await cam.createRow(plan.linkRow(overlay: _camOverlay(), subtitle: _camSubtitle, approval: cam.approval));
@@ -737,113 +542,24 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     }
   }
 
-  /// This phone films and streams to one place. True once it is going.
-  /// [resume]: back to the match after the app closed; the same video
-  /// carries on while Facebook still has it.
-  Future<bool> _phoneLive(LiveStart p, {bool resume = false}) async {
-    if (!LiveStream.supported) {
-      _toast(context.tr('live_android_only'));
-      return false;
-    }
-    final app = context.read<AppState>();
-    final oldServer = context.tr('phone_score_old');
-    String? made; // a video made just now: ended again if the phone can't start
-    try {
-      // The server keeps this match's live video on the page or profile:
-      // the one it had while Facebook still takes it, else a new one.
-      final got = PhoneLive.fromJson(await app.repo?.fbPhoneLive(p.destinationId, m.id, p.title, p.text));
-      if (got == null) throw StateError('offline');
-      if (!got.resumed) made = got.liveId;
-      _phoneLiveId = got.liveId;
-      _phoneUrl = got.url;
-      _phoneStart = p;
-      _phoneModes = got.mode != null;
-      _standIn = null;
-      _sentOverlay = null;
-      // Camera off, from the start (No camera) or because the scorer had
-      // turned it off before the app closed: the relay sends the score screen.
-      final cameraOff = got.resumed ? got.mode == 'score' : p.cam == LiveCam.score;
-      if (cameraOff) {
-        final id = got.liveId;
-        if (!_phoneModes || id == null) throw ServerMessage(oldServer);
-        _phoneMode = 'score';
-        _scoreAsked = DateTime.now();
-        if (live.matchId == m.id) await live.close();
-        if (!got.resumed) {
-          final score = _overlay().withBanners().toJson();
-          final r = await app.repo!.fbPhoneMode(id, 'score', overlay: score);
-          if (r == null || r['ended'] == true) throw StateError('no score screen');
-          _sentOverlay = jsonEncode(score);
-          _phoneState(r);
-        }
-        await PhoneLiveSaved(m.id, id, p).save();
-        _syncSeen();
-        if (mounted) setState(() {});
-        if (resume && mounted) _toast(context.tr(got.resumed ? 'gl_resumed' : 'gl_resumed_new'));
-        return true;
-      }
-      _phoneMode = 'auto';
-      if (!await live.askPermissions()) {
-        if (mounted) _toast(context.tr('camera_denied'));
-        await _dropPhoneLive(app.repo, made);
-        return false;
-      }
-      await _openCamera(p, got.url);
-      await PhoneLiveSaved(m.id, got.liveId, p).save();
-      // The relay was sending the score screen while the app was away: it
-      // lets go of the live first.
-      if (got.wait) {
-        if (mounted) setState(() => _handing = true);
-        try {
-          await _waitForRelay();
-        } finally {
-          _handing = false;
-        }
-      }
-      if (!mounted || _phoneLiveId != got.liveId || live.matchId != m.id) return false;
-      await live.start();
-      _pushOverlay();
-      if (resume && mounted) _toast(context.tr(got.resumed ? 'gl_resumed' : 'gl_resumed_new'));
-      return true;
-    } on PlatformException catch (e) {
-      await live.close();
-      await _dropPhoneLive(app.repo, made);
-      if (mounted) _toast(context.trr('camera_failed', {'reason': e.message ?? e.code}));
-    } catch (e) {
-      await _dropPhoneLive(app.repo, made);
-      if (mounted) {
-        final why = e is ServerMessage ? e.message : context.trr('fbl_connect_failed');
-        _toast(context.trr('fbl_stream_failed', {'reason': why}));
-      }
-    }
-    return false;
-  }
-
-  /// The phone couldn't start: the video Facebook made for it ([made]) is
-  /// ended, so nothing is left on Facebook with no picture.
-  Future<void> _dropPhoneLive(Repository? repo, String? made) async {
-    _phoneLiveId = null;
-    _phoneMode = 'auto';
-    _standIn = null;
-    _syncSeen();
-    await PhoneLiveSaved.clear(m.id);
-    if (made == null || repo == null) return;
-    try {
-      await repo.fbPhoneEnd(made);
-    } catch (e) {
-      debugPrint('phone live end failed: $e');
-    }
-  }
-
-  /// Right after Start match with Live on Facebook: this phone goes live,
-  /// or the link is ready to send to the phone that films.
+  /// Right after Start match with a live: this phone films, the score
+  /// screen goes on air, or the link is ready to send to the phone that films.
   Future<void> _afterStart(LiveStart start) async {
-    if (start.cam.onPhone) {
-      await _phoneLive(start);
-      return;
-    }
     await _camReady;
-    if (mounted && _cam?.active != null) _cameraLink();
+    if (!mounted || _cam?.active == null) return;
+    switch (start.cam) {
+      case LiveCam.phone:
+        await _filmHere();
+      case LiveCam.score:
+        try {
+          await _cam!.goLive();
+        } catch (e) {
+          debugPrint('score screen live failed: $e');
+        }
+        if (mounted) setState(() => _camOff = true);
+      case LiveCam.link:
+        _cameraLink();
+    }
   }
 
   /// Send the camera link again, or go live when there is none.
@@ -853,7 +569,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
       _toast(context.tr('cam_not_online'));
       return;
     }
-    if (_streamingThis || _phoneLiveId != null) {
+    if (_filming != null) {
       _toast(context.tr('cam_phone_live_first'));
       return;
     }
@@ -946,7 +662,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
       _showBanners(null, OverlayMoment.forLastEvent(m, inn, n), null);
     }
     _commit();
-    if (_camOn || _streamingThis || _phoneScore) _gfx.afterChange(m, n);
+    if (_camOn || _streamingThis || (_camOff && _camOn)) _gfx.afterChange(m, n);
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensure());
     return true;
   }
@@ -1353,8 +1069,8 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     if (_camOn && (_club?.endAfterResult ?? true)) {
       _cam!.endAfter(const Duration(minutes: 1)).catchError((Object e) => debugPrint('camera end failed: $e'));
     }
-    // This phone stops sending when the scorer moves on: its video ends too.
-    if (_phoneLiveId != null || _streamingThis) unawaited(_endPhoneLive());
+    // This phone stops filming when the scorer moves on.
+    if (_filming != null || _camOff || _streamingThis) unawaited(_stopFilming());
     if (mounted) {
       Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => PlayerOfMatchScreen(matchId: m.id)));
     }
@@ -1844,18 +1560,18 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     );
 
     // Stream graphics, in one row over the keypad, while a stream is on.
-    final rail = _camOn || streaming || _phoneScore ? StreamRail(director: _gfx, match: m, innings: n) : null;
+    final rail = _camOn || streaming || (_camOff && _camOn) ? StreamRail(director: _gfx, match: m, innings: n) : null;
 
     final camLink = _cam?.active;
     final banners = [
-      // This phone's live with the camera off: the score screen is on air.
-      if (_phoneScore && !streaming)
+      // This phone films the live with its camera off: the studio shows the
+      // score screen.
+      if (_camOff && _camOn && !streaming)
         PhoneScoreBar(
-          sending: _standIn == 'sending',
-          slow: _scoreAsked != null && DateTime.now().difference(_scoreAsked!) > const Duration(seconds: 40),
-          busy: _handing,
+          sending: camLink?.status() == CameraStatus.live || camLink?.onAirAt != null,
+          busy: _starting,
           compact: land,
-          onCameraOn: LiveStream.supported ? _cameraOn : null,
+          onCameraOn: LiveStream.supported ? () => _filmHere() : null,
           onStop: _endStream,
         ),
       if (_cam != null && !streaming && _camOn)
@@ -1934,9 +1650,9 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
                     SizedBox(
                       width: leftW,
                       child: Column(children: [
-                        Flexible(child: LivePreview(onCameraOff: _canCameraOff && !_handing ? _cameraOff : null)),
+                        Flexible(child: LivePreview(onCameraOff: _filming != null && !_starting ? _cameraOff : null)),
                         const SizedBox(height: 8),
-                        LiveControls(onStop: _endStream, handing: _handing),
+                        LiveControls(onStop: _endStream, handing: _starting),
                         if (rail != null) ...[
                           const SizedBox(height: 6),
                           ClipRRect(borderRadius: BorderRadius.circular(12), child: rail),
@@ -1988,9 +1704,9 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
             child: Column(children: [
-              LivePreview(onCameraOff: _canCameraOff && !_handing ? _cameraOff : null),
+              LivePreview(onCameraOff: _filming != null && !_starting ? _cameraOff : null),
               const SizedBox(height: 6),
-              LiveControls(onStop: _endStream, handing: _handing),
+              LiveControls(onStop: _endStream, handing: _starting),
             ]),
           ),
           Expanded(

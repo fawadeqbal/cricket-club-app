@@ -264,7 +264,9 @@ const Map<String, Map<String, String>> liveStrings = {
     'phone_score_sub': 'Camera off. The score updates as you tap.',
     'phone_score_slow': 'Taking long. The relay may need its update.',
     'phone_score_old': 'The score screen needs the latest server update.',
-    'phone_live_ended': 'This live has ended on Facebook.',
+    'phone_live_ended': 'This phone is no longer the camera: the live ended, or another camera took over.',
+    'phone_cam_no_relay': "The club's live server isn't set up yet, so this phone can't film.",
+    'phone_cam_offline': "Couldn't start filming. Check the internet and try again.",
     // Facebook live, set up once (More › Facebook live)
     'fbl_title': 'Live settings',
     'fbl_how': 'How it works',
@@ -777,7 +779,9 @@ const Map<String, Map<String, String>> liveStrings = {
     'phone_score_sub': 'کیمرہ بند۔ آپ کے ٹیپ کے ساتھ اسکور بدلتا ہے۔',
     'phone_score_slow': 'دیر ہو رہی ہے۔ ریلے کو اپ ڈیٹ کی ضرورت ہو سکتی ہے۔',
     'phone_score_old': 'اسکور اسکرین کے لیے سرور کی نئی اپ ڈیٹ چاہیے۔',
-    'phone_live_ended': 'یہ لائیو فیس بک پر ختم ہو چکا ہے۔',
+    'phone_live_ended': 'یہ فون اب کیمرہ نہیں: لائیو ختم ہو گیا، یا کسی اور کیمرے نے لے لیا۔',
+    'phone_cam_no_relay': 'کلب کا لائیو سرور ابھی سیٹ نہیں، اس لیے یہ فون ویڈیو نہیں بنا سکتا۔',
+    'phone_cam_offline': 'ویڈیو شروع نہیں ہو سکی۔ انٹرنیٹ چیک کر کے دوبارہ کوشش کریں۔',
     // فیس بک لائیو، ایک بار سیٹ اپ
     'fbl_title': 'لائیو سیٹنگز',
     'fbl_how': 'یہ کیسے کام کرتا ہے',

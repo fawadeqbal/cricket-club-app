@@ -455,79 +455,6 @@ class SupabaseRepository extends Repository {
   }
 
   @override
-  Future<String?> fbStreamUrl(String destinationId, String title, String description) async {
-    try {
-      return await db.rpc('fb_stream_url', params: {
-        'p_destination_id': destinationId,
-        'p_title': title,
-        'p_description': description,
-      }) as String?;
-    } on PostgrestException catch (e) {
-      throw ServerMessage(e.message);
-    }
-  }
-
-  @override
-  Future<Map<String, dynamic>?> fbPhoneLive(String destinationId, String matchId, String title, String description) async {
-    try {
-      final r = await db.rpc('fb_phone_live', params: {
-        'p_destination': destinationId,
-        'p_match': matchId,
-        'p_title': title,
-        'p_description': description,
-      });
-      return r == null ? null : Map<String, dynamic>.from(r as Map);
-    } on PostgrestException catch (e) {
-      // A database from before phone lives were kept: a new video each time.
-      if (e.code == 'PGRST202') return super.fbPhoneLive(destinationId, matchId, title, description);
-      throw ServerMessage(e.message);
-    }
-  }
-
-  @override
-  Future<Map<String, dynamic>?> fbPhoneSeen(String liveId, {Map<String, dynamic>? overlay, bool away = false}) async {
-    try {
-      // p_away, true or false, also tells the server this app hands the
-      // live to the relay when it goes quiet.
-      final r = await db.rpc('fb_phone_seen', params: {'p_live': liveId, 'p_overlay': ?overlay, 'p_away': away});
-      return r is Map ? Map<String, dynamic>.from(r) : null;
-    } on PostgrestException catch (e) {
-      if (e.code != 'PGRST202') rethrow;
-    }
-    // A server from before the score screen: it only takes the live.
-    try {
-      await db.rpc('fb_phone_seen', params: {'p_live': liveId});
-    } on PostgrestException catch (e) {
-      if (e.code != 'PGRST202') rethrow;
-    }
-    return null;
-  }
-
-  @override
-  Future<Map<String, dynamic>?> fbPhoneMode(String liveId, String mode, {Map<String, dynamic>? overlay}) async {
-    try {
-      final r = await db.rpc('fb_phone_mode', params: {
-        'p_live': liveId,
-        'p_mode': mode,
-        'p_overlay': ?overlay,
-      });
-      return r is Map ? Map<String, dynamic>.from(r) : null;
-    } on PostgrestException catch (e) {
-      if (e.code == 'PGRST202') return null;
-      throw ServerMessage(e.message);
-    }
-  }
-
-  @override
-  Future<void> fbPhoneEnd(String liveId) async {
-    try {
-      await db.rpc('fb_phone_end', params: {'p_live': liveId});
-    } on PostgrestException catch (e) {
-      if (e.code != 'PGRST202') rethrow;
-    }
-  }
-
-  @override
   Future<void> saveLiveDestination(Map<String, dynamic> row) =>
       db.from('live_destinations').upsert({...row, 'club_id': clubId});
 
@@ -562,6 +489,20 @@ class SupabaseRepository extends Repository {
 
   @override
   Future<void> cameraRetry(String id) => db.rpc('camera_retry', params: {'p_camera': id});
+
+  @override
+  Future<Map<String, dynamic>?> cameraSelf(String id, String key, String device) async {
+    final r = await db.rpc('camera_self', params: {'p_camera': id, 'p_key': key, 'p_device': device});
+    return r is Map ? Map<String, dynamic>.from(r) : null;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> cameraReport(String token, String state, String key,
+      {Map<String, dynamic>? camera}) async {
+    final r = await db.rpc('camera_report',
+        params: {'p_token': token, 'p_state': state, 'p_camera': camera, 'p_seq': null, 'p_key': key});
+    return r is Map ? Map<String, dynamic>.from(r) : null;
+  }
 
   @override
   Future<Map<String, dynamic>?> droneAddress(String id) async {

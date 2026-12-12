@@ -248,12 +248,13 @@ class LiveSettings {
   int get width => switch (res) { 1080 => 1920, 480 => 848, _ => 1280 };
   int get bitrate => switch (res) { 1080 => 4500000, 480 => 1200000, _ => 2500000 };
 
-  /// A connected page's live video address for this match, from the server.
+  /// Where this phone sends its picture: the club relay's address for the
+  /// match's camera link (the studio sends the live on), from the server.
   String? liveUrl;
 
   /// Full ingest URL. A pasted full URL is used as it is.
   String get url {
-    if (current?.connected == true && liveUrl != null) return liveUrl!;
+    if (liveUrl != null) return liveUrl!;
     final k = streamKey.trim();
     if (k.startsWith('rtmp://') || k.startsWith('rtmps://')) return k;
     return '$facebookServer$k';

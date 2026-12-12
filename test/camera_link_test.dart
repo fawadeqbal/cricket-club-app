@@ -388,14 +388,16 @@ void main() {
     expect((r['post'] as Map).containsKey('comment'), isFalse);
     expect(y.next?.cam, LiveCam.link);
 
-    // This phone films: one place only, and no link; the scoring screen
-    // streams from the phone.
+    // This phone films: the same camera link to every place; the scoring
+    // screen makes this phone its camera.
     final z = plan()
       ..picked = [b, a]
       ..cam = LiveCam.phone;
-    expect(z.going.map((d) => d.id), [b]);
+    expect(z.going.map((d) => d.id), [b, a]);
     expect(await z.start(db, m.id, overlay: const {}), isTrue);
-    expect(db.rows.length, 1);
+    expect(db.rows.length, 2);
+    expect(db.rows.values.last['secure'], isTrue);
+    expect(z.next?.cam, LiveCam.phone);
     expect(z.next?.destinationId, b);
     expect(z.next?.text, contains('Live scorecard'));
 
@@ -408,7 +410,7 @@ void main() {
     // Switched off: no link. Offline: the match still starts, with a note.
     x.on = false;
     expect(await x.start(db, m.id, overlay: const {}), isTrue);
-    expect(db.rows.length, 1);
+    expect(db.rows.length, 2, reason: 'no new link');
     x.on = true;
     db.offline = true;
     expect(await x.start(db, m.id, overlay: const {}), isFalse);

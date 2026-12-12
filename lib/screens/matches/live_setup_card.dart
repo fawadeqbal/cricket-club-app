@@ -408,18 +408,11 @@ class _LiveSetupCardState extends State<LiveSetupCard> {
     );
   }
 
-  String _hint() {
-    final m = p.main;
-    if (p.cam == LiveCam.link) return context.tr('gl_tap_start_link');
-    if (!p.phoneStreams || m == null) return context.tr('gl_tap_start_web');
-    return p.cam == LiveCam.phone
-        ? context.tr('gl_tap_start_phone', {
-            'page': destinationTitle(context, m),
-          })
-        : context.tr('gl_tap_start_score', {
-            'page': destinationTitle(context, m),
-          });
-  }
+  String _hint() => switch (p.cam) {
+        LiveCam.link => context.tr('gl_tap_start_link'),
+        LiveCam.phone => context.tr('gl_tap_start_phone'),
+        LiveCam.score => context.tr('gl_tap_start_score'),
+      };
 
   @override
   Widget build(BuildContext context) {

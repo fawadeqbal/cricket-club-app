@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:cricket_club/data/app_state.dart';
 import 'package:cricket_club/live/live_plan.dart';
 import 'package:cricket_club/live/live_stream.dart';
-import 'package:cricket_club/live/phone_live.dart';
+import 'package:cricket_club/live/phone_camera.dart';
 import 'package:cricket_club/main.dart';
 import 'package:cricket_club/models/models.dart';
 import 'package:cricket_club/screens/matches/scoring_screen.dart';
@@ -18,64 +18,55 @@ import 'teams_test.dart' show nav;
 
 const lions = '0b6c1f2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e';
 
-/// The server's side of this phone's lives: one video per match, kept
-/// until it is ended (or Facebook ends it), and what the club's relay does
-/// with it ([standIn], set by each test).
+/// The server's side of this phone filming a camera link: camera_self makes
+/// the phone the link's camera and gives the relay's address; camera_report
+/// says how it goes, and the server can tell it to stop.
 class PhoneDb extends FakeCameraDb {
-  final made = <String>[];
-  final seen = <String>[];
-  final away = <String>[];
-  final ended = <String>[];
-  final asked = <String>[]; // match ids
-  final modes = <String>[]; // 'V1:score'
-  final scores = <Map<String, dynamic>>[]; // the score sent for the score screen
-  bool facebookEnded = false;
-  bool scoreScreen = true; // false: a server from before the score screen
-  String mode = 'auto';
-  String? standIn; // the relay: starting | sending | null
-
-  Map<String, dynamic> get _modes => scoreScreen ? {'mode': mode, 'wait': standIn != null} : {};
+  final joined = <String>[]; // link ids
+  final reports = <String>[]; // states
+  final keys = <String>{};
+  String? relay = 'relay.example:1935';
+  bool stopNext = false; // the next report is told to stop (another camera took over)
 
   @override
-  Future<Map<String, dynamic>?> fbPhoneLive(String destinationId, String matchId, String title, String description) async {
-    asked.add(matchId);
-    final open = made.where((id) => !ended.contains(id)).lastOrNull;
-    if (open != null && !facebookEnded) return {'url': 'rtmps://fb/$open', 'live_id': open, 'resumed': true, ..._modes};
-    if (open != null) ended.add(open);
-    facebookEnded = false;
-    final id = 'V${made.length + 1}';
-    made.add(id);
-    mode = 'auto';
-    return {'url': 'rtmps://fb/$id', 'live_id': id, 'resumed': false, ..._modes};
+  Future<Map<String, dynamic>?> cameraSelf(String id, String key, String device) async {
+    joined.add(id);
+    keys.add(key);
+    final r = rows[id];
+    if (r == null || r['stop_requested'] == true || r['state'] == 'ended') return {'state': 'ended'};
+    if (relay == null) return {'state': 'no_relay'};
+    r['on_air_at'] ??= DateTime.now().toUtc().toIso8601String();
+    return {'state': 'ok', 'token': r['token'], 'url': 'rtmp://$relay/cam_${r['token']}?key=$key'};
   }
 
   @override
-  Future<Map<String, dynamic>?> fbPhoneSeen(String liveId, {Map<String, dynamic>? overlay, bool away = false}) async {
-    (away ? this.away : seen).add(liveId);
-    if (!scoreScreen) return null;
-    if (overlay != null) scores.add(overlay);
-    if (ended.contains(liveId)) return {'ended': true};
-    return {'stand_in': standIn, 'mode': mode};
+  Future<Map<String, dynamic>?> cameraReport(String token, String state, String key,
+      {Map<String, dynamic>? camera}) async {
+    reports.add(state);
+    if (stopNext) return {'state': 'ok', 'stop': true};
+    final r = rows.values.where((x) => x['token'] == token).firstOrNull;
+    if (r == null) return {'state': 'missing'};
+    if (r['stop_requested'] == true) return {'state': 'ended', 'stop': true};
+    r['state'] = state;
+    return {'state': 'ok', 'stop': false};
   }
 
-  @override
-  Future<Map<String, dynamic>?> fbPhoneMode(String liveId, String mode, {Map<String, dynamic>? overlay}) async {
-    if (!scoreScreen) return null;
-    if (ended.contains(liveId)) return {'ended': true};
-    modes.add('$liveId:$mode');
-    this.mode = mode;
-    if (overlay != null) scores.add(overlay);
-    return {'mode': mode, 'stand_in': standIn, 'wait': standIn != null};
+  /// The match's camera link, as Start match makes it.
+  Future<String> link() async {
+    final r = await createCameraLink({
+      'match_id': 'match_live',
+      'destination_id': lions,
+      'extra_destinations': <String>[],
+      'title': 'Lions vs Eagles',
+      'secure': true,
+    });
+    return r!['id'] as String;
   }
-
-  @override
-  Future<void> fbPhoneEnd(String liveId) async => ended.add(liveId);
 }
 
 void main() {
   final calls = <MethodCall>[];
   var allowCamera = true;
-  MockStreamHandlerEventSink? events;
 
   setUp(() {
     calls.clear();
@@ -85,10 +76,7 @@ void main() {
       calls.add(c);
       return switch (c.method) { 'open' => 7, 'permissions' => allowCamera, _ => null };
     });
-    m.setMockStreamHandler(const EventChannel('cricket_club/live/events'),
-        MockStreamHandler.inline(onListen: (_, sink) {
-          events = sink;
-        }));
+    m.setMockStreamHandler(const EventChannel('cricket_club/live/events'), MockStreamHandler.inline(onListen: (_, _) {}));
   });
 
   Future<PhoneDb> boot(WidgetTester t) async {
@@ -101,7 +89,7 @@ void main() {
     });
     final s = AppState();
     await t.runAsync(() => s.init());
-    final db = PhoneDb();
+    final db = PhoneDb()..studio = true;
     await t.runAsync(() => db.load()); // the demo club, so scoring saves
     s.repo = db;
     s.club.plan = Plan.pro;
@@ -120,294 +108,168 @@ void main() {
   }
 
   String? startedUrl() => calls.lastWhere((c) => c.method == 'start').arguments['url'] as String?;
+  int count(String method) => calls.where((c) => c.method == method).length;
 
-  testWidgets('a phone live carries on after the app closes, and ends on Facebook when the scorer ends it',
+  Future<void> done(WidgetTester t) async {
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 3));
+  }
+
+  testWidgets('this phone films the match\'s camera link: its picture goes to the relay, the studio does the rest',
       (t) async {
     final db = await boot(t);
+    final id = await db.link();
     const start = LiveStart(LiveCam.phone, lions, 'Lions vs Eagles · T20 · LIVE', 'Come and support the team!');
     nav(t).push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live', start: start)));
     await settle(t);
-    expect(db.made, ['V1']);
-    expect(startedUrl(), 'rtmps://fb/V1');
-    expect((await PhoneLiveSaved.load('match_live'))?.liveId, 'V1', reason: 'kept on the phone');
+    expect(db.joined, [id]);
+    final key = db.keys.single;
+    expect(key.length, 48);
+    expect(startedUrl(), 'rtmp://relay.example:1935/cam_${db.rows[id]!['token']}?key=$key');
+    expect(calls.where((c) => c.method == 'overlay' && c.arguments['png'] != null), isEmpty,
+        reason: 'the studio draws the strip, not the phone');
+    expect(await PhoneCamera.recall('match_live'), id);
 
-    // On air: the phone says it wants the live, with the score.
-    await t.runAsync(() async {
-      events?.success({'type': 'live'});
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
-    await settle(t);
-    expect(LiveStream.instance.state, LiveState.live);
-    expect(db.seen.toSet(), {'V1'});
-    expect(db.scores.last['team'], isNotEmpty, reason: 'the relay has the score if the app closes');
+    // It says how it goes every 2 s.
+    await t.pump(const Duration(seconds: 4));
+    expect(db.reports, isNotEmpty);
 
-    // The scorer leaves the match: the stream stops, the video stays, and
-    // the relay is told to send the score screen at once.
+    // The scorer leaves the match: the picture stops, the live goes on.
     nav(t).pop();
     await settle(t);
     expect(calls.map((c) => c.method), contains('close'));
-    expect(db.ended, isEmpty);
-    expect(db.away, ['V1']);
+    expect(db.rows[id]!['stop_requested'], isFalse);
 
-    // Back to the match: the same video carries on.
+    // Back to the match: it films again, on the same link and key.
     nav(t).push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live')));
     await settle(t);
-    expect(db.made, ['V1'], reason: 'no new video');
-    expect(startedUrl(), 'rtmps://fb/V1');
+    expect(db.joined, [id, id]);
+    expect(db.keys.length, 1);
+    expect(count('start'), 2);
     expect(find.text('Back on air on the same live.'), findsOneWidget);
 
-    // The scorer ends the live: the video ends on Facebook too.
+    // The scorer ends the live: the link ends, and coming back doesn't film.
     await t.tap(find.byTooltip('End stream').first);
     await settle(t);
     await t.tap(find.widgetWithText(FilledButton, 'End stream'));
     await settle(t);
-    expect(db.ended, ['V1']);
-    expect(await PhoneLiveSaved.load('match_live'), isNull);
-
-    // Coming back now doesn't go live by itself.
-    nav(t).pop();
-    await settle(t);
-    nav(t).push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live')));
-    await settle(t);
-    expect(db.asked.length, 2);
-    await t.pumpWidget(const SizedBox());
+    expect(db.rows[id]!['stop_requested'], isTrue);
+    expect(await PhoneCamera.recall('match_live'), isNull);
+    await done(t);
   });
 
-  testWidgets('Facebook had ended the video: a new one, and the scorer is told', (t) async {
+  testWidgets('Camera off: the studio shows the score screen; Camera on films again', (t) async {
     final db = await boot(t);
-    await const PhoneLiveSaved('match_live', 'V1', LiveStart(LiveCam.phone, lions, 'Lions vs Eagles', '')).save();
-    db
-      ..made.add('V1')
-      ..facebookEnded = true;
-    nav(t).push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live')));
-    await settle(t);
-    expect(db.made, ['V1', 'V2']);
-    expect(startedUrl(), 'rtmps://fb/V2');
-    expect(find.text('Facebook had already ended the last video, so this is a new live.'), findsOneWidget);
-    expect((await PhoneLiveSaved.load('match_live'))?.liveId, 'V2');
-    await t.pumpWidget(const SizedBox());
-  });
-
-  testWidgets('the camera is refused: the video Facebook made is ended at once', (t) async {
-    final db = await boot(t);
-    allowCamera = false;
+    final id = await db.link();
     const start = LiveStart(LiveCam.phone, lions, 'Lions vs Eagles', '');
     nav(t).push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live', start: start)));
     await settle(t);
-    expect(db.made, ['V1']);
-    expect(db.ended, ['V1'], reason: 'nothing is left on Facebook with no picture');
-    expect(await PhoneLiveSaved.load('match_live'), isNull);
-    await t.pumpWidget(const SizedBox());
+    expect(count('start'), 1);
+
+    await t.tap(find.text('Camera off'));
+    await settle(t);
+    expect(LiveStream.instance.hasPreview, isFalse, reason: 'the camera is off');
+    expect(find.text('Camera off. Viewers see the score screen.'), findsOneWidget);
+    expect(find.text('Camera on'), findsOneWidget);
+    expect(db.rows[id]!['stop_requested'], isFalse, reason: 'the live goes on');
+
+    await t.tap(find.text('Camera on'));
+    await settle(t);
+    expect(count('start'), 2);
+    expect(db.joined, [id, id]);
+    expect(find.text('Camera on'), findsNothing);
+    await done(t);
   });
 
-  Future<void> lifecycle(WidgetTester t, List<AppLifecycleState> states) async {
-    for (final s in states) {
+  testWidgets('the app goes to the background: the phone lets go, and films again when it is back', (t) async {
+    final db = await boot(t);
+    await db.link();
+    const start = LiveStart(LiveCam.phone, lions, 'Lions vs Eagles', '');
+    nav(t).push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live', start: start)));
+    await settle(t);
+    for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
       t.binding.handleAppLifecycleStateChanged(s);
       await t.pump();
     }
     await settle(t);
-  }
+    expect(LiveStream.instance.hasPreview, isFalse, reason: 'Android takes the camera away in the background');
+    final sent = db.reports.length;
+    await t.pump(const Duration(seconds: 6));
+    expect(db.reports.length, sent, reason: 'no reports while away');
+    for (final s in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      t.binding.handleAppLifecycleStateChanged(s);
+      await t.pump();
+    }
+    await settle(t);
+    expect(LiveStream.instance.hasPreview, isTrue);
+    expect(count('start'), 2);
+    await done(t);
+  });
 
-  int count(String method) => calls.where((c) => c.method == method).length;
-
-  testWidgets('Camera off: the relay sends the score screen; Camera on: the phone takes the live back',
-      (t) async {
+  testWidgets('another camera takes over: this phone stops and says so', (t) async {
     final db = await boot(t);
-    db.studio = true;
+    await db.link();
     const start = LiveStart(LiveCam.phone, lions, 'Lions vs Eagles', '');
     nav(t).push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live', start: start)));
     await settle(t);
-    expect(count('start'), 1);
-
-    // Camera off: the server is told, then the camera stops.
-    await t.tap(find.text('Camera off'));
+    db.stopNext = true;
+    await t.pump(const Duration(seconds: 3));
     await settle(t);
-    expect(db.modes, ['V1:score']);
-    expect(db.scores.last['team'], isNotEmpty, reason: 'the score goes with it');
-    expect(LiveStream.instance.hasPreview, isFalse, reason: 'the camera is off');
-    expect(find.text('Camera off. Viewers see the score screen.'), findsOneWidget);
-    expect(find.text('Starting the score screen…'), findsOneWidget);
-    expect(find.text('Camera on'), findsOneWidget);
-    expect(find.byType(Texture), findsNothing);
+    expect(LiveStream.instance.hasPreview, isFalse);
+    expect(find.textContaining('This phone is no longer the camera'), findsOneWidget);
+    expect(await PhoneCamera.recall('match_live'), isNull);
+    await done(t);
+  });
 
-    // The relay says it is sending: the bar says the score screen is on air.
-    db.standIn = 'sending';
-    await t.pump(const Duration(seconds: 8));
+  testWidgets('No camera: the score screen goes on air, and Camera on films', (t) async {
+    final db = await boot(t);
+    final id = await db.link();
+    const start = LiveStart(LiveCam.score, lions, 'Lions vs Eagles', '');
+    nav(t).push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live', start: start)));
     await settle(t);
+    expect(count('open'), 0, reason: 'no camera');
+    expect(db.rows[id]!['on_air_at'], isNotNull, reason: 'the studio goes on air with the score screen');
     expect(find.text('Score screen on air'), findsOneWidget);
-
-    // A run: the score screen gets the new score within a second.
-    final before = db.scores.length;
-    await t.tap(find.ancestor(of: find.text('1'), matching: find.byType(InkWell)).first);
-    await settle(t);
-    expect(db.scores.length, greaterThan(before));
-    expect(db.scores.last['thisOver'], contains('1'));
-    expect(db.scores.last['popup'], isNull, reason: 'pop-ups stay on the phone picture');
-
-    // Camera on: the camera opens, but the phone waits for the relay to
-    // let go before it sends.
     await t.tap(find.text('Camera on'));
     await settle(t);
-    expect(db.modes.last, 'V1:auto');
-    expect(LiveStream.instance.hasPreview, isTrue);
-    expect(count('start'), 1, reason: 'not while the relay still sends');
-    expect(find.text('Switching to the camera…'), findsOneWidget);
-    db.standIn = null; // the relay let go
-    await t.pump(const Duration(seconds: 2));
-    await settle(t);
-    expect(count('start'), 2);
-    expect(startedUrl(), 'rtmps://fb/V1', reason: 'the same live');
-    expect(find.text('Camera off'), findsOneWidget);
-    expect(db.made, ['V1']);
-    await t.pumpWidget(const SizedBox());
-  });
-
-  testWidgets('the app goes to the background: the relay steps in at once and the phone takes the live back',
-      (t) async {
-    final db = await boot(t);
-    const start = LiveStart(LiveCam.phone, lions, 'Lions vs Eagles', '');
-    nav(t).push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live', start: start)));
-    await settle(t);
     expect(count('start'), 1);
-
-    await lifecycle(t, [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
-    expect(LiveStream.instance.hasPreview, isFalse, reason: 'Android takes the camera away in the background');
-    expect(db.away, ['V1']);
-    final seenAway = db.seen.length;
-    await t.pump(const Duration(seconds: 20));
-    expect(db.seen.length, seenAway, reason: 'no "still here" while away');
-
-    // Back: the same live, after the relay lets go.
-    db.standIn = 'sending';
-    await lifecycle(t, [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
-    expect(db.made, ['V1']);
-    expect(LiveStream.instance.hasPreview, isTrue);
-    expect(count('start'), 1, reason: 'the relay still sends');
-    db.standIn = null;
-    await t.pump(const Duration(seconds: 2));
-    await settle(t);
-    expect(count('start'), 2);
-    expect(startedUrl(), 'rtmps://fb/V1');
-    expect(find.text('Back on air on the same live.'), findsOneWidget);
-    await t.pumpWidget(const SizedBox());
+    expect(db.joined, [id]);
+    await done(t);
   });
 
-  /// An event from the phone's streaming code, as Android sends it.
-  Future<void> emit(WidgetTester t, Map<String, Object?> e) async {
-    await t.runAsync(() async {
-      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
-          'cricket_club/live/events', const StandardMethodCodec().encodeSuccessEnvelope(e), (_) {});
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    });
-    await t.pump();
-  }
-
-  testWidgets('back online while the relay has the live: the phone waits for it to let go, then sends', (t) async {
+  testWidgets('the camera is refused: the phone doesn\'t become the camera', (t) async {
     final db = await boot(t);
+    await db.link();
+    allowCamera = false;
     const start = LiveStart(LiveCam.phone, lions, 'Lions vs Eagles', '');
     nav(t).push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live', start: start)));
     await settle(t);
-    await emit(t, {'type': 'live'});
-    expect(LiveStream.instance.state, LiveState.live);
-
-    // The phone lost its internet long enough for the relay to step in;
-    // its "still here" gets through again while it is still reconnecting.
-    await emit(t, {'type': 'reconnecting', 'reason': 'timeout', 'attempt': 3, 'max': 0});
-    db.standIn = 'sending';
-    await t.pump(const Duration(seconds: 8));
-    await settle(t);
-    expect(count('stop'), 1, reason: 'the phone stops trying while the relay sends');
-    expect(find.text('Switching to the camera…'), findsOneWidget);
-    await t.pump(const Duration(seconds: 2));
-    await settle(t);
-    expect(count('start'), 1, reason: 'the relay still sends');
-    db.standIn = null;
-    await t.pump(const Duration(seconds: 2));
-    await settle(t);
-    expect(count('start'), 2);
-    expect(startedUrl(), 'rtmps://fb/V1');
-    await t.pumpWidget(const SizedBox());
+    expect(db.joined, isEmpty);
+    expect(count('start'), 0);
+    await done(t);
   });
 
-  testWidgets('No camera: the live starts with the score screen, and carries on after the app closes', (t) async {
+  testWidgets('no relay set up: the scorer is told', (t) async {
     final db = await boot(t);
-    db.studio = true;
-    const start = LiveStart(LiveCam.score, lions, 'Lions vs Eagles', '');
-    nav(t).push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live', start: start)));
-    await settle(t);
-    expect(db.made, ['V1']);
-    expect(db.modes, ['V1:score']);
-    expect(count('open'), 0, reason: 'no camera');
-    expect(count('permissions'), 0);
-    expect(find.text('Starting the score screen…'), findsOneWidget);
-    expect((await PhoneLiveSaved.load('match_live'))?.liveId, 'V1');
-
-    // The app closes: the relay carries on (camera off), nothing else to say.
-    nav(t).pop();
-    await settle(t);
-    expect(db.away, isEmpty);
-    expect(db.ended, isEmpty);
-
-    // Back: the same live, still the score screen.
-    db.standIn = 'sending';
-    nav(t).push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live')));
-    await settle(t);
-    expect(db.made, ['V1']);
-    expect(count('open'), 0);
-    expect(find.text('Score screen on air'), findsOneWidget);
-
-    // End: the video ends on Facebook.
-    await t.tap(find.byTooltip('End stream').first);
-    await settle(t);
-    await t.tap(find.widgetWithText(FilledButton, 'End stream'));
-    await settle(t);
-    expect(db.ended, ['V1']);
-    expect(find.text('Score screen on air'), findsNothing);
-    await t.pumpWidget(const SizedBox());
-  });
-
-  testWidgets('No camera on a server from before the score screen: the video is ended at once', (t) async {
-    final db = await boot(t);
-    db
-      ..studio = true
-      ..scoreScreen = false;
-    const start = LiveStart(LiveCam.score, lions, 'Lions vs Eagles', '');
-    nav(t).push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live', start: start)));
-    await settle(t);
-    expect(db.made, ['V1']);
-    expect(db.ended, ['V1']);
-    expect(find.textContaining('The score screen needs the latest server update.'), findsOneWidget);
-    await t.pumpWidget(const SizedBox());
-  });
-
-  testWidgets('Camera off is not offered without the relay\'s studio', (t) async {
-    await boot(t);
+    await db.link();
+    db.relay = null;
     const start = LiveStart(LiveCam.phone, lions, 'Lions vs Eagles', '');
     nav(t).push(MaterialPageRoute(builder: (_) => const ScoringScreen(matchId: 'match_live', start: start)));
     await settle(t);
-    expect(find.byType(Texture), findsOneWidget);
-    expect(find.text('Camera off'), findsNothing);
-    await t.pumpWidget(const SizedBox());
+    expect(count('start'), 0);
+    expect(find.textContaining("live server isn't set up"), findsOneWidget);
+    await done(t);
   });
 
-  test('the saved live belongs to one match', () async {
+  test('the device key is made once and kept', () async {
     SharedPreferences.setMockInitialValues({});
-    await const PhoneLiveSaved('m1', 'V9', LiveStart(LiveCam.phone, 'd1', 'T', 'x', popups: false)).save();
-    expect(await PhoneLiveSaved.load('m2'), isNull);
-    final s = await PhoneLiveSaved.load('m1');
-    expect(s?.liveId, 'V9');
-    expect(s?.start.destinationId, 'd1');
-    expect(s?.start.popups, isFalse);
-    await PhoneLiveSaved.clear('m2');
-    expect(await PhoneLiveSaved.load('m1'), isNotNull, reason: 'another match\'s clear leaves it');
-    await PhoneLiveSaved.clear('m1');
-    expect(await PhoneLiveSaved.load('m1'), isNull);
-    expect(PhoneLive.fromJson({'url': 'rtmps://x', 'live_id': 'L', 'resumed': true})?.resumed, isTrue);
-    expect(PhoneLive.fromJson({'url': 'rtmps://x'})?.liveId, isNull, reason: 'an older server');
-    expect(PhoneLive.fromJson(null), isNull);
-    final back = PhoneLive.fromJson({'url': 'rtmps://x', 'live_id': 'L', 'resumed': true, 'mode': 'score', 'wait': true});
-    expect(back?.mode, 'score');
-    expect(back?.wait, isTrue);
-    expect(PhoneLive.fromJson({'url': 'rtmps://x', 'live_id': 'L'})?.mode, isNull, reason: 'an older server');
+    final a = await PhoneCamera.deviceKey();
+    expect(a, matches(RegExp(r'^[0-9a-f]{48}$')));
+    expect(await PhoneCamera.deviceKey(), a);
+    await PhoneCamera.remember('m1', 'cam1');
+    expect(await PhoneCamera.recall('m2'), isNull);
+    expect(await PhoneCamera.recall('m1'), 'cam1');
+    await PhoneCamera.forget('m1');
+    expect(await PhoneCamera.recall('m1'), isNull);
   });
 }

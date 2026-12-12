@@ -1,5 +1,4 @@
 FROM python:3.12-alpine
-RUN apk add --no-cache ffmpeg
 WORKDIR /app
 COPY relay.py .
 USER nobody

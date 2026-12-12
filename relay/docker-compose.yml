@@ -16,7 +16,8 @@ services:
       # WebRTC media. The WHIP request itself comes through Caddy on 443.
       - "8189:8189/udp"
       - "8189:8189/tcp"
-      # A drone's RTMP (DJI Fly: Live Streaming Platforms → RTMP).
+      # RTMP from a drone (DJI Fly: Live Streaming Platforms → RTMP) or the
+      # scorer's own phone filming.
       - "1935:1935/tcp"
     networks: [global-proxy, relay]
     mem_limit: 256m
@@ -30,9 +31,8 @@ services:
     env_file: .env
     environment:
       MEDIAMTX_API: http://cricket-relay-mediamtx:9997
-      MEDIAMTX_RTSP: rtsp://cricket-relay-mediamtx:8554
     networks: [relay]
-    mem_limit: 512m
+    mem_limit: 128m
     # /health answers 503 when a loop hasn't finished a pass for 60 s. The
     # worker also exits by itself after 120 s stuck, so restart brings it back.
     healthcheck:
@@ -55,7 +55,6 @@ services:
     env_file: .env
     environment:
       MEDIAMTX_API: http://cricket-relay-mediamtx:9997
-      MEDIAMTX_RTSP: rtsp://cricket-relay-mediamtx:8554
     networks: [relay]
     mem_limit: 1536m
     # Each supervise pass touches /tmp/studio-heartbeat; older than 90 s means
