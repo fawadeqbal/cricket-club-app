@@ -839,6 +839,8 @@ export function demoDashboard(days: number): Dashboard {
         .length,
       proExpiringSoon: demoClubs.filter((c) => c.plan === "pro" && c.planExpiresAt && c.planExpiresAt < ahead(7)).length,
       liveNow: demoMatches.filter((m) => m.status === "live").length,
+      // Filled in by the sample backend from the sample tickets.
+      supportToAnswer: 0,
     },
     daily: cur,
     topCities: [...cities.entries()]

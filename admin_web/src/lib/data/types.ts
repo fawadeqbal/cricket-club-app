@@ -271,7 +271,8 @@ export interface Dashboard {
   current: { newClubs: number; matches: number; revenue: number; activeClubs: number; liveViewers: number };
   previous: { newClubs: number; matches: number; revenue: number; activeClubs: number; liveViewers: number };
   mrr: number;
-  queues: { paymentsToCheck: number; trialsEndingSoon: number; proExpiringSoon: number; liveNow: number };
+  /** supportToAnswer: support tickets open, or with a reply nobody has read yet. */
+  queues: { paymentsToCheck: number; trialsEndingSoon: number; proExpiringSoon: number; liveNow: number; supportToAnswer: number };
   daily: DashboardDay[];
   topCities: { label: string; value: number }[];
 }
@@ -437,6 +438,85 @@ export interface AdminAction {
   targetId: string;
   targetName: string;
   summary: string;
+}
+
+// -------------------------------------------------------------- support
+/** Help and support tickets: from the app (More → Help and support) or the website's Contact us form. */
+export type TicketStatus = "open" | "in_progress" | "waiting_on_user" | "resolved" | "closed";
+export type TicketPriority = "low" | "normal" | "high" | "urgent";
+export type TicketCategory = "general" | "account" | "billing" | "scoring" | "live" | "bug" | "other";
+export type TicketSource = "app" | "website";
+
+/** One row of admin_support_tickets(). */
+export interface SupportTicket {
+  id: string;
+  number: number;
+  subject: string;
+  category: TicketCategory;
+  status: TicketStatus;
+  priority: TicketPriority;
+  source: TicketSource;
+  name: string;
+  email: string;
+  phone: string;
+  userId: string | null;
+  clubId: string | null;
+  clubName: string;
+  createdAt: string;
+  updatedAt: string;
+  lastMessageAt: string;
+  /** Who wrote last. */
+  lastFrom: "user" | "admin";
+  /** Their messages no admin has opened yet. */
+  adminUnread: number;
+  messages: number;
+  files: number;
+  /** The start of the last message. */
+  preview: string;
+}
+
+/** A file on a message, in the private support-files bucket. */
+export interface SupportFile {
+  path: string;
+  name: string;
+  size: number;
+  type: string;
+}
+
+export interface SupportMessage {
+  id: string;
+  fromAdmin: boolean;
+  /** event: a change of state; its body is the new status. */
+  kind: "message" | "event";
+  body: string;
+  files: SupportFile[];
+  at: string;
+  author: string;
+}
+
+/** admin_support_thread(id): the ticket and its whole conversation. */
+export interface SupportThread {
+  id: string;
+  number: number;
+  subject: string;
+  category: TicketCategory;
+  status: TicketStatus;
+  priority: TicketPriority;
+  source: TicketSource;
+  name: string;
+  email: string;
+  phone: string;
+  clubId: string | null;
+  clubName: string;
+  userId: string | null;
+  /** The ticket's folder in support-files: t/<fileKey>/… */
+  fileKey: string;
+  createdAt: string;
+  updatedAt: string;
+  lastMessageAt: string;
+  resolvedAt: string | null;
+  closedAt: string | null;
+  messages: SupportMessage[];
 }
 
 // ------------------------------------------------------- marketing site

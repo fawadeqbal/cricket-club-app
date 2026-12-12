@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowRight, CreditCard, Radio, Timer, TrendingUp } from "lucide-react";
+import { AlertTriangle, ArrowRight, CreditCard, LifeBuoy, Radio, Timer, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 
@@ -33,6 +33,13 @@ export function DashboardPage() {
           icon: CreditCard,
           text: `${format.count(r.queues.paymentsToCheck, "payment")} to check`,
           href: "/payments?status=pending",
+          tone: "warn",
+        },
+        r.queues.supportToAnswer && {
+          key: "support",
+          icon: LifeBuoy,
+          text: `${format.count(r.queues.supportToAnswer, "support ticket")} to answer`,
+          href: "/support",
           tone: "warn",
         },
         r.queues.liveNow && { key: "live", icon: Radio, text: `${format.count(r.queues.liveNow, "match", "matches")} live now`, href: "/live", tone: "bad" },

@@ -325,6 +325,8 @@ class NoticeIcon extends StatelessWidget {
       'club_status' => (Icons.shield_outlined, C.voidBg, C.keyDefault),
       'offer' => (Icons.local_offer_outlined, const Color(0xFFFFF4D1), const Color(0xFF8A6100)),
       'announcement' => (Icons.campaign_outlined, const Color(0xFFE3ECFB), C.four),
+      'support_reply' => (Icons.support_agent_rounded, C.g100, C.g700),
+      'support_resolved' => (Icons.task_alt_rounded, C.paidBg, C.paidFg),
       _ => (Icons.notifications_none_rounded, C.g100, C.g700),
     };
     return Container(

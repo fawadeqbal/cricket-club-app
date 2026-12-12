@@ -50,6 +50,13 @@ export const ICONS = {
   flag: ['M4 22V4', 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1'],
   star: ['M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z'],
   info: ['M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18z', 'M12 11v5', 'M12 7.5h.01'],
+  clip: ['M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5'],
+  copy: ['M11 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'],
+  send: ['M21 3L10.5 13.5', 'M21 3l-6.5 18-4-7.5L3 9.5z'],
+  image: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M9 7.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z', 'M21 15l-5-5L5 21'],
+  back: ['M19 12H5', 'M11 6l-6 6 6 6'],
+  lock: ['M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z', 'M7 11V7a5 5 0 0 1 10 0v4'],
+  alert: ['M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18z', 'M12 7.5v5', 'M12 16.5h.01'],
 };
 
 export function icon(name, cls = '') {
@@ -90,10 +97,12 @@ export const WORDS = {
 export const BOTH = {
   home: ['', 'ur/'], how: ['how-it-works/', 'ur/how-it-works/'], features: ['features/', 'ur/features/'],
   pricing: ['pricing/', 'ur/pricing/'], help: ['help/', 'ur/help/'],
-  invite: ['invite/', 'ur/invite/'],
+  invite: ['invite/', 'ur/invite/'], contact: ['contact/', 'ur/contact/'],
   ...LANDING_BOTH,
 };
 const NAV = ['how', 'features', 'pricing', 'help'];
+// The phone menu has room for one more.
+const MNAV = [...NAV, 'contact'];
 
 // A link to page k in this language, or the English page while the Urdu one
 // is not written yet. have(path) says whether web_site/<path>index.html exists.
@@ -107,6 +116,7 @@ function header(lang, page, have) {
   const p = lang === 'en' ? '' : 'ur/';
   const cur = (k) => (page === k ? ' aria-current="page"' : '');
   const links = NAV.map((k) => [k, pageHref(lang, k, have)]);
+  const mlinks = MNAV.map((k) => [k, pageHref(lang, k, have)]);
   const want = BOTH[page] ? BOTH[page][lang === 'en' ? 1 : 0] : null;
   const other = want && have(want) ? want : (lang === 'en' ? 'ur/' : './');
   const otherAttr = `lang="${t.otherLang}" hreflang="${t.otherLang}"`;
@@ -121,7 +131,7 @@ function header(lang, page, have) {
 <button class="menu-btn" type="button" aria-expanded="false" aria-controls="mnav" aria-label="${t.menu}">${icon('menu', 'i-menu')}${icon('close', 'i-close')}</button>
 </div>
 </div>
-<nav class="mnav" id="mnav" aria-label="${t.menu}">${links.map(([k, h]) => `<a class="item" href="${h}"${cur(k)}>${t[k]}${icon('chev', 'i-dir')}</a>`).join('')}<a class="item" href="${other}" ${otherAttr}>${t.otherLabel}${icon('globe')}</a>
+<nav class="mnav" id="mnav" aria-label="${t.menu}">${mlinks.map(([k, h]) => `<a class="item" href="${h}"${cur(k)}>${t[k]}${icon('chev', 'i-dir')}</a>`).join('')}<a class="item" href="${other}" ${otherAttr}>${t.otherLabel}${icon('globe')}</a>
 <a class="btn btn-primary btn-lg btn-block" href="download/" data-b="menu">${icon('download')}${t.dlLong}</a></nav>
 </header>`;
 }
@@ -136,7 +146,7 @@ function footer(lang, have) {
 <div class="foot-brand"><a class="brand" href="${p || './'}">${LOGO}<span class="ltr">Club Manager</span></a><p>${t.blurb}</p></div>
 <div><h2 class="foot-h">${t.product}</h2><ul><li><a href="${h('how')}">${t.how}</a></li><li><a href="${h('features')}">${t.features}</a></li><li><a href="${h('pricing')}">${t.pricing}</a></li><li><a href="download/" data-b="footer">${t.download}</a></li></ul></div>
 <div><h2 class="foot-h">${t.apps}</h2><ul>${LANDING.map((l) => `<li><a href="${p}${l.slug}/">${l[lang].nav}</a></li>`).join('')}</ul></div>
-<div><h2 class="foot-h">${t.helpH}</h2><ul><li><a href="${h('help')}">${t.help}</a></li><li><a href="${h('help')}#install">${t.install}</a></li><li><a href="${h('help')}#contact">${t.contact}</a></li><li><a href="guides/">${t.guides}</a></li><li><a href="guides/net-run-rate/">${t.nrr}</a></li></ul></div>
+<div><h2 class="foot-h">${t.helpH}</h2><ul><li><a href="${h('help')}">${t.help}</a></li><li><a href="${h('help')}#install">${t.install}</a></li><li><a href="${h('contact')}">${t.contact}</a></li><li><a href="guides/">${t.guides}</a></li><li><a href="guides/net-run-rate/">${t.nrr}</a></li></ul></div>
 <div><h2 class="foot-h">${t.legal}</h2><ul><li><a href="privacy/">${t.privacy}</a></li><li><a href="terms/">${t.terms}</a></li><li><a href="delete-data/">${t.del}</a></li><li><a href="admin/">${t.admin}</a></li></ul></div>
 </div>
 <div class="foot-bottom"><span>${t.copy}</span><nav class="langs" aria-label="${t.language}"><a href="./" lang="en"${lang === 'en' ? ' aria-current="true"' : ''}>English</a><a href="ur/" lang="ur"${lang === 'ur' ? ' aria-current="true"' : ''}><span class="ur-t">اردو</span></a></nav></div>
@@ -202,7 +212,7 @@ export function structuredData(meta, faqs = []) {
       publisher: { '@id': ID.org }, author: { '@id': ID.org },
     },
     {
-      '@type': page === 'help' ? ['WebPage', 'FAQPage'] : 'WebPage', '@id': `${url}#webpage`, url, name: title, description,
+      '@type': page === 'help' ? ['WebPage', 'FAQPage'] : page === 'contact' ? 'ContactPage' : 'WebPage', '@id': `${url}#webpage`, url, name: title, description,
       inLanguage: lang, isPartOf: { '@id': ID.site }, about: { '@id': ID.app },
       dateModified: meta.updated, primaryImageOfPage: { '@type': 'ImageObject', url: '__SITE__img/og.png' },
       ...(path && path !== homePath ? {

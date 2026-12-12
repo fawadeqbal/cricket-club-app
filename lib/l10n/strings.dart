@@ -19,6 +19,7 @@ import 'strings_security.dart';
 import 'strings_teams.dart';
 import 'strings_tournament.dart';
 import 'strings_stats.dart';
+import 'strings_support.dart';
 import 'strings_swipe.dart';
 import 'strings_touch.dart';
 
@@ -804,6 +805,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       touchStrings[lang]?[key] ??
       notifyStrings[lang]?[key] ??
       followStrings[lang]?[key] ??
+      supportStrings[lang]?[key] ??
       _strings['en']![key] ??
       teamStrings['en']![key] ??
       publicStrings['en']![key] ??
@@ -822,6 +824,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       touchStrings['en']![key] ??
       notifyStrings['en']![key] ??
       followStrings['en']![key] ??
+      supportStrings['en']![key] ??
       key;
   args?.forEach((k, v) => s = s.replaceAll('{$k}', '$v'));
   return s;

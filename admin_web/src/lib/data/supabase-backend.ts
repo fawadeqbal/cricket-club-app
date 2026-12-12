@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { format } from "@/lib/format";
+import { fileType, supportFilePath } from "@/lib/support";
 
 import type { Backend } from "./backend";
 import { promoSummary } from "./promo";
@@ -23,6 +24,9 @@ import type {
   Referral,
   Player,
   Stream,
+  SupportFile,
+  SupportThread,
+  SupportTicket,
   Team,
   SignInEvent,
   Tournament,
@@ -229,6 +233,68 @@ const toPlan = (r: Row): Plan => ({
   clubs: 0,
 });
 
+const toTicket = (r: Row): SupportTicket => ({
+  id: r.id,
+  number: n(r.number),
+  subject: s(r.subject),
+  category: r.category ?? "general",
+  status: r.status ?? "open",
+  priority: r.priority ?? "normal",
+  source: r.source === "website" ? "website" : "app",
+  name: s(r.name),
+  email: s(r.email),
+  phone: s(r.phone),
+  userId: r.user_id ?? null,
+  clubId: r.club_id ?? null,
+  clubName: s(r.club_name),
+  createdAt: r.created_at,
+  updatedAt: r.updated_at ?? r.created_at,
+  lastMessageAt: r.last_message_at ?? r.created_at,
+  lastFrom: r.last_from === "admin" ? "admin" : "user",
+  adminUnread: n(r.admin_unread),
+  messages: n(r.messages),
+  files: n(r.files),
+  preview: s(r.preview),
+});
+
+const toFile = (f: Row): SupportFile => ({ path: s(f.path), name: s(f.name) || s(f.path).split("/").pop() || "file", size: n(f.size), type: s(f.type) });
+const toThread = (r: Row): SupportThread => {
+  if (!r) throw Object.assign(new Error("Ticket not found"), { status: 404 });
+  return {
+    id: r.id,
+    number: n(r.number),
+    subject: s(r.subject),
+    category: r.category ?? "general",
+    status: r.status ?? "open",
+    priority: r.priority ?? "normal",
+    source: r.source === "website" ? "website" : "app",
+    name: s(r.name),
+    email: s(r.email),
+    phone: s(r.phone),
+    clubId: r.clubId ?? null,
+    clubName: s(r.clubName),
+    userId: r.userId ?? null,
+    fileKey: s(r.fileKey),
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt ?? r.createdAt,
+    lastMessageAt: r.lastMessageAt ?? r.createdAt,
+    resolvedAt: r.resolvedAt ?? null,
+    closedAt: r.closedAt ?? null,
+    messages: (Array.isArray(r.messages) ? r.messages : []).map((m: Row) => ({
+      id: s(m.id),
+      fromAdmin: !!m.fromAdmin,
+      kind: m.kind === "event" ? "event" : "message",
+      body: s(m.body),
+      files: (Array.isArray(m.files) ? m.files : []).map(toFile),
+      at: m.at,
+      author: s(m.author),
+    })),
+  };
+};
+
+/** A few random hex characters, so two files with the same name don't clash. */
+const randomPart = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => b.toString(16).padStart(2, "0")).join("");
+
 /** The real data: RLS lets platform admins read every club; writes go through RLS or the admin_* functions. */
 export function supabaseBackend(db: SupabaseClient): Backend {
   const rpc = (fn: string, args?: Row) => q<any>(db.rpc(fn, args));
@@ -257,7 +323,18 @@ export function supabaseBackend(db: SupabaseClient): Backend {
 
   return {
     demo: false,
-    dashboard: (days) => rpc("admin_dashboard", { p_days: days }) as Promise<Dashboard>,
+    dashboard: async (days) => {
+      // Support tickets to answer (open, or an unread reply on a ticket that isn't closed) ride along for the sidebar badge.
+      const [d, support] = await Promise.all([
+        rpc("admin_dashboard", { p_days: days }) as Promise<Dashboard>,
+        db
+          .from("support_tickets")
+          .select("id", { count: "exact", head: true })
+          .or("status.eq.open,and(admin_unread.gt.0,status.neq.closed)")
+          .then(({ count, error }) => (error ? 0 : (count ?? 0))),
+      ]);
+      return { ...d, queues: { ...d.queues, supportToAnswer: support } };
+    },
     siteReport: (days) => rpc("admin_site_report", { p_days: days }) as Promise<MarketingReport>,
     siteVisits: (x) =>
       rpc("admin_site_visits", {
@@ -743,6 +820,23 @@ export function supabaseBackend(db: SupabaseClient): Backend {
       );
       if (!rows.length) throw Object.assign(new Error("Only an owner can change the website settings."), { status: 403 });
       await log("settings.website", { type: "settings", id: "site", name: "Website and download" }, v.apkUrl);
+    },
+
+    supportTickets: async () => ((await rpc("admin_support_tickets")) as Row[]).map(toTicket),
+    supportThread: async (id) => toThread(await rpc("admin_support_thread", { p_id: id })),
+    supportReply: async (id, body, files, status) =>
+      toThread(await rpc("admin_support_reply", { p_id: id, p_body: body, p_files: files, p_status: status ?? null })),
+    supportSet: async (id, patch) => toThread(await rpc("admin_support_set", { p_id: id, p_status: patch.status ?? null, p_priority: patch.priority ?? null })),
+    supportUpload: async (fileKey, file) => {
+      const path = supportFilePath(fileKey, file.name, randomPart());
+      const { error } = await db.storage.from("support-files").upload(path, file, { contentType: fileType(file) || undefined, upsert: false });
+      if (error) throw Object.assign(new Error(`${file.name}: ${error.message}`), { status: 400 });
+      return { path, name: file.name.slice(0, 120) };
+    },
+    supportFileUrl: async (path) => {
+      if (!path) return null;
+      const { data } = await db.storage.from("support-files").createSignedUrl(path, 3600);
+      return data?.signedUrl ?? null;
     },
 
     team: async () =>

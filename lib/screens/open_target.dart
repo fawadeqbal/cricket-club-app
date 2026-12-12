@@ -19,6 +19,7 @@ import 'money/members_screen.dart';
 import 'more/invite_screen.dart';
 import 'more/notifications_screen.dart';
 import 'more/subscription_screen.dart';
+import 'more/support_chat_screen.dart';
 import 'tournaments/tournament_screen.dart';
 
 /// Opens what a tapped notification or an opened link is about, in the
@@ -28,7 +29,8 @@ Future<void> openTarget(BuildContext context, AppTarget t, {String? clubId}) asy
   if (s.stage != Stage.ready) return;
 
   // From another of this person's clubs: offer to switch to it first.
-  if (clubId != null && clubId.isNotEmpty && s.connected && clubId != s.club.id) {
+  // Support tickets are the person's own, whichever club is open.
+  if (t is! SupportTarget && clubId != null && clubId.isNotEmpty && s.connected && clubId != s.club.id) {
     final other = s.myClubs.where((c) => c.$1 == clubId).firstOrNull;
     if (other != null) {
       final ok = await confirmDialog(context,
@@ -86,6 +88,8 @@ Future<void> openTarget(BuildContext context, AppTarget t, {String? clubId}) asy
         'invite' => push(const InviteScreen()),
         _ => push(const NotificationsScreen()),
       };
+    case SupportTarget(:final id):
+      return push(SupportChatScreen(ticketId: id));
     case InviteTarget():
       // Already in a club: invite codes are for a new club's first payment,
       // so show this club's own invite screen instead.

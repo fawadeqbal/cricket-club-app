@@ -1,6 +1,6 @@
 // Screenshot tour: every screen, plus the sheets and dialogs, in light and dark.
 // Serve a sample-data build first:  npm run build && python3 -m http.server 3001 -d out
-// Usage: ADMIN_URL=http://localhost:3001 OUT=./shots [ONLY=clubs,club] [THEMES=light] node scripts/tour.mjs
+// Usage: ADMIN_URL=http://localhost:3001 OUT=./shots [ONLY=clubs,club] [THEMES=light] [CHROMIUM=/path/to/chrome] node scripts/tour.mjs
 import { mkdirSync } from "node:fs";
 
 import { chromium } from "playwright";
@@ -41,6 +41,26 @@ const shots = [
   ["streams", "/streams/"],
   ["payments", "/payments/"],
   ["payment-sheet", "/payments/", row],
+  ["support", "/support/"],
+  // From the top of the conversation: the photos, then the PDFs both ways.
+  ["support-ticket", "/support/ticket/?id=tkt_1012", () => p.getByRole("log", { name: "Conversation" }).evaluate((el) => el.scrollTo(0, 0))],
+  [
+    "support-reply",
+    "/support/ticket/?id=tkt_1012",
+    async () => {
+      // A photo (a crop of the page itself) and a PDF waiting to go with the reply.
+      const photo = await p.screenshot({ clip: { x: 300, y: 200, width: 480, height: 360 } });
+      await p.locator('input[type="file"]').setInputFiles([
+        { name: "scorecard-fixed.png", mimeType: "image/png", buffer: photo },
+        { name: "How to undo a ball.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF\n") },
+      ]);
+      await p
+        .getByRole("textbox", { name: "Reply" })
+        .fill(
+          "The fix is live in version 1.4.1 on Google Play. Update both scoring phones and the totals will stay right after an undo.\n\nI've attached the corrected scorecard and a short guide for your scorers.",
+        );
+    },
+  ],
   ["billing", "/billing/"],
   ["plans", "/plans/"],
   ["promo-codes", "/promo-codes/"],

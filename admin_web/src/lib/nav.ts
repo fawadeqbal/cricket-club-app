@@ -10,6 +10,7 @@ import {
   Globe,
   Layers,
   LayoutDashboard,
+  LifeBuoy,
   Megaphone,
   Radio,
   Receipt,
@@ -30,7 +31,7 @@ export interface NavItem {
   label: string;
   icon: LucideIcon;
   /** Key into the sidebar's badge counts. */
-  badge?: "paymentsToCheck" | "liveNow";
+  badge?: "paymentsToCheck" | "liveNow" | "supportToAnswer";
   /** Also active for these path prefixes. */
   match?: string[];
 }
@@ -50,6 +51,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/", label: "Dashboard", icon: LayoutDashboard },
       { href: "/live", label: "Live now", icon: Radio, badge: "liveNow" },
+      { href: "/support", label: "Support", icon: LifeBuoy, badge: "supportToAnswer" },
       { href: "/marketing", label: "Marketing site", icon: Globe },
     ],
   },

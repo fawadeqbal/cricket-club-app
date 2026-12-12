@@ -1,8 +1,8 @@
 // Clicks through the panel's actions on a sample-data build and checks each one
 // lands: add, edit and delete across the menu, device sign-outs, the club actions, payments,
-// prices, settings and admins. Serve the build first:
+// support tickets, prices, settings and admins. Serve the build first:
 //   npm run build && python3 -m http.server 3001 -d out
-// Usage: ADMIN_URL=http://localhost:3001 node scripts/smoke.mjs
+// Usage: ADMIN_URL=http://localhost:3001 [CHROMIUM=/path/to/chrome] node scripts/smoke.mjs
 import { chromium } from "playwright";
 
 const BASE = process.env.ADMIN_URL ?? "http://localhost:3001";
@@ -182,6 +182,63 @@ await step("payments: approve", async () => {
   await confirmWith("Approve and give Pro");
   await toast("Approved");
 });
+await step("support: open a ticket from the list", async () => {
+  await go("/support/");
+  await p.getByRole("tab", { name: /Needs reply/ }).waitFor();
+  await p.getByRole("cell", { name: /Go live button stays grey/ }).click();
+  await p.waitForURL(/\/support\/ticket\/?\?id=tkt_1014/);
+  await p.getByRole("log", { name: "Conversation" }).getByText("Please help").waitFor();
+});
+await step("support: the phone alert's link opens the ticket", async () => {
+  await go("/support/?id=tkt_1013");
+  await p.waitForURL(/\/support\/ticket\/?\?id=tkt_1013/);
+  await p.getByRole("heading", { name: /Paid for Pro by JazzCash/ }).waitFor();
+});
+await step("support: reply with a file", async () => {
+  await go("/support/ticket/?id=tkt_1014");
+  await p.getByRole("textbox", { name: "Reply" }).fill("Please update the camera phone to 1.4.1 (smoke).");
+  await p.locator('input[type="file"]').setInputFiles({ name: "steps.txt", mimeType: "text/plain", buffer: Buffer.from("1. Update\n2. Restart") });
+  await p.getByRole("list", { name: "Files to send" }).getByText("steps.txt").waitFor();
+  await p.getByRole("button", { name: "Send", exact: true }).click();
+  await toast("Reply sent");
+  const log = p.getByRole("log", { name: "Conversation" });
+  await log.getByText("Please update the camera phone to 1.4.1 (smoke).").waitFor();
+  await log.getByText("steps.txt").waitFor();
+  await log.getByText("marked it waiting on user").waitFor();
+  if ((await p.getByRole("textbox", { name: "Reply" }).inputValue()) !== "") throw new Error("the reply box wasn't cleared");
+});
+await step("support: change status", async () => {
+  await p.getByRole("button", { name: "Start working" }).click();
+  await toast("Marked in progress");
+  await p.getByRole("button", { name: "Resolve", exact: true }).click();
+  await toast("Ticket resolved");
+  await p.getByRole("button", { name: "Close ticket" }).click();
+  await confirmWith("Close ticket");
+  await toast("Ticket closed");
+  await p.getByText("This ticket is closed").waitFor();
+  await p.getByRole("button", { name: "Reopen to reply" }).click();
+  await toast("Ticket reopened");
+  await p.getByRole("textbox", { name: "Reply" }).waitFor();
+});
+await step("support: reply and resolve", async () => {
+  await p.getByRole("textbox", { name: "Reply" }).fill("Sorted, thanks for your patience (smoke).");
+  await p.getByRole("button", { name: "Send and resolve" }).click();
+  await toast("ticket resolved");
+  await p.getByRole("log", { name: "Conversation" }).getByText("resolved the ticket").last().waitFor();
+});
+await step("support: change priority", async () => {
+  await p.getByLabel("Priority").selectOption("low");
+  await toast("Priority: Low");
+  await p
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: /^Support/ })
+    .click(); // keeps the sample data (no reload)
+  await p.waitForURL(/\/support\/?$/);
+  await p.getByRole("tab", { name: /^All/ }).click();
+  await p.getByPlaceholder(/subject, name/).fill("1014");
+  await p.getByRole("row", { name: /#1014/ }).getByText("Resolved").waitFor();
+});
+
 await step("plans: change a price", async () => {
   await go("/plans/");
   await p.getByRole("button", { name: "Edit" }).last().click();

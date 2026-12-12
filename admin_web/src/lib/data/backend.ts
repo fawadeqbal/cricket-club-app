@@ -23,7 +23,11 @@ import type {
   Player,
   SiteSettings,
   Stream,
+  SupportThread,
+  SupportTicket,
   Team,
+  TicketPriority,
+  TicketStatus,
   Tournament,
   Transaction,
   UserDevices,
@@ -119,6 +123,21 @@ export interface Backend {
   testAnnouncement(a: AnnouncementInput): Promise<void>;
   siteSettings(): Promise<SiteSettings>;
   saveSiteSettings(s: Omit<SiteSettings, "updatedAt">): Promise<void>;
+
+  /** Help and support: every ticket, newest activity first. */
+  supportTickets(): Promise<SupportTicket[]>;
+  /** One ticket with its conversation; opening it marks their messages read. */
+  supportThread(id: string): Promise<SupportThread>;
+  /**
+   * Answer a ticket. Without `status` an open or in-progress ticket moves to
+   * waiting on user; with it, it moves there (reply and resolve). Refused on a closed ticket.
+   */
+  supportReply(id: string, body: string, files: { path: string; name: string }[], status?: TicketStatus | null): Promise<SupportThread>;
+  supportSet(id: string, patch: { status?: TicketStatus; priority?: TicketPriority }): Promise<SupportThread>;
+  /** Puts a file in the ticket's folder, ready to send with a reply. */
+  supportUpload(fileKey: string, file: File): Promise<{ path: string; name: string }>;
+  /** A short-lived link to a ticket's file. */
+  supportFileUrl(path: string): Promise<string | null>;
 
   team(): Promise<Admin[]>;
   addAdmin(email: string, role: AdminRole): Promise<void>;

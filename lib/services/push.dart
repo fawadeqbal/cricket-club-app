@@ -14,6 +14,7 @@ import '../l10n/strings.dart';
 import 'deep_links.dart';
 import 'live_follow.dart';
 import 'notifications.dart';
+import 'support.dart';
 import 'push_tray.dart';
 
 /// Push alerts through Firebase Cloud Messaging.
@@ -261,6 +262,7 @@ class Push extends ChangeNotifier {
   /// picks it up.
   Future<void> _foreground(RemoteMessage m) async {
     if (m.data['type'] != 'live') NotificationCenter.instance.pushed();
+    if ('${m.data['link'] ?? ''}'.startsWith('support:')) SupportCenter.instance.pushed();
     try {
       if (await PushTray.handle(m.data, plugin: _local)) return;
     } catch (e) {

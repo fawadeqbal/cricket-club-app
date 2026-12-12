@@ -10,6 +10,7 @@ import '../../l10n/strings.dart';
 import '../../live/sponsors.dart';
 import '../../services/app_links.dart';
 import '../../services/export_service.dart';
+import '../../services/support.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/pro_gate.dart';
@@ -28,6 +29,7 @@ import 'invite_screen.dart';
 import 'pro_screen.dart';
 import 'notification_settings_screen.dart';
 import 'security_screen.dart';
+import 'support_screens.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -212,6 +214,27 @@ class MoreScreen extends StatelessWidget {
               onTap: s.syncNow,
             ),
         ]),
+        const SizedBox(height: 20),
+        _Section(context.tr('more_sec_help')),
+        ListGroup(children: [
+          ListenableBuilder(
+            listenable: SupportCenter.instance,
+            builder: (context, _) {
+              final n = SupportCenter.instance.unread;
+              return ListRow(
+                key: const ValueKey('more-support'),
+                leading: const IconCircle(Icons.support_agent_rounded),
+                title: context.tr('hs_title'),
+                subtitle: context.tr(n > 0 ? 'hs_row_new' : 'hs_row_sub'),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (n > 0) ...[_Unread(n), const SizedBox(width: 6)],
+                  const Icon(Icons.chevron_right, color: C.muted),
+                ]),
+                onTap: () => open(const SupportScreen()),
+              );
+            },
+          ),
+        ]),
         const SizedBox(height: 12),
         if (!s.connected)
           TextButton(
@@ -252,6 +275,21 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       Padding(padding: const EdgeInsetsDirectional.only(start: 4, bottom: 8), child: SectionLabel(text));
+}
+
+/// Support's replies not read yet, as a small red count.
+class _Unread extends StatelessWidget {
+  final int n;
+  const _Unread(this.n);
+  @override
+  Widget build(BuildContext context) => Container(
+        constraints: const BoxConstraints(minWidth: 22),
+        height: 22,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        decoration: BoxDecoration(color: C.danger, borderRadius: BorderRadius.circular(11)),
+        alignment: Alignment.center,
+        child: Text(n > 99 ? '99+' : '$n', style: T.inter(12, 700, Colors.white)),
+      );
 }
 
 /// Asks once, then deletes the account (a Google Play requirement for apps

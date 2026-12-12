@@ -1,10 +1,12 @@
 import { format } from "@/lib/format";
+import { afterReply, canMove, needsReply, STATUS_LABEL, supportFilePath } from "@/lib/support";
 
 import type { Backend } from "./backend";
 import * as D from "./demo";
 import * as S from "./demo-site";
+import { demoSupportFiles, demoTickets, ticketRow, type DemoTicket } from "./demo-support";
 import { promoSummary } from "./promo";
-import type { AdminAction, UserDevices } from "./types";
+import type { AdminAction, SupportFile, SupportThread, TicketStatus, UserDevices } from "./types";
 
 /** A little latency so loading states are real in the demo. */
 const later = <T>(v: T, ms = 180) => new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), ms));
@@ -29,10 +31,42 @@ function upsert<T extends { id: string }>(list: T[], row: T) {
 /** Sign-in devices opened so far, so a sign-out sticks until the page reloads. */
 const devices: Record<string, UserDevices> = {};
 
+/** Files added in this session, and the blob links handed out (a new tab can open a blob link, not a data: one). */
+const uploads: Record<string, SupportFile & { blob: Blob }> = {};
+const fileUrls: Record<string, string> = {};
+
+function findTicket(id: string): DemoTicket {
+  const t = demoTickets.find((x) => x.id === id);
+  if (!t) throw Object.assign(new Error("Ticket not found"), { status: 404 });
+  return t;
+}
+const thread = (t: DemoTicket): SupportThread => {
+  const { adminUnread: _unread, ...rest } = t;
+  void _unread;
+  return rest;
+};
+const ADMIN = "Fawad Iqbal";
+/** Moves a ticket the way support_private.move does: the state, its dates and an event line. */
+function move(t: DemoTicket, to: TicketStatus) {
+  if (to === t.status) return;
+  if (!canMove(t.status, to))
+    throw Object.assign(new Error(`A ${STATUS_LABEL[t.status].toLowerCase()} ticket can't be moved to ${STATUS_LABEL[to].toLowerCase()}`), { status: 400 });
+  t.status = to;
+  t.updatedAt = now();
+  if (to === "resolved") t.resolvedAt = now();
+  if (to === "closed") t.closedAt = now();
+  if (to === "open") t.resolvedAt = t.closedAt = null;
+  t.messages.push({ id: newId("msg"), fromAdmin: true, kind: "event", body: to, files: [], at: now(), author: ADMIN });
+}
+
 /** Sample data in memory: every action works until the page is reloaded. */
 export const demoBackend: Backend = {
   demo: true,
-  dashboard: (days) => later(D.demoDashboard(days)),
+  dashboard: (days) => {
+    const d = D.demoDashboard(days);
+    d.queues.supportToAnswer = demoTickets.filter(needsReply).length;
+    return later(d);
+  },
   siteReport: (days) => later(S.demoSiteReport(days)),
   siteVisits: (q) => later(S.demoSiteVisits(q)),
   clubs: () => later(D.demoClubs),
@@ -312,6 +346,66 @@ export const demoBackend: Backend = {
     Object.assign(D.demoSite, s, { updatedAt: now() });
     log("settings.website", "settings", "site", "Website and download", s.apkUrl);
     return done();
+  },
+
+  supportTickets: () => later(demoTickets.map(ticketRow).sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt))),
+  supportThread: async (id) => {
+    const t = findTicket(id);
+    t.adminUnread = 0;
+    return later(thread(t));
+  },
+  supportReply: async (id, body, files, status) => {
+    const t = findTicket(id);
+    const text = body.trim();
+    if (t.status === "closed") throw Object.assign(new Error("Reopen the ticket to reply"), { status: 400 });
+    if (!text && !files.length) throw Object.assign(new Error("Write a message or add a file"), { status: 400 });
+    if (files.length > 5) throw Object.assign(new Error("Up to 5 files in one message"), { status: 400 });
+    const next = afterReply(t.status, status);
+    if (next !== t.status && !canMove(t.status, next)) move(t, next); // throws with the database's words
+    t.messages.push({
+      id: newId("msg"),
+      fromAdmin: true,
+      kind: "message",
+      body: text,
+      files: files.map((f) => {
+        const u = uploads[f.path];
+        if (!u) throw Object.assign(new Error("File not found"), { status: 400 });
+        return { path: f.path, name: f.name || u.name, size: u.size, type: u.type };
+      }),
+      at: now(),
+      author: ADMIN,
+    });
+    t.lastMessageAt = t.updatedAt = now();
+    t.adminUnread = 0;
+    move(t, next);
+    log("support_reply", "ticket", t.id, `#${t.number} ${t.subject}`, (text || "(file)").slice(0, 200));
+    return later(thread(t), 250);
+  },
+  supportSet: async (id, patch) => {
+    const t = findTicket(id);
+    if (patch.priority && patch.priority !== t.priority) {
+      t.priority = patch.priority;
+      t.updatedAt = now();
+      log("support_priority", "ticket", t.id, `#${t.number} ${t.subject}`, patch.priority);
+    }
+    if (patch.status && patch.status !== t.status) {
+      move(t, patch.status);
+      log("support_status", "ticket", t.id, `#${t.number} ${t.subject}`, patch.status);
+    }
+    return later(thread(t), 250);
+  },
+  supportUpload: async (fileKey, file) => {
+    const path = supportFilePath(fileKey, file.name, Math.random().toString(16).slice(2, 12));
+    uploads[path] = { path, name: file.name, size: file.size, type: file.type, blob: file };
+    return later({ path, name: file.name }, 150);
+  },
+  supportFileUrl: async (path) => {
+    if (fileUrls[path]) return fileUrls[path];
+    const sample = demoSupportFiles[path];
+    const blob = uploads[path]?.blob ?? (sample ? new Blob([sample.body], { type: sample.type }) : null);
+    if (!blob) return null;
+    fileUrls[path] = URL.createObjectURL(blob);
+    return later(fileUrls[path], 60);
   },
 
   team: () => later(D.demoAdmins),

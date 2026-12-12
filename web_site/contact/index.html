@@ -1,0 +1,137 @@
+<!--page {"lang":"en","page":"contact","path":"contact/","title":"Contact us · Club Manager cricket app","description":"Send Club Manager support a question about the cricket app, your club account, Pro payments or a problem. Read our reply on your ticket's private page.","crumb":"Contact us"}-->
+<main id="main">
+<section class="phead ct-phead" data-ct-head>
+<div class="wrap">
+<span class="eyebrow">Support</span>
+<h1 class="h1">Contact us</h1>
+<p class="lede">Ask about the app, your club or Pro. We reply in the app's ticket if you write from there, or on a private page on this site that we link you to after you send.</p>
+</div>
+</section>
+
+<section class="sec sec-tight ct" data-contact>
+<div class="wrap">
+
+<div class="card ct-saved" data-saved hidden>
+<div class="ct-saved-head"><h2 class="ct-h">Your tickets on this browser</h2><p class="small muted">Only this browser remembers them. Keep the links somewhere safe too.</p></div>
+<ul class="ct-saved-list" data-saved-list></ul>
+</div>
+
+<div class="ct-grid" data-view="form">
+<form class="card ct-card" id="ct-form" novalidate>
+<noscript><p class="ct-alert">{{i:info}}<span>This form needs JavaScript. Turn it on and reload, or <a href="__CONTACT_HREF__">write to us another way</a>.</span></p></noscript>
+<p class="ct-alert" data-nocfg hidden>{{i:info}}<span>The form isn't available right now. <a href="__CONTACT_HREF__">Write to us another way</a>.</span></p>
+<fieldset class="ct-fields" data-fields disabled>
+<legend class="sr">Your message</legend>
+<div class="ct-row2">
+<div class="ct-field" data-field="name"><label for="ct-name">Your name</label><input class="ct-input" id="ct-name" name="name" autocomplete="name" maxlength="80" required dir="auto"><p class="ct-err" id="ct-name-err" hidden></p></div>
+<div class="ct-field" data-field="email"><label for="ct-email">Email</label><input class="ct-input" id="ct-email" name="email" type="email" inputmode="email" autocomplete="email" maxlength="160" required dir="ltr" aria-describedby="ct-email-hint"><p class="ct-hint" id="ct-email-hint">About your account? Use the email you sign in with.</p><p class="ct-err" id="ct-email-err" hidden></p></div>
+</div>
+<div class="ct-row2">
+<div class="ct-field" data-field="phone"><label for="ct-phone">Phone or WhatsApp <span class="ct-opt">Optional</span></label><input class="ct-input" id="ct-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="30" dir="ltr" placeholder="+92 300 1234567"><p class="ct-err" id="ct-phone-err" hidden></p></div>
+<div class="ct-field" data-field="category"><label for="ct-category">Topic</label><select class="ct-input" id="ct-category" name="category">
+<option value="general">A general question</option>
+<option value="account">My account or signing in</option>
+<option value="billing">Pro and payments</option>
+<option value="scoring">Scoring and matches</option>
+<option value="live">Live streaming</option>
+<option value="bug">Something isn't working</option>
+<option value="other">Something else</option>
+</select></div>
+</div>
+<div class="ct-field" data-field="subject"><label for="ct-subject">Subject</label><input class="ct-input" id="ct-subject" name="subject" maxlength="140" required dir="auto" placeholder="For example: Can't add a second scorer"><p class="ct-err" id="ct-subject-err" hidden></p></div>
+<div class="ct-field" data-field="body"><label for="ct-body">Message</label><textarea class="ct-input" id="ct-body" name="body" rows="7" maxlength="5000" required dir="auto" aria-describedby="ct-body-count" placeholder="What happened, and what did you expect? Your club's name helps us find it."></textarea><div class="ct-foot"><p class="ct-err" id="ct-body-err" hidden></p><span class="ct-count" id="ct-body-count" data-count aria-live="polite">0 / 5,000</span></div></div>
+<div class="ct-field" data-field="files">
+<span class="ct-label" id="ct-files-l">Photos or files <span class="ct-opt">Optional</span></span>
+<div class="ct-drop" data-drop>{{i:clip}}<span><b>Add screenshots or a PDF</b><small data-drop-note>Up to 5 files, 10 MB each</small></span><input id="ct-files" type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/gif,application/pdf,text/plain,video/mp4,.heic,.heif" aria-labelledby="ct-files-l" aria-describedby="ct-files-err"></div>
+<ul class="ct-picks" data-picks hidden></ul>
+<p class="ct-err" id="ct-files-err" hidden></p>
+</div>
+<div class="ct-hp" aria-hidden="true"><label for="ct-website">Website</label><input id="ct-website" name="website" tabindex="-1" autocomplete="off"></div>
+<p class="ct-alert ct-alert-err" data-form-err role="alert" hidden></p>
+<div class="ct-actions">
+<button class="btn btn-primary btn-lg" type="submit" data-send><span class="ct-spin" aria-hidden="true"></span>{{i:send:i-dir}}<span data-send-l>Send message</span></button>
+<p class="small muted">We use these details only to answer you. <a href="privacy/">Privacy policy</a></p>
+</div>
+</fieldset>
+</form>
+
+<aside class="ct-side" aria-label="Before you write">
+<div class="ct-tip"><span class="ico">{{i:link}}</span><div><b>Replies come to a private page</b><p>After you send, you get a link to your ticket. Open it any time to read our reply and answer us.</p></div></div>
+<div class="ct-tip"><span class="ico">{{i:mail}}</span><div><b>Questions about your account</b><p>Write from the email you sign in to the app with, so we can find your club.</p></div></div>
+<div class="ct-tip"><span class="ico">{{i:phone}}</span><div><b>Using the app?</b><p>You can also open a ticket from <b class="ct-path">More → Help and support</b> and get our replies as notifications.</p></div></div>
+<a class="link-arrow" href="{{href:help}}">Browse help answers{{i:arrow:i-dir}}</a>
+</aside>
+</div>
+
+<div class="card ct-done" data-view="sent" hidden>
+<span class="ct-done-ico">{{i:check}}</span>
+<h2 class="h2" data-sent-title tabindex="-1">Ticket is open</h2>
+<p class="ct-done-p">Thanks. We have your message and will reply on your ticket's private page.</p>
+<div class="ct-link"><label class="sr" for="ct-link">Your ticket's private link</label><input id="ct-link" readonly dir="ltr" data-sent-link><button class="btn btn-secondary btn-sm" type="button" data-copy data-copied="Copied">{{i:copy}}<span data-copy-l>Copy link</span></button></div>
+<div class="ct-warn">{{i:alert}}<p><b>Keep this link.</b> It's the only way to see our replies without the app. This browser remembers it too, until its saved data is cleared. Anyone with the link can read the ticket, so don't post it publicly.</p></div>
+<p class="ct-alert ct-alert-err" data-sent-err hidden></p>
+<div class="ct-done-actions"><a class="btn btn-primary btn-lg" href="contact/" data-sent-open>Open your ticket{{i:arrow:i-dir}}</a><a class="btn btn-secondary btn-lg" href="contact/">Send another message</a></div>
+</div>
+
+<div class="card ct-done" data-view="missing" hidden>
+<span class="ct-done-ico ct-done-muted">{{i:search}}</span>
+<h2 class="h2">We can't find that ticket</h2>
+<p class="ct-done-p">The link may be incomplete or mistyped. Check that you copied all of it. If you can't find it, send us a new message and mention the ticket number.</p>
+<div class="ct-done-actions"><a class="btn btn-primary btn-lg" href="contact/">Send a new message</a></div>
+</div>
+
+<div class="card ct-done" data-view="error" hidden>
+<span class="ct-done-ico ct-done-muted">{{i:wifi}}</span>
+<h2 class="h2">Couldn't load your ticket</h2>
+<p class="ct-done-p">Check your internet connection and try again.</p>
+<div class="ct-done-actions"><button class="btn btn-primary btn-lg" type="button" data-retry>Try again</button></div>
+</div>
+
+<div class="tk" data-view="ticket" hidden>
+<a class="tk-back" href="contact/">{{i:back:i-dir}}Contact us</a>
+<article class="card tk-card" aria-labelledby="tk-subject">
+<header class="tk-head">
+<div class="tk-title"><span class="tk-num" data-tk="number">Ticket</span><h1 class="tk-subj" id="tk-subject" data-tk="subject" dir="auto">Loading your ticket…</h1><p class="tk-meta" data-tk="meta"></p></div>
+<span class="ct-badge" data-tk="badge" hidden></span>
+</header>
+<div class="tk-status" data-tk="status" hidden>
+<ol class="tk-steps" aria-label="Ticket progress">
+<li data-s="open"><span></span>Open</li>
+<li data-s="in_progress"><span></span>In progress</li>
+<li data-s="waiting_on_user"><span></span>Waiting on you</li>
+<li data-s="resolved"><span></span>Resolved</li>
+<li data-s="closed"><span></span>Closed</li>
+</ol>
+<p class="tk-explain">{{i:info}}<span data-tk="explain"></span></p>
+</div>
+<div class="tk-banner" data-tk="resolved" hidden>{{i:check}}<p><b>Solved?</b> Close it, or reply if you still need help.</p><button class="btn btn-primary btn-sm" type="button" data-close>Close ticket</button></div>
+<div class="tk-thread" data-tk="thread" aria-live="polite"></div>
+<form class="tk-reply" data-tk="reply" novalidate hidden>
+<label class="sr" for="tk-body">Your reply</label>
+<textarea class="ct-input" id="tk-body" rows="4" maxlength="5000" dir="auto" placeholder="Write a reply" aria-describedby="tk-count"></textarea>
+<ul class="ct-picks" data-picks hidden></ul>
+<p class="ct-err" data-reply-err role="alert" hidden></p>
+<div class="tk-bar">
+<label class="btn btn-secondary btn-sm tk-attach">{{i:clip}}<span>Attach</span><input class="sr" type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/gif,application/pdf,text/plain,video/mp4,.heic,.heif"></label>
+<span class="ct-count" id="tk-count" data-count>0 / 5,000</span>
+<span class="tk-grow"></span>
+<button class="btn btn-ghost-d btn-sm" type="button" data-close>Close ticket</button>
+<button class="btn btn-primary btn-sm" type="submit" data-send><span class="ct-spin" aria-hidden="true"></span>{{i:send:i-dir}}<span data-send-l>Send reply</span></button>
+</div>
+</form>
+<div class="tk-closed" data-tk="closed" hidden>{{i:lock}}<p>This ticket is closed. Need more help? <a href="contact/">Send a new message</a>.</p></div>
+</article>
+<p class="tk-keep">{{i:shield}}<span>Anyone with this page's link can read this ticket. Keep it to yourself.</span></p>
+</div>
+
+<template data-tpl="pick"><li class="ct-pick"><span class="ct-pick-th" data-f="thumb"></span><span class="ct-pick-t"><span class="ct-pick-n" data-f="name" dir="auto"></span><span class="ct-pick-s" data-f="size"></span></span><button class="ct-x" type="button" data-f="remove">{{i:close}}</button></li></template>
+<template data-tpl="saved"><li><a data-f="link"><span class="ct-sv-num" data-f="number"></span><span class="ct-sv-t"><b data-f="subject" dir="auto"></b><small data-f="date"></small></span><span class="ct-badge" data-f="badge" hidden></span></a><button class="ct-x" type="button" data-f="forget">{{i:close}}</button></li></template>
+<template data-tpl="msg"><div class="tk-msg"><div class="tk-who"><span class="tk-av" data-f="av"></span><b data-f="author" dir="auto"></b><time data-f="at"></time></div><div class="tk-bubble"><p data-f="body" dir="auto"></p><div class="tk-files" data-f="files" hidden></div></div></div></template>
+<template data-tpl="event"><p class="tk-event">{{i:flag}}<span data-f="text"></span><time data-f="at"></time></p></template>
+<template data-tpl="i-file">{{i:file}}</template>
+<template data-tpl="i-image">{{i:image}}</template>
+<template data-tpl="i-video">{{i:video}}</template>
+<template data-tpl="logo"><img src="img/app-icon.png" alt="" width="28" height="28"></template>
+</div>
+</section>
+</main>
