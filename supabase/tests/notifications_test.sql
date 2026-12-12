@@ -87,4 +87,12 @@ insert into announcements (title, body, audience, published) values ('New: wagon
 update announcements set published = true;
 select t.ok((select count(*) from notifications where kind = 'announcement') = 2, 'an announcement reaches each person once');
 
+-- Push set-up: a secret is made, and only it passes.
+select notify_private.set_push('https://example.test/functions/v1/push-send');
+select t.ok(push_secret_ok((select push_secret from notify_private.config)), 'the database''s own secret passes');
+select t.ok(not push_secret_ok('guess') and not push_secret_ok(''), 'any other secret fails');
+set role authenticated;
+select t.fails('select push_secret_ok(''x'')', 'permission|42501', 'the app cannot check secrets');
+reset role;
+
 rollback;

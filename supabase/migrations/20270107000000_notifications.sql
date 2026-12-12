@@ -178,11 +178,28 @@ $$;
 
 -- ------------------------------------------------------------------ push
 -- Set once, after deploying the push-send function:
---   select notify_private.set_push('https://<ref>.supabase.co/functions/v1/push-send', '<secret>');
-create or replace function notify_private.set_push(p_url text, p_secret text)
+--   select notify_private.set_push('https://<ref>.supabase.co/functions/v1/push-send');
+-- It makes a new secret each time; push-send checks it with push_secret_ok().
+create or replace function notify_private.set_push(p_url text)
 returns void language sql security definer as $$
-  update notify_private.config set push_url = coalesce(p_url, ''), push_secret = coalesce(p_secret, '') where id = 1;
+  update notify_private.config
+     set push_url = coalesce(p_url, ''),
+         push_secret = replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+   where id = 1;
 $$;
+
+-- For push-send (service role only): is this the secret the database sent?
+create or replace function public.push_secret_ok(p_secret text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(p_secret, '') <> '' and p_secret = push_secret from notify_private.config where id = 1;
+$$;
+revoke all on function public.push_secret_ok(text) from public, anon, authenticated;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant execute on function public.push_secret_ok(text) to service_role;
+  end if;
+end $$;
 
 -- New rows go to push-send in batches; the function does the rest
 -- (settings, quiet hours, every phone of the person).

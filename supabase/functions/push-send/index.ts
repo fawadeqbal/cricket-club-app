@@ -9,9 +9,10 @@
 // every phone of the person, drops tokens Firebase says are gone, and marks
 // the row pushed_at.
 //
-// Settings (Edge Function secrets):
-//   PUSH_SECRET            the same secret as notify_private.config.push_secret
+// Settings (Edge Function secret):
 //   FCM_SERVICE_ACCOUNT    the Firebase service account JSON (whole file)
+// The x-push-secret header is checked against the database
+// (public.push_secret_ok), which made it in notify_private.set_push().
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are set by Supabase.
 //
 // Deploy with verify_jwt off (the secret header is the check):
@@ -19,7 +20,6 @@
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const PUSH_SECRET = Deno.env.get("PUSH_SECRET") ?? "";
 const ACCOUNT = Deno.env.get("FCM_SERVICE_ACCOUNT") ?? "";
 
 // What each kind of alert is filed under in the app's settings, and the
@@ -110,9 +110,12 @@ function quietNow(p: { quiet: boolean; quiet_from: number; quiet_to: number } | 
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("POST only", { status: 405 });
-  if (!PUSH_SECRET || req.headers.get("x-push-secret") !== PUSH_SECRET) {
-    return new Response("Not allowed", { status: 401 });
-  }
+  const secret = req.headers.get("x-push-secret") ?? "";
+  const ok = secret && await (await rest("rpc/push_secret_ok", {
+    method: "POST",
+    body: JSON.stringify({ p_secret: secret }),
+  })).json().catch(() => false);
+  if (ok !== true) return new Response("Not allowed", { status: 401 });
   if (!ACCOUNT) return new Response("FCM_SERVICE_ACCOUNT is not set", { status: 503 });
   const sa = JSON.parse(ACCOUNT);
 
