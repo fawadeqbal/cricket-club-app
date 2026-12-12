@@ -8,6 +8,8 @@ const Map<String, Map<String, String>> goLiveStrings = {
     'gl_goes_to': 'Goes live on',
     'gl_website': 'Club website',
     'gl_website_sub': 'Always on: your club\'s live page',
+    'gl_st_web_live': 'Live on the club page',
+    'gl_st_web_retry': 'Not sending yet, trying again',
     'gl_facebook': 'Facebook',
     'gl_no_fb': 'Connect a Facebook page or profile to go live there too.',
     'gl_tap_start_web':
@@ -139,6 +141,8 @@ const Map<String, Map<String, String>> goLiveStrings = {
     'gl_goes_to': 'یہاں لائیو ہو گا',
     'gl_website': 'کلب ویب سائٹ',
     'gl_website_sub': 'ہمیشہ آن: آپ کے کلب کا لائیو صفحہ',
+    'gl_st_web_live': 'کلب پیج پر لائیو',
+    'gl_st_web_retry': 'ابھی نہیں جا رہا، دوبارہ کوشش جاری',
     'gl_facebook': 'فیس بک',
     'gl_no_fb': 'وہاں بھی لائیو کرنے کے لیے فیس بک پیج یا پروفائل جوڑیں۔',
     'gl_tap_start_web': 'شروع دبائیں اور میچ کلب ویب سائٹ پر لائیو ہو جائے گا۔',

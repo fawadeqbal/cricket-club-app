@@ -152,7 +152,9 @@ void main() {
     await t.tap(find.text('Manage'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
-    expect(find.text('Live on 3 places'), findsOneWidget);
+    // The club website and the three Facebook places.
+    expect(find.text('Live on 4 places'), findsOneWidget);
+    expect(find.text('Club website'), findsWidgets);
     check(t, 'manage');
     final retry = find.byKey(const ValueKey('places_retry'));
     await t.ensureVisible(retry);

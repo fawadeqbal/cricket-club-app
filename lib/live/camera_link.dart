@@ -212,6 +212,23 @@ class CameraLink {
 
   List<LivePlace> get places => [for (final id in placeIds) place(id)];
 
+  /// The club website, which the studio always sends first. Null when no
+  /// studio has picked the link up (a relay without the studio).
+  LivePlace? get website {
+    if (studio.isEmpty) return null;
+    final at = _time(studio['at']);
+    final fresh = at != null && DateTime.now().difference(at).inSeconds <= 45;
+    final web = '${studio['web'] ?? studio['output'] ?? ''}';
+    final st = status() == CameraStatus.ended
+        ? PlaceState.ended
+        : web == 'sending' && fresh
+            ? PlaceState.live
+            : web == 'retrying'
+                ? PlaceState.failed
+                : PlaceState.waiting;
+    return LivePlace(id: 'website', main: false, state: st);
+  }
+
   /// The video goes on a person's profile. Facebook gives apps only the
   /// counts there (viewers, reactions, how many comments): no comment text,
   /// and no liking, answering or hiding comments, so no polls either. Pages
