@@ -58,6 +58,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # Keeps Gradle's downloads (plugins, Kotlin, AndroidX, RootEncoder)
+      # between builds, so a release doesn't fetch them all again from Maven
+      # Central, which sometimes refuses GitHub's runners (429 Too Many
+      # Requests). Builds on main save the cache; pull requests read it.
+      - uses: gradle/actions/setup-gradle@v4
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.38.5'
@@ -100,10 +106,12 @@ jobs:
       # Builds point at the project's Supabase. The publishable key is meant to ship
       # in clients (row-level security protects the data). Override with
       # SUPABASE_URL / SUPABASE_ANON_KEY secrets or variables.
+      # A refused download is tried again (see tool/ci/retry_on_download_error.sh);
+      # any other failure stops the build at once.
       - name: Build release APK
         run: |
           # A higher version code on every build, so Android installs it as an update.
-          flutter build apk --release \
+          tool/ci/retry_on_download_error.sh flutter build apk --release \
             --build-number=${{ github.run_number }} \
             --build-name=${{ env.APP_VERSION }} \
             --dart-define=APP_VERSION=${{ env.APP_VERSION }} \
@@ -115,7 +123,7 @@ jobs:
       # Signed with the same release key, which is the upload key in Play Console.
       - name: Build release app bundle (Google Play)
         run: |
-          flutter build appbundle --release \
+          tool/ci/retry_on_download_error.sh flutter build appbundle --release \
             --build-number=${{ github.run_number }} \
             --build-name=${{ env.APP_VERSION }} \
             --dart-define=APP_VERSION=${{ env.APP_VERSION }} \
