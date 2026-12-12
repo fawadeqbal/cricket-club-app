@@ -28,6 +28,7 @@ export const keys = {
   dashboard: ["dashboard"] as const,
   clubs: ["clubs"] as const,
   club: (id: string) => ["club", id] as const,
+  users: ["users"] as const,
   members: ["members"] as const,
   players: ["players"] as const,
   teams: ["teams"] as const,
@@ -74,6 +75,7 @@ export function useClubs(f: { q: string; access: string[]; city: string; status:
 }
 
 export const useClub = (id: string) => useQuery({ queryKey: keys.club(id), queryFn: () => backend().club(id), enabled: !!id });
+export const useUsers = () => useQuery({ queryKey: keys.users, queryFn: () => backend().users() });
 export const useMembers = () => useQuery({ queryKey: keys.members, queryFn: () => backend().members() });
 export const usePlayers = () => useQuery({ queryKey: keys.players, queryFn: () => backend().players() });
 export const useTeams = () => useQuery({ queryKey: keys.teams, queryFn: () => backend().teams() });

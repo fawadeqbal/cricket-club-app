@@ -2,6 +2,7 @@ import type {
   Admin,
   AdminAction,
   AdminRole,
+  AppUser,
   Announcement,
   BillingEvent,
   Club,
@@ -42,10 +43,9 @@ export type TournamentInput = Pick<
 export type PromoInput = Pick<PromoCode, "code" | "kind" | "value" | "appliesTo" | "firstPaymentOnly" | "maxUses" | "expiresAt" | "active" | "note"> & {
   id?: string;
 };
-export type AnnouncementInput = Pick<
-  Announcement,
-  "title" | "body" | "kind" | "audience" | "ownersOnly" | "action" | "url" | "promoCode" | "published"
-> & { id?: string };
+export type AnnouncementInput = Pick<Announcement, "title" | "body" | "kind" | "audience" | "ownersOnly" | "action" | "url" | "promoCode" | "published"> & {
+  id?: string;
+};
 
 /**
  * Everything the panel reads and writes. Two implementations: Supabase (the
@@ -67,6 +67,8 @@ export interface Backend {
   recordPayment(id: string, amount: number, note: string): Promise<void>;
   deleteClub(id: string): Promise<void>;
 
+  /** Every account that signed up to the app, with its clubs. */
+  users(): Promise<AppUser[]>;
   members(): Promise<Member[]>;
   saveMember(m: MemberInput): Promise<void>;
   deleteMember(id: string): Promise<void>;
