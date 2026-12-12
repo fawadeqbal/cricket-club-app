@@ -797,7 +797,7 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
       'viewers' => <Widget>[
           ...placesBlock,
           if (count == 0) Text(context.tr('lp_no_places'), style: T.sub),
-          if (widget.onFans != null && l.placeIds.isNotEmpty) ...[
+          if (widget.onFans != null && l.facebookOn) ...[
             const SizedBox(height: 12),
             FilledButton.tonalIcon(
               onPressed: widget.onFans,

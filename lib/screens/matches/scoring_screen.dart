@@ -365,7 +365,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
     final cam = _cam;
     final l = cam?.active;
     final latest = l?.fans?.latest;
-    if (cam == null || l == null || l.onProfile || cam.viewOnly || latest == null || latest.isEmpty) return;
+    if (cam == null || l == null || !l.facebookOn || l.onProfile || cam.viewOnly || latest == null || latest.isEmpty) return;
     if (FanCommentary.update(m, latest, cam.fanSettings)) context.read<AppState>().saveMatch(m);
   }
 
@@ -1370,9 +1370,9 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
                 }),
                 dividerAbove: true,
               ),
-            // The Facebook post's comments and polls: only when the live
-            // goes to Facebook, not on a website-only live.
-            if (!streaming && _camOn && (_cam?.active?.placeIds.isNotEmpty ?? false))
+            // The Facebook post's comments and polls: only while a post is
+            // up on Facebook, not on a website-only live or before it starts.
+            if (!streaming && _camOn && (_cam?.active?.facebookOn ?? false))
               AppMenuItem(
                 value: 'fans',
                 icon: Icons.forum_outlined,

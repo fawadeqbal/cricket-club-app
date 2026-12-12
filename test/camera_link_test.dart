@@ -465,6 +465,37 @@ void main() {
       'state': 'ended',
     });
     expect(ended.places.map((p) => p.state), [PlaceState.ended, PlaceState.ended]);
+    expect(l.facebookOn, isTrue);
+    expect(old.facebookOn, isTrue);
+    expect(ended.facebookOn, isFalse);
+  });
+
+  test('the Facebook post shows only while a post is up', () {
+    final now = DateTime.now().toUtc();
+    CameraLink row(Map<String, dynamic> extra) => CameraLink.fromRow({
+          'id': 'cam1',
+          'token': 'ABCDEFGHJK',
+          'match_id': 'm1',
+          'created_at': now.toIso8601String(),
+          'camera_seen_at': now.toIso8601String(),
+          ...extra,
+        });
+    // Website only: no Facebook at all.
+    expect(row({'relay': {'state': 'sending'}}).facebookOn, isFalse);
+    // Facebook picked, but the live hasn't started.
+    expect(row({'destination_id': 'a', 'state': 'waiting'}).facebookOn, isFalse);
+    // Every place failed.
+    expect(
+        row({
+          'destination_id': 'a',
+          'studio': {'targets': {'a': 'failed'}},
+          'lives': {'a': {'state': 'failed'}},
+        }).facebookOn,
+        isFalse);
+    // The post is made, the video on its way.
+    expect(row({'destination_id': 'a', 'lives': {'a': {'state': 'made'}}}).facebookOn, isTrue);
+    // Live.
+    expect(row({'destination_id': 'a', 'relay': {'state': 'sending'}}).facebookOn, isTrue);
   });
 
   test('a connected page goes live through the server, with no key', () {
