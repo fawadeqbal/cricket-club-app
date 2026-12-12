@@ -214,6 +214,12 @@ class CameraLink {
 
   List<LivePlace> get places => [for (final id in placeIds) place(id)];
 
+  /// Whether a Facebook post is up now: a place has its post made or is
+  /// live. The Facebook post screen (comments, reactions, polls) shows only
+  /// then, not before the live starts, after it ends or when every place
+  /// failed, and never on a website-only live.
+  bool get facebookOn => places.any((p) => p.state == PlaceState.made || p.state == PlaceState.live);
+
   /// The club website, which the studio always sends first. Null when no
   /// studio has picked the link up (a relay without the studio).
   LivePlace? get website {

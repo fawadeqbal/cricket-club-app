@@ -37,7 +37,7 @@ void main() {
     await _font('MaterialIcons', '$sdk/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
   });
   Future<void> shot(WidgetTester t, String name,
-      {String? tab, bool failed = false, Future<void> Function(WidgetTester t)? then}) async {
+      {String? tab, bool failed = false, bool fbOff = false, Future<void> Function(WidgetTester t)? then}) async {
     SharedPreferences.setMockInitialValues({
       'demo': true,
       'lang': 'en',
@@ -81,9 +81,15 @@ void main() {
         'web': 'sending',
         'background': 'camera',
         'at': now.toIso8601String(),
-        'targets': {lions: 'sending', juniors: 'sending', bilal: failed ? 'failed' : 'sending'},
+        'targets': fbOff
+            ? {lions: 'idle', juniors: 'idle', bilal: 'idle'}
+            : {lions: 'sending', juniors: 'sending', bilal: failed ? 'failed' : 'sending'},
       },
-      'lives': {
+      'lives': fbOff
+          ? {
+              for (final id in [lions, juniors, bilal]) id: {'state': 'made', 'ended': ago(const Duration(minutes: 5))},
+            }
+          : {
         lions: {'state': 'made', 'viewers': 120},
         juniors: {'state': 'made', 'viewers': 30},
         bilal: failed ? {'state': 'failed', 'error': 'Facebook said no (#200)'} : {'state': 'made', 'viewers': 12},
@@ -131,6 +137,14 @@ void main() {
   testWidgets('live_panel_failed', (t) => shot(t, 'live_panel_failed', failed: true));
   // The match menu while on air: Live, Facebook post, Web score link.
   testWidgets('live_menu', (t) => shot(t, 'live_menu', then: (t) => t.tap(find.byIcon(Icons.more_vert))));
+  // Facebook's lives ended, the website still on: no Facebook post item.
+  testWidgets('live_menu_fb_off', (t) => shot(t, 'live_menu_fb_off', fbOff: true, then: (t) async {
+        await t.tap(find.byIcon(Icons.more_vert));
+        for (var i = 0; i < 4; i++) {
+          await t.pump(const Duration(milliseconds: 250));
+        }
+        expect(find.text('Facebook post'), findsNothing);
+      }));
   testWidgets('live_web_score', (t) => shot(t, 'live_web_score', then: (t) async {
         await t.tap(find.byIcon(Icons.more_vert));
         for (var i = 0; i < 4; i++) {
