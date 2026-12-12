@@ -197,7 +197,7 @@ const SITE_VER = createHash('sha1')
   const alts = (m) => (BOTH[m.page]
     ? ['en', 'ur', 'x-default'].map((l, i) => `<xhtml:link rel="alternate" hreflang="${l}" href="${esc(SITE_URL + BOTH[m.page][i % 2 ? 1 : 0])}"/>`).join('')
     : '');
-  const pri = (m) => (m.path === '' || m.path === 'ur/' ? '1.0' : landing.has(m.path.replace(/\/$/, '')) ? '0.9' : /privacy|delete/.test(m.page) ? '0.3' : '0.8');
+  const pri = (m) => (m.path === '' || m.path === 'ur/' ? '1.0' : landing.has(m.path.replace(/\/$/, '')) ? '0.9' : /privacy|terms|delete/.test(m.page) ? '0.3' : '0.8');
   urls.sort((a, b) => pri(b) - pri(a) || a.path.localeCompare(b.path));
   write(join(site, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
