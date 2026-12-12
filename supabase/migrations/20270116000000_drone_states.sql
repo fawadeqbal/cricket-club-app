@@ -11,11 +11,11 @@
 
 alter table public.live_cameras add column if not exists drone_cut_at timestamptz;
 
--- As in 20270111000000_drone.sql, with drone_cut_at.
+-- As in 20270113000000_live_website_choice.sql, with drone_cut_at.
 create or replace function public.studio_feed(p_token text, p_secret text)
 returns jsonb
 language plpgsql stable security definer
-set search_path = public
+set search_path to 'public'
 as $$
 declare
   c live_cameras;
@@ -40,7 +40,8 @@ begin
     'camera_state', c.state,
     'camera_seen_at', c.camera_seen_at,
     'director_seen_at', c.director_seen_at,
-    'places', 1 + cardinality(c.extra_destinations),
+    -- Facebook places only: the club's website is always on.
+    'places', case when c.destination_id is null then 0 else 1 + cardinality(c.extra_destinations) end,
     'retry_at', c.retry_at,
     'drone_key', c.drone_key,
     'drone_show', c.drone_show,
@@ -50,5 +51,7 @@ begin
                        else greatest(0, extract(epoch from c.drone_until - now()))::int end);
 end;
 $$;
+revoke execute on function public.studio_feed(text, text) from public, anon, authenticated;
+grant execute on function public.studio_feed(text, text) to service_role;
 
 notify pgrst, 'reload schema';

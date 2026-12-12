@@ -10,7 +10,7 @@
 alter table public.club_live add column if not exists website_only boolean not null default false;
 
 -- studio_feed sends drone_cut_at (added live by the drone states work,
--- 20270112000000_drone_states.sql); kept here too so either order works.
+-- 20270116000000_drone_states.sql); kept here too so either order works.
 alter table public.live_cameras add column if not exists drone_cut_at timestamptz;
 
 create or replace function public.studio_links(p_secret text)
