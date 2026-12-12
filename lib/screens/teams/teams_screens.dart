@@ -842,6 +842,7 @@ class _MergePlayersScreenState extends State<MergePlayersScreen> {
             Navigator.pop(context, true);
             messenger.showSnackBar(SnackBar(
               content: Text(msg),
+              persist: false,
               action: SnackBarAction(label: undo, onPressed: () => s.unmerge(drop)),
             ));
           },

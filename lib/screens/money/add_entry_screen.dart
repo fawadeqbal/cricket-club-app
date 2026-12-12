@@ -180,6 +180,7 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
     Navigator.pop(context);
     messenger.showSnackBar(SnackBar(
       content: Text(translate(s.lang, 'entry_saved')),
+      persist: false,
       action: SnackBarAction(
         label: translate(s.lang, 'undo'),
         onPressed: () => s.voidEntry(e, 'Undone right after saving'),

@@ -1178,6 +1178,8 @@ void toast(
       SnackBar(
         content: Text(msg),
         margin: clear == null ? null : _marginClearOf(context, clear),
+        // Hides by itself after a few seconds, even with a button on it.
+        persist: false,
         action: action == null
             ? null
             : SnackBarAction(label: action, onPressed: onAction ?? () {}),

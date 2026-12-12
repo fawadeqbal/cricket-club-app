@@ -68,6 +68,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         content: Text(context.trr('nt_deleted')),
+        duration: const Duration(seconds: 5),
+        persist: false,
         action: SnackBarAction(
           label: context.trr('nt_undo'),
           onPressed: () {
