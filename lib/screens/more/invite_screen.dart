@@ -56,6 +56,10 @@ class _InviteScreenState extends State<InviteScreen> {
               const SizedBox(width: 8),
               _Stat(n: '${r.daysEarned}', label: context.tr('inv_days')),
             ]),
+            if (r.rewardsLeft != null) ...[
+              const SizedBox(height: 8),
+              Text(context.tr('inv_left', {'n': r.rewardsLeft!}), style: T.help),
+            ],
             const SizedBox(height: 18),
             SectionLabel(context.tr('inv_how')),
             const SizedBox(height: 8),

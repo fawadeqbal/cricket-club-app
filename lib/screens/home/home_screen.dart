@@ -18,6 +18,7 @@ import '../money/dues_screen.dart';
 import '../money/fund_goals_screen.dart';
 import '../money/statement_screen.dart';
 import '../more/notifications_screen.dart';
+import '../more/subscription_screen.dart';
 import '../shell.dart';
 import 'home_widgets.dart';
 
@@ -68,6 +69,7 @@ class HomeScreen extends StatelessWidget {
               await Future.wait([s.syncNow(), WeatherStore.instance.load(place, force: true)]);
             },
             child: ListView(padding: Insets.fabList, children: [
+              const PlanAlertBanner(),
               const WeatherCard(),
               const SizedBox(height: 12),
               // Cash in hand

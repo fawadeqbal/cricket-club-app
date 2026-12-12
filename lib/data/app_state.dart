@@ -68,7 +68,10 @@ class AppState extends ChangeNotifier {
 
   Snapshot get data => _snap!;
   Club get club => data.club;
-  bool get isPro => club.isPro;
+  /// Pro features work: paid Pro, the trial, the grace days after paid Pro
+  /// ended, or a renewal the admin is still checking (as the server's
+  /// club_plan() decides).
+  bool get isPro => club.isPro || graceUntil != null || keptForReview;
   bool get isUrdu => lang == 'ur';
   bool get connected => repo?.isRemote ?? false;
 
@@ -96,6 +99,8 @@ class AppState extends ChangeNotifier {
     lang = p.getString('lang') ?? 'en';
     unawaited(Push.instance.start(lang));
     signInAlertsOn = p.getBool('signin_alerts') ?? true;
+    savedPromo = p.getString(_kSavedPromo) ?? '';
+    planReminders = p.getBool(_kPlanReminders) ?? true;
     await Env.load();
     try {
       if (Env.hasSupabase) {
@@ -318,9 +323,77 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> createClub(String name, String city, String owner) async {
+  /// Makes a club and opens it. [inviteCode]: the code of the club that
+  /// invited it, already checked. Saving it can still fail (the code was
+  /// used up a second ago, no internet): the club is made anyway and the
+  /// reason is returned, to show. The code can be added later in
+  /// Subscription.
+  Future<String?> createClub(String name, String city, String owner, {String inviteCode = ''}) async {
     final id = await SupabaseAuth.createClub(name, city, owner);
     await openClub(id);
+    if (inviteCode.trim().isEmpty) return null;
+    try {
+      await repo!.setClubReferrer(inviteCode);
+      unawaited(refreshBilling());
+      return null;
+    } catch (e) {
+      return '$e';
+    }
+  }
+
+  /// What a code typed while making a club is.
+  Future<SignupCode> checkSignupCode(String code) => signupCodeCheck(code);
+
+  /// Stands in for the server in tests.
+  @visibleForTesting
+  static Future<SignupCode> Function(String) signupCodeCheck = SupabaseAuth.checkSignupCode;
+
+  /// Saves who invited the open club (from Subscription, before the first
+  /// payment).
+  Future<SignupCode> addInviteCode(String code) async {
+    final r = await repo!.setClubReferrer(code);
+    await refreshBilling();
+    return r;
+  }
+
+  // ------------------------------------------------- saved promo code
+
+  static const _kSavedPromo = 'promo.saved';
+  static const _kPlanReminders = 'plan.reminders';
+
+  /// An invite code that came with a link (/invite/?c=CODE): Create a new
+  /// club starts with it filled in.
+  String pendingInviteCode = '';
+
+  void setPendingInviteCode(String code) {
+    pendingInviteCode = code.trim().toUpperCase();
+    notifyListeners();
+  }
+
+  /// A promo code typed while making the club, kept on this phone and
+  /// filled in at checkout.
+  String savedPromo = '';
+
+  Future<void> savePromo(String code) async {
+    savedPromo = code.trim().toUpperCase();
+    final p = await SharedPreferences.getInstance();
+    if (savedPromo.isEmpty) {
+      await p.remove(_kSavedPromo);
+    } else {
+      await p.setString(_kSavedPromo, savedPromo);
+    }
+    notifyListeners();
+  }
+
+  /// Show "trial ends", "Pro ends" and "pay now" banners (a setting on this
+  /// phone, under Manage plan).
+  bool planReminders = true;
+
+  Future<void> setPlanReminders(bool on) async {
+    planReminders = on;
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kPlanReminders, on);
+    notifyListeners();
   }
 
   Future<void> joinClub(String code, String name, String phone) async {
@@ -1016,6 +1089,50 @@ class AppState extends ChangeNotifier {
 
   PaymentRequest? get pendingPayment => payments.where((p) => p.pending).firstOrNull;
 
+  /// Paid Pro ended but still works until this day (the grace period), or
+  /// null.
+  DateTime? get graceUntil {
+    final c = club;
+    final end = c.planExpiresAt;
+    if (c.plan != Plan.pro || end == null || c.inTrial) return null;
+    final now = DateTime.now();
+    if (end.isAfter(now)) return null;
+    final g = end.add(Duration(days: proPlan.graceDays));
+    return g.isAfter(now) ? g : null;
+  }
+
+  /// Paid Pro ended, but a renewal is waiting for the admin: Pro stays on
+  /// (for up to 14 days after it ended).
+  bool get keptForReview {
+    final c = club;
+    final end = c.planExpiresAt;
+    if (c.plan != Plan.pro || end == null || pendingPayment == null) return false;
+    final now = DateTime.now();
+    return end.isBefore(now) && end.isAfter(now.subtract(const Duration(days: 14)));
+  }
+
+  /// What the plan needs from the club now, for the Home banner and the
+  /// plan card. Null when nothing is due.
+  PlanAlert? get planAlert {
+    final c = club;
+    final now = DateTime.now();
+    int daysTo(DateTime d) => d.difference(now).inHours <= 0 ? 0 : (d.difference(now).inHours / 24).ceil();
+    if (pendingPayment != null) return null;
+    if (c.paidPro && c.planExpiresAt != null && daysTo(c.planExpiresAt!) <= 7) {
+      return PlanAlert(PlanAlertKind.proEnding, c.planExpiresAt!, daysTo(c.planExpiresAt!));
+    }
+    final g = graceUntil;
+    if (g != null) return PlanAlert(PlanAlertKind.grace, g, daysTo(g));
+    if (c.inTrial && daysTo(c.trialEndsAt!) <= 2) {
+      return PlanAlert(PlanAlertKind.trialEnding, c.trialEndsAt!, daysTo(c.trialEndsAt!));
+    }
+    if (!isPro && c.plan == Plan.pro && c.planExpiresAt != null &&
+        c.planExpiresAt!.isAfter(now.subtract(const Duration(days: 14)))) {
+      return PlanAlert(PlanAlertKind.ended, c.planExpiresAt!, 0);
+    }
+    return null;
+  }
+
   /// Trial, free days, rewards and admin changes (payments are in
   /// [payments]); loaded with [refreshBilling].
   List<BillingEvent> billingHistory = const [];
@@ -1234,4 +1351,15 @@ class AppState extends ChangeNotifier {
             m.startsAt.month == now.month)
         .length;
   }
+}
+
+enum PlanAlertKind { trialEnding, proEnding, grace, ended }
+
+/// Something about the plan to tell the club: [at] is when it happens (the
+/// end of the trial, of Pro, of the grace days), [days] how many are left.
+class PlanAlert {
+  final PlanAlertKind kind;
+  final DateTime at;
+  final int days;
+  const PlanAlert(this.kind, this.at, this.days);
 }
