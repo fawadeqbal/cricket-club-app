@@ -357,6 +357,7 @@ void main() {
       {Map<String, dynamic>? club,
       Map<String, Object> prefs = const {},
       bool pro = false,
+      List<Map<String, dynamic>> logins = const [],
       Future<void> Function(WidgetTester t)? then}) async {
     SharedPreferences.setMockInitialValues({'demo': true, 'lang': 'en', ...prefs});
     final s = AppState();
@@ -364,7 +365,8 @@ void main() {
     // The club's studio is on, as for a real club: the website live.
     s.repo = FakeCameraDb()
       ..clubLive = club
-      ..studio = true;
+      ..studio = true
+      ..logins = logins;
     if (pro) s.club.plan = Plan.pro;
     t.view.physicalSize = const Size(1080, 2340);
     t.view.devicePixelRatio = 2.75;
@@ -383,6 +385,15 @@ void main() {
   testWidgets('fb_live_intro', (t) => fb(t, 'fb_live_intro', const FacebookLiveScreen()));
   testWidgets('fb_live_settings',
       (t) => fb(t, 'fb_live_settings', const FacebookLiveScreen(), club: clubRow(), prefs: clubPages));
+  // Each Facebook login shows when it runs out; one that ended asks to
+  // connect again.
+  testWidgets('fb_live_settings_logins', (t) => fb(t, 'fb_live_settings_logins', const FacebookLiveScreen(),
+      club: clubRow(),
+      prefs: clubPages,
+      logins: [
+        {'provider': 'facebook', 'account_id': '100012345678901', 'login_ends': DateTime(2099, 3, 1).toIso8601String()},
+        {'provider': 'facebook', 'account_id': '100098765432109', 'login_ends': DateTime(2026, 1, 1).toIso8601String()},
+      ]));
   testWidgets('fb_live_page_sheet', (t) => fb(t, 'fb_live_page_sheet', const FacebookLiveScreen(),
       club: clubRow(), prefs: clubPages, then: (t) => t.tap(find.text('Lions CC'))));
   testWidgets('fb_live_profile_sheet', (t) => fb(t, 'fb_live_profile_sheet', const FacebookLiveScreen(),
