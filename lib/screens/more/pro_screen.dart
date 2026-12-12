@@ -12,6 +12,7 @@ import '../../models/models.dart';
 import '../../services/export_service.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
+import '../../widgets/motion.dart';
 import 'subscription_screen.dart';
 
 /// Pro, one step at a time:
@@ -853,7 +854,7 @@ Scaffold _plainPage(BuildContext context, {required List<Widget> body, required 
           leading: const CloseButton()),
       body: Column(children: [
         Expanded(
-          child: RefreshIndicator(
+          child: BallRefresh(
             onRefresh: context.read<AppState>().refreshBilling,
             child: ListView(padding: const EdgeInsets.fromLTRB(24, 0, 24, 24), children: body),
           ),
