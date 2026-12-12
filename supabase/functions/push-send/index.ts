@@ -171,7 +171,8 @@ async function webPush(endpoint: string, live: Live): Promise<"ok" | "gone" | "e
     headers: {
       Authorization: `vapid t=${head}.${claim}.${b64url(sig)}, k=${pub}`,
       TTL: live.final ? "3600" : "300",
-      Urgency: live.big ? "high" : "normal",
+      // Every score change is time-sensitive; "normal" lets Android hold it back.
+      Urgency: "high",
       // A newer score replaces one still waiting to be delivered.
       Topic: `live${live.code}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32),
       "Content-Length": "0",

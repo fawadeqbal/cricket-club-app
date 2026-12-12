@@ -96,6 +96,10 @@ class PushTray {
     final type = data['type'];
     if (type != 'notice' && type != 'live') return false;
     final sp = await SharedPreferences.getInstance();
+    // In the background this runs in its own long-lived isolate whose copy
+    // of the settings is from when it started; Follow and Stop in the app
+    // change them since.
+    await sp.reload();
     final p = plugin ?? await _plugin();
     final lang = await _lang(sp);
     if (type == 'notice') {
@@ -182,10 +186,11 @@ class PushTray {
   // ------------------------------------------------------------- live score
   static Future<void> live(FlutterLocalNotificationsPlugin p, LiveView v, String lang, SharedPreferences sp) async {
     if (v.code.isEmpty) return;
-    // Out of order: keep the newest.
+    // Out of order: keep the newest. Only the server's own clock counts
+    // (seq 0 is the pin made on this phone when following).
     final last = sp.getInt('$kSeq${v.code}') ?? 0;
-    if (v.seq != 0 && v.seq < last) return;
-    await sp.setInt('$kSeq${v.code}', v.seq);
+    if (v.seq > 0 && v.seq < last) return;
+    if (v.seq > last) await sp.setInt('$kSeq${v.code}', v.seq);
     final following = sp.getStringList(kFollow) ?? const <String>[];
     // Stopped on this phone (the server may not know yet): nothing pinned.
     if (!following.contains(v.code)) return;
@@ -339,7 +344,9 @@ class LiveView {
       lines: lines,
       progress: progress,
       max: max,
-      seq: seq ?? DateTime.now().millisecondsSinceEpoch,
+      // Not the phone's clock: if it runs ahead, the server's updates
+      // would look older than this and be skipped.
+      seq: seq ?? 0,
     );
   }
 }

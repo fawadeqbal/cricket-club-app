@@ -162,7 +162,7 @@ delete from t.live;
 update matches set public_card = t.card('live', jsonb_build_array(t.inn('Lions', 1, 0, '0.1', 1)),
                                         jsonb_build_array(t.ball('0.1', '1', 'run', 'x')))
  where id = 'a1b2c3d4-0000-0000-0000-000000000001';
-select t.ok((select count(*) from t.live) = 0, 'a quiet ball right after another send waits (5 seconds)');
+select t.ok((select count(*) from t.live) = 0, 'a quiet ball right after another send waits (3 seconds)');
 update notify_private.live_sent set at = now() - interval '6 seconds';
 update matches set public_card = t.card('live', jsonb_build_array(t.inn('Lions', 2, 0, '0.2', 2)),
                                         jsonb_build_array(t.ball('0.2', '1', 'run', 'y')))
@@ -184,6 +184,66 @@ update matches set status = 'completed', public_card = t.card('completed', jsonb
 select t.ok((select body #>> '{live,final}' from t.live) = 'true', 'the result goes as the last one');
 select t.ok(not exists (select 1 from notify_private.match_follows f join matches m on m.id = f.match_id where m.short_id = 'a1b2c3d4'),
             'and the follows are dropped');
+
+-- ------------------------------------------------------------ catch-up
+-- A ball held back by the 3-second gap goes a few seconds later, as the
+-- latest score, even if nothing else is scored.
+insert into matches (id, club_id, team_a, team_b, status, starts_at, is_public) values
+  ('e1b2c3d4-0000-0000-0000-000000000005', t.id('lions'), 'Lions', 'Tigers', 'upcoming', now(), true);
+\o /dev/null
+select follow_match('e1b2c3d4', :phone, 'android');
+\o
+delete from t.calls;
+update matches set status = 'live', public_card = t.card('live', '[]', '[]', null, '{"toss":"Lions won the toss"}')
+ where id = 'e1b2c3d4-0000-0000-0000-000000000005';
+update matches set public_card = t.card('live', jsonb_build_array(t.inn('Lions', 1, 0, '0.1', 1)),
+                                        jsonb_build_array(t.ball('0.1', '1', 'run', 'x')))
+ where id = 'e1b2c3d4-0000-0000-0000-000000000005';
+update matches set public_card = t.card('live', jsonb_build_array(t.inn('Lions', 5, 0, '0.2', 2)),
+                                        jsonb_build_array(t.ball('0.2', '4', 'four', 'y'), t.ball('0.1', '1', 'run', 'x')))
+ where id = 'e1b2c3d4-0000-0000-0000-000000000005';
+select t.ok((select count(*) from t.live) = 1, 'two quick balls after the start are held');
+select t.ok((select pending from notify_private.live_sent where match_id = 'e1b2c3d4-0000-0000-0000-000000000005'),
+            'and the match is marked as owing an update');
+select t.ok(notify_private.live_flush() = 0 and (select count(*) from t.live) = 1, 'the catch-up waits out the gap too');
+update notify_private.live_sent set at = now() - interval '4 seconds' where match_id = 'e1b2c3d4-0000-0000-0000-000000000005';
+select t.ok(notify_private.live_flush() = 1, 'then the catch-up sends it');
+select t.ok((select body #>> '{live,title}' from t.live where body #>> '{live,kind}' = 'ball') = 'Lions 5/0 (0.2 ov)',
+            'as the latest score, both balls in one');
+select t.ok((select body #>> '{live,lines,0}' from t.live where body #>> '{live,kind}' = 'ball') = '0.2  4 · y',
+            'with the newest ball first');
+select t.ok(not (select pending from notify_private.live_sent where match_id = 'e1b2c3d4-0000-0000-0000-000000000005')
+            and (select card #>> '{innings,0,score}' from notify_private.live_sent
+                  where match_id = 'e1b2c3d4-0000-0000-0000-000000000005') = '5',
+            'and notes what followers now see');
+select t.ok(notify_private.live_flush() = 0 and (select count(*) from t.live) = 2, 'it is sent once');
+
+-- The next ball is worked out against what followers saw, not the save
+-- before it.
+update notify_private.live_sent set at = now() - interval '4 seconds' where match_id = 'e1b2c3d4-0000-0000-0000-000000000005';
+update matches set public_card = t.card('live', jsonb_build_array(t.inn('Lions', 5, 0, '0.2', 2)),
+                                        jsonb_build_array('{"kind":"fan","name":"Ali","text":"come on"}'::jsonb,
+                                                          t.ball('0.2', '4', 'four', 'y'), t.ball('0.1', '1', 'run', 'x')))
+ where id = 'e1b2c3d4-0000-0000-0000-000000000005';
+select t.ok((select count(*) from t.live) = 2, 'a fan comment alone sends nothing');
+
+-- Held, then everyone unfollows: nothing goes.
+update matches set public_card = t.card('live', jsonb_build_array(t.inn('Lions', 6, 0, '0.3', 3)),
+                                        jsonb_build_array(t.ball('0.3', '1', 'run', 'z')))
+ where id = 'e1b2c3d4-0000-0000-0000-000000000005';
+update matches set public_card = t.card('live', jsonb_build_array(t.inn('Lions', 7, 0, '0.4', 4)),
+                                        jsonb_build_array(t.ball('0.4', '1', 'run', 'w')))
+ where id = 'e1b2c3d4-0000-0000-0000-000000000005';
+select t.ok((select count(*) from t.live) = 3, 'a ball after the gap goes at once');
+select t.ok((select pending from notify_private.live_sent where match_id = 'e1b2c3d4-0000-0000-0000-000000000005'),
+            'the one right after it is held');
+\o /dev/null
+select unfollow_match('e1b2c3d4', :phone);
+\o
+update notify_private.live_sent set at = now() - interval '4 seconds' where match_id = 'e1b2c3d4-0000-0000-0000-000000000005';
+select t.ok(notify_private.live_flush() = 0 and (select count(*) from t.live) = 3, 'nobody following, nothing sent');
+select t.ok(not (select pending from notify_private.live_sent where match_id = 'e1b2c3d4-0000-0000-0000-000000000005'),
+            'and it is no longer owed');
 
 -- ------------------------------------------------------------ web key
 select t.ok(push_vapid_set('pub-1', 'priv-1') ->> 'public' = 'pub-1', 'push-send saves the first web key');

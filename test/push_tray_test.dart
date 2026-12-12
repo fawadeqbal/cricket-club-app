@@ -5,7 +5,22 @@ import 'package:cricket_club/models/models.dart';
 import 'package:cricket_club/public/public_card.dart';
 import 'package:cricket_club/services/deep_links.dart';
 import 'package:cricket_club/services/push_tray.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+
+/// Keeps what would have been shown in the phone's tray.
+class FakeTray implements FlutterLocalNotificationsPlugin {
+  final shown = <String>[];
+
+  @override
+  Future<void> show({required int id, String? title, String? body, NotificationDetails? notificationDetails, String? payload}) async =>
+      shown.add(title ?? '');
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
 
 void main() {
   group('club alerts', () {
@@ -131,6 +146,40 @@ void main() {
       expect(v.seq, 5);
       card['status'] = 'completed';
       expect(LiveView.ofCard(card, 'abcdef12'), isNull);
+    });
+
+    test('the pin made on this phone never blocks the server, whatever its clock', () async {
+      SharedPreferences.setMockInitialValues({PushTray.kFollow: ['abcdef12']});
+      final sp = await SharedPreferences.getInstance();
+      final tray = FakeTray();
+      LiveView view(String title, int seq) => LiveView(code: 'abcdef12', title: title, seq: seq);
+      // Following pins the card at once, with no server time.
+      await PushTray.live(tray, view('Lions 7/0 (0.2 ov)', 0), 'en', sp);
+      // The server's next ball, a moment later.
+      await PushTray.live(tray, view('Lions 11/0 (0.3 ov)', 1797036637445), 'en', sp);
+      // Pushes can arrive out of order: an older one is skipped.
+      await PushTray.live(tray, view('Lions 9/0 (0.3 ov)', 1797036630000), 'en', sp);
+      await PushTray.live(tray, view('Lions 15/0 (0.4 ov)', 1797036641000), 'en', sp);
+      expect(tray.shown, ['Lions 7/0 (0.2 ov)', 'Lions 11/0 (0.3 ov)', 'Lions 15/0 (0.4 ov)']);
+      final card = {'status': 'live', 'innings': const []};
+      expect(LiveView.ofCard(card, 'abcdef12')!.seq, 0);
+    });
+
+    test('in the background it sees a Follow made in the app since', () async {
+      SharedPreferences.setMockInitialValues({});
+      // The background copy of the settings, from before following.
+      final early = await SharedPreferences.getInstance();
+      expect(early.getStringList(PushTray.kFollow), isNull);
+      // The app follows the match (another isolate, same phone storage).
+      await SharedPreferencesStorePlatform.instance.setValue('StringList', 'flutter.${PushTray.kFollow}', ['abcdef12']);
+      final tray = FakeTray();
+      final ours = await PushTray.handle({'type': 'live', 'code': 'abcdef12', 'title': 'Lions 7/0', 'seq': '5'}, plugin: tray);
+      expect(ours, isTrue);
+      expect(tray.shown, ['Lions 7/0']);
+      // And a Stop made in the app since: nothing more is pinned.
+      await SharedPreferencesStorePlatform.instance.setValue('StringList', 'flutter.${PushTray.kFollow}', <String>[]);
+      await PushTray.handle({'type': 'live', 'code': 'abcdef12', 'title': 'Lions 8/0', 'seq': '6'}, plugin: tray);
+      expect(tray.shown, ['Lions 7/0']);
     });
 
     test('Stop finds the match in the pinned alert', () {
