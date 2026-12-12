@@ -25,8 +25,7 @@ import '../teams/teams_screens.dart';
 import 'backend_screen.dart';
 import 'exports_screen.dart';
 import 'facebook_live_screen.dart';
-import 'invite_screen.dart';
-import 'pro_screen.dart';
+import 'subscription_screen.dart';
 import 'notification_settings_screen.dart';
 import 'security_screen.dart';
 import 'support_screens.dart';
@@ -119,41 +118,17 @@ class MoreScreen extends StatelessWidget {
               onTap: () => open(const SponsorsScreen())),
         ]),
         const SizedBox(height: 20),
-        _Section(context.tr('more_sec_pro')),
-        AppCard(
-          color: C.ink,
-          borderColor: C.ink,
-          onTap: () => open(const ProScreen()),
-          child: Row(children: [
-            const StatusBadge.pro(),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(
-                  s.club.paidPro
-                      ? context.tr('pro_active')
-                      : (s.club.inTrial && trialDays != null)
-                          ? context.tr('pro_trial_left', {'n': trialDays + 1})
-                          : context.tr('try_pro'),
-                  style: T.inter(15, 600, Colors.white),
-                ),
-                Text(
-                    s.club.paidPro && s.club.planExpiresAt != null
-                        ? context.tr('pro_until', {'d': DateFormat('d MMM yyyy').format(s.club.planExpiresAt!)})
-                        : context.tr('pro_from', {'p': NumberFormat.decimalPattern('en').format(s.proPlan.priceMonth)}),
-                    style: T.inter(13, 400, C.tabInactive)),
-              ]),
-            ),
-            const Icon(Icons.chevron_right, color: Colors.white),
-          ]),
-        ),
-        const SizedBox(height: 8),
         ListGroup(children: [
           ListRow(
-              leading: const IconCircle(Icons.card_giftcard_rounded, bg: C.dueBg, fg: C.dueFg),
-              title: context.tr('inv_title'),
-              subtitle: context.tr('inv_more_sub'),
-              onTap: () => open(const InviteScreen())),
+            leading: const IconCircle(Icons.workspace_premium_outlined, bg: C.dueBg, fg: C.dueFg),
+            title: context.tr('more_subscription'),
+            subtitle: s.club.paidPro && s.club.planExpiresAt != null
+                ? context.tr('pro_until', {'d': DateFormat('d MMM yyyy').format(s.club.planExpiresAt!)})
+                : (s.club.inTrial && trialDays != null)
+                    ? context.tr('pro_trial_left', {'n': trialDays + 1})
+                    : context.tr('more_subscription_sub'),
+            onTap: () => open(const SubscriptionScreen()),
+          ),
         ]),
         const SizedBox(height: 20),
         _Section(context.tr('more_sec_settings')),
