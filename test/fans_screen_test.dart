@@ -119,7 +119,7 @@ void main() {
         c.dispose();
         continue;
       }
-      expect(find.text('Fans · Lions CC page'), findsOneWidget);
+      expect(find.text('Facebook post · Lions CC page'), findsOneWidget);
       expect(find.text('214 watching'), findsOneWidget);
       expect(find.text('132 comments'), findsOneWidget);
 

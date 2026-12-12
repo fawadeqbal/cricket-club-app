@@ -3,7 +3,9 @@
 const Map<String, Map<String, String>> publicStrings = {
   'en': {
     'share_link': 'Share link',
-    'public_link_title': 'Public match link',
+    'public_link_title': 'Web score link',
+    'web_score_link': 'Web score link',
+    'web_score_sub': 'Live score page anyone can open',
     'public_tournament_link': 'Public tournament link',
     'anyone_can_watch': 'Anyone with the link can watch',
     'anyone_can_watch_sub': 'No login. Updates ball by ball.',
@@ -29,7 +31,9 @@ const Map<String, Map<String, String>> publicStrings = {
   },
   'ur': {
     'share_link': 'لنک شیئر کریں',
-    'public_link_title': 'میچ کا عوامی لنک',
+    'public_link_title': 'ویب اسکور لنک',
+    'web_score_link': 'ویب اسکور لنک',
+    'web_score_sub': 'لائیو اسکور کا صفحہ، کوئی بھی کھول سکے',
     'public_tournament_link': 'ٹورنامنٹ کا عوامی لنک',
     'anyone_can_watch': 'لنک والا کوئی بھی دیکھ سکتا ہے',
     'anyone_can_watch_sub': 'لاگ ان کی ضرورت نہیں۔ ہر گیند پر اپ ڈیٹ۔',

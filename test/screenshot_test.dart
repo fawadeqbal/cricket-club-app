@@ -332,7 +332,7 @@ void main() {
       then: (t) async {
         await t.tap(find.byIcon(Icons.more_vert));
         await t.pumpAndSettle();
-        await t.tap(find.text('Fans on the stream'));
+        await t.tap(find.text('Facebook post'));
       }));
 
   // Facebook live, set up once in More, then on by itself for every match.

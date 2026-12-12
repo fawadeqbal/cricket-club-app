@@ -36,7 +36,8 @@ void main() {
     final sdk = Platform.environment['FLUTTER_ROOT'] ?? '/opt/sdk/flutter';
     await _font('MaterialIcons', '$sdk/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
   });
-  Future<void> shot(WidgetTester t, String name, {String? tab, bool failed = false}) async {
+  Future<void> shot(WidgetTester t, String name,
+      {String? tab, bool failed = false, Future<void> Function(WidgetTester t)? then}) async {
     SharedPreferences.setMockInitialValues({
       'demo': true,
       'lang': 'en',
@@ -100,6 +101,15 @@ void main() {
     for (var i = 0; i < 6; i++) {
       await t.pump(const Duration(milliseconds: 250));
     }
+    if (then != null) {
+      await then(t);
+      for (var i = 0; i < 4; i++) {
+        await t.pump(const Duration(milliseconds: 250));
+      }
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
+      await t.pumpWidget(const SizedBox());
+      return;
+    }
     await t.tap(find.text('Manage'));
     for (var i = 0; i < 4; i++) {
       await t.pump(const Duration(milliseconds: 250));
@@ -119,4 +129,13 @@ void main() {
   testWidgets('live_panel_viewers', (t) => shot(t, 'live_panel_viewers', tab: 'Viewers'));
   // A place failed: the panel opens on Viewers, with Retry.
   testWidgets('live_panel_failed', (t) => shot(t, 'live_panel_failed', failed: true));
+  // The match menu while on air: Live, Facebook post, Web score link.
+  testWidgets('live_menu', (t) => shot(t, 'live_menu', then: (t) => t.tap(find.byIcon(Icons.more_vert))));
+  testWidgets('live_web_score', (t) => shot(t, 'live_web_score', then: (t) async {
+        await t.tap(find.byIcon(Icons.more_vert));
+        for (var i = 0; i < 4; i++) {
+          await t.pump(const Duration(milliseconds: 250));
+        }
+        await t.tap(find.text('Web score link'));
+      }));
 }

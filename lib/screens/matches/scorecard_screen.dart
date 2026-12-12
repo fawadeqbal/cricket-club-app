@@ -73,7 +73,7 @@ class ScorecardScreen extends StatelessWidget {
                         icon: Icons.share,
                         label: context.tr('share_scorecard'),
                         dividerAbove: live || follow),
-                    AppMenuItem(value: 'link', icon: Icons.link, label: context.tr('share_link')),
+                    AppMenuItem(value: 'link', icon: Icons.public, label: context.tr('web_score_link'), sub: context.tr('web_score_sub')),
                   ],
                 );
               },
