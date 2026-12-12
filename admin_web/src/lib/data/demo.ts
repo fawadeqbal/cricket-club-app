@@ -4,6 +4,7 @@ import type {
   ReferralSettings,
   AdminAction,
   Admin,
+  AppUser,
   Announcement,
   BillingEvent,
   Club,
@@ -381,6 +382,74 @@ export const demoMembers: Member[] = demoClubs
     })),
   )
   .map((m) => ({ ...m, userId: m.hasAccount ? `user_${m.id}` : null }));
+
+const NO_CLUB_YET = ["Sameer Javed", "Ayesha Noor", "Hassan Raza", "Omer Farooq", "Mahnoor Ali", "Taha Siddiqui"];
+
+/**
+ * Sample accounts: everyone on a roster who signed up, one account per person
+ * (a club owner with two clubs is one account), and a few who signed up but
+ * haven't joined or made a club yet. Built from the members so edits show.
+ */
+export function demoUsers(members: Member[], clubs: Club[]): AppUser[] {
+  const byKey = new Map<string, AppUser>();
+  const clubOf = new Map(clubs.map((c) => [c.id, c]));
+  let r = 97;
+  const rand = () => ((r = (r * 16807) % 2147483647) - 1) / 2147483646;
+  for (const m of members) {
+    if (!m.userId) continue;
+    const c = clubOf.get(m.clubId);
+    const key = m.role === "owner" ? `owner:${m.name}` : m.userId;
+    let u = byKey.get(key);
+    if (!u) {
+      const days = 5 + Math.floor(rand() * 300);
+      const handle = m.name.toLowerCase().replace(/[^a-z]+/g, ".");
+      u = {
+        id: m.userId,
+        name: m.name,
+        email: m.role === "owner" && c?.ownerEmail ? c.ownerEmail : rand() < 0.7 ? `${handle}${Math.floor(rand() * 90 + 10)}@gmail.com` : "",
+        phone: m.phone,
+        providers: [rand() < 0.35 ? "google" : "email"],
+        createdAt: ago(days),
+        lastSignInAt: rand() < 0.92 ? ago(rand() * Math.min(days, 20)) : null,
+        devices: Math.floor(rand() * 3) + (m.role === "owner" ? 1 : 0),
+        isAdmin: false,
+        clubs: [],
+      };
+      byKey.set(key, u);
+    }
+    u.clubs.push({
+      memberId: m.id,
+      clubId: m.clubId,
+      clubName: m.clubName,
+      city: c?.city ?? "",
+      role: m.role,
+      status: m.status,
+      clubStatus: c?.status ?? "active",
+      joinedOn: m.joinedOn,
+      createdIt: m.role === "owner",
+    });
+  }
+  const list = [...byKey.values()];
+  NO_CLUB_YET.forEach((name, i) =>
+    list.push({
+      id: `user_new_${i}`,
+      name,
+      email: i % 2 ? "" : `${name.toLowerCase().replace(" ", ".")}@gmail.com`,
+      phone: i % 2 ? `0301 ${4400000 + i * 1311}` : "",
+      providers: [i % 3 === 0 ? "google" : "email"],
+      createdAt: ago(0.2 + i * 1.7),
+      lastSignInAt: ago(0.1 + i),
+      devices: 1,
+      isAdmin: false,
+      clubs: [],
+    }),
+  );
+  const admin = list.find((u) => u.clubs.some((c) => c.role === "owner"));
+  if (admin) admin.isAdmin = true;
+  for (const u of list) u.devices = demoUserDevices(u.id).sessions.length;
+  for (const u of list) u.clubs.sort((a, b) => Number(b.role === "owner") - Number(a.role === "owner") || a.clubName.localeCompare(b.clubName));
+  return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
 
 const DEVICES = [
   { deviceName: "Galaxy A54", platform: "android", os: "Android 14", appVersion: "1.4.0" },

@@ -7,6 +7,7 @@ import { promoSummary } from "./promo";
 import type {
   Admin,
   AdminAction,
+  AppUser,
   Announcement,
   BillingEvent,
   Club,
@@ -309,6 +310,29 @@ export function supabaseBackend(db: SupabaseClient): Backend {
     },
     deleteClub: (id) => rpc("admin_delete_club", { p_club: id }),
 
+    users: async () =>
+      ((await rpc("admin_users")) as Row[]).map((r): AppUser => ({
+        id: r.user_id,
+        name: s(r.name),
+        email: s(r.email),
+        phone: s(r.phone),
+        providers: Array.isArray(r.providers) ? r.providers.map(s) : [],
+        createdAt: r.created_at,
+        lastSignInAt: r.last_sign_in_at ?? null,
+        devices: n(r.devices),
+        isAdmin: !!r.is_admin,
+        clubs: (Array.isArray(r.clubs) ? r.clubs : []).map((c: Row) => ({
+          memberId: s(c.memberId),
+          clubId: s(c.clubId),
+          clubName: s(c.clubName),
+          city: s(c.city),
+          role: c.role ?? "member",
+          status: c.status === "inactive" ? "inactive" : "active",
+          clubStatus: c.clubStatus === "suspended" ? "suspended" : "active",
+          joinedOn: s(c.joinedOn),
+          createdIt: !!c.createdIt,
+        })),
+      })),
     members: async () => (await q(db.from("club_members").select("*, clubs(name)").order("created_at", { ascending: false }).limit(LIMIT))).map(toMember),
     saveMember: async (m) => {
       const id = await save("club_members", m.id, {
@@ -683,7 +707,11 @@ export function supabaseBackend(db: SupabaseClient): Backend {
         promo_code: a.promoCode.trim().toUpperCase(),
         published: a.published,
       });
-      await log(a.published ? "announcement.publish" : "announcement.save", { type: "announcement", id, name: a.title }, `${a.kind === "offer" ? "Offer" : "News"} for ${a.audience}${a.ownersOnly ? " (owners)" : ""}`);
+      await log(
+        a.published ? "announcement.publish" : "announcement.save",
+        { type: "announcement", id, name: a.title },
+        `${a.kind === "offer" ? "Offer" : "News"} for ${a.audience}${a.ownersOnly ? " (owners)" : ""}`,
+      );
     },
     announcementReach: async (audience, ownersOnly) => n(await rpc("admin_announcement_reach", { p_audience: audience, p_owners_only: ownersOnly })),
     testAnnouncement: async (a) => {

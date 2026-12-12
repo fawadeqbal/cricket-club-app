@@ -46,6 +46,36 @@ export interface Member {
   email: string;
 }
 
+/** One club an account is in (from its roster row). */
+export interface UserClub {
+  memberId: string;
+  clubId: string;
+  clubName: string;
+  city: string;
+  role: Member["role"];
+  status: Member["status"];
+  clubStatus: ClubStatus;
+  joinedOn: string;
+  /** They made the club in the app. */
+  createdIt: boolean;
+}
+
+/** An account that signed up to the app (auth.users), with its clubs. */
+export interface AppUser {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  /** How they sign in: email, google, phone… */
+  providers: string[];
+  createdAt: string;
+  lastSignInAt: string | null;
+  /** Devices signed in right now. */
+  devices: number;
+  isAdmin: boolean;
+  clubs: UserClub[];
+}
+
 /** A device someone is signed in on, from the app's sign-in security. */
 export interface UserSession {
   id: string;

@@ -28,10 +28,18 @@ select t.ok(not exists (select 1 from information_schema.routines r join informa
             'streams never return the camera token or stream key');
 select t.ok((select count(*) from admin_team()) = 3, 'admin team lists 3 admins');
 select t.ok((select email from admin_team() where role = 'owner') = 'owner@test.local', 'admin team shows e-mails');
+select t.ok((select count(*) from admin_users()) = 5, 'users: every account, with or without a club');
+select t.ok((select jsonb_array_length(clubs) from admin_users() where user_id = t.id('club')) = 2
+            and (select bool_and((c->>'role') = 'owner' and (c->>'createdIt')::boolean)
+                 from admin_users() u, jsonb_array_elements(u.clubs) c where u.user_id = t.id('club')), 'users: the club owner owns both clubs');
+select t.ok((select devices from admin_users() where user_id = t.id('club')) = 2, 'users: devices signed in');
+select t.ok((select jsonb_array_length(clubs) from admin_users() where user_id = t.id('new')) = 0
+            and (select is_admin from admin_users() where user_id = t.id('owner')), 'users: no clubs yet, and who is an admin');
 
 select t.act('club');
 select t.ok((select count(*) from admin_streams()) = 0, 'a club owner sees no streams through admin_streams');
 select t.ok((select count(*) from admin_team()) = 0, 'a club owner sees no admin team');
+select t.ok((select count(*) from admin_users()) = 0, 'a club owner sees no users');
 select t.fails('select admin_dashboard(7)', '42501', 'a club owner cannot read the dashboard');
 select t.ok((select count(*) from admin_actions) = 0, 'a club owner reads no admin actions');
 select t.ok((select count(*) from fund_goals) = 1, 'a club owner still reads their own goals');

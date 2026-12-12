@@ -28,6 +28,8 @@ const shots = [
   ["clubs", "/clubs/"],
   ["club", "/club/?id=club_0003"],
   ["club-give-pro", "/club/?id=club_0003", () => p.getByRole("button", { name: /Give Pro|Extend Pro/ }).click()],
+  ["users", "/users/"],
+  ["user-sheet", "/users/", () => p.locator("tbody tr[tabindex]").nth(3).locator("td").first().click()],
   ["members", "/members/"],
   ["member-sheet", "/members/", row],
   ["players", "/players/"],

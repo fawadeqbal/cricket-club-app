@@ -74,6 +74,16 @@ await step("members: sign a device out", async () => {
   await sheet().getByText("Signed out by an admin").first().waitFor();
 });
 
+await step("users: find an owner and open their clubs", async () => {
+  await go("/users/?has=owns");
+  await openRow();
+  await sheet()
+    .getByRole("heading", { name: /^Clubs \(/ })
+    .waitFor();
+  await sheet().locator('a[href*="club"][href*="id="]').first().click();
+  await p.waitForURL(/\/club\/?\?id=/);
+});
+
 await step("club: give Pro", async () => {
   await go("/club/?id=club_0003");
   await p.getByRole("button", { name: /Give Pro|Extend Pro/ }).click();
