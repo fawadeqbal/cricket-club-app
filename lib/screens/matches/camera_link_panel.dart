@@ -115,7 +115,7 @@ String _places(BuildContext context, CameraLink l) {
   return v == null ? context.tr('gl_live_on_n', {'n': n}) : context.tr('gl_bar_places', {'n': n, 'v': v});
 }
 
-/// "Fans on the stream", with the viewer count when Facebook shares it.
+/// "Facebook post", with the viewer count when Facebook shares it.
 String _fansLabel(BuildContext context, CameraLink l) {
   final v = l.fans?.viewers;
   return v == null ? context.tr('fans_title') : '${context.tr('fans_title')} · ${context.trr('fans_watching', {'n': '$v'})}';
@@ -612,6 +612,8 @@ class CameraManageSheet extends StatefulWidget {
 class _CameraManageSheetState extends State<CameraManageSheet> {
   Timer? _tick;
   String? _tab;
+  // The drone is off until the scorer turns it on (or one is already set up).
+  bool _drone = false;
 
   @override
   void initState() {
@@ -763,16 +765,11 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
           if (c.studioOn) ...[
             Text(context.tr('cam_viewers_see'), style: T.inter(14, 700, C.ink)),
             const SizedBox(height: 8),
-            SegmentedButton<String>(
-              showSelectedIcon: false,
-              segments: [
-                for (final m in const ['auto', 'camera', 'score'])
-                  ButtonSegment(value: m, label: Text(context.tr('cam_bg_$m'), maxLines: 1)),
-              ],
-              selected: {l.background},
-              onSelectionChanged: (v) async {
+            LookChoice(
+              value: l.background,
+              onPick: (v) async {
                 try {
-                  await c.setBackground(v.first);
+                  await c.setBackground(v);
                 } catch (_) {
                   if (context.mounted) toast(context, context.tr('cam_bg_failed'));
                 }
@@ -800,7 +797,7 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
       'viewers' => <Widget>[
           ...placesBlock,
           if (count == 0) Text(context.tr('lp_no_places'), style: T.sub),
-          if (widget.onFans != null) ...[
+          if (widget.onFans != null && l.placeIds.isNotEmpty) ...[
             const SizedBox(height: 12),
             FilledButton.tonalIcon(
               onPressed: widget.onFans,
@@ -838,7 +835,28 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
           ],
           if (c.studioOn) ...[
             const SizedBox(height: 12),
-            DroneCard(controller: c, link: l),
+            if (_drone || droneStage(c, l, now) != 'notset')
+              DroneCard(controller: c, link: l)
+            else
+              AppCard(
+                key: const ValueKey('drone_off'),
+                padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                child: Row(children: [
+                  const IconCircle(Icons.flight_rounded, bg: C.segBg, fg: C.muted),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(context.tr('drone_title'), style: T.inter(14, 700, C.ink)),
+                      Text(context.tr('drone_off_sub'), style: T.sub),
+                    ]),
+                  ),
+                  Switch(
+                    key: const ValueKey('drone_toggle'),
+                    value: false,
+                    onChanged: (_) => setState(() => _drone = true),
+                  ),
+                ]),
+              ),
           ],
           const SizedBox(height: 12),
           OutlinedButton.icon(
@@ -877,7 +895,10 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
           selected: {tab},
           onSelectionChanged: (v) => setState(() => _tab = v.first),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 8),
+        // One plain line on what this tab is for, so the panel explains itself.
+        Text(context.tr('lp_hint_$tab'), style: T.sub),
+        const SizedBox(height: 12),
         ...body,
         if (c.studioOn && l.onAirAt == null && l.liveSince == null) ...[
           const SizedBox(height: 16),
@@ -900,6 +921,129 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
       ]),
     );
   }
+}
+
+/// What viewers see, as three pictures to tap: Auto, Camera, Score. Each
+/// box draws a small version of the video, so the choice explains itself.
+class LookChoice extends StatelessWidget {
+  final String value;
+  final ValueChanged<String> onPick;
+  const LookChoice({super.key, required this.value, required this.onPick});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (final (i, m) in const ['auto', 'camera', 'score'].indexed) ...[
+        if (i > 0) const SizedBox(width: 8),
+        Expanded(child: _box(context, m)),
+      ],
+    ]);
+  }
+
+  Widget _box(BuildContext context, String m) {
+    final on = value == m;
+    return Semantics(
+      selected: on,
+      button: true,
+      child: InkWell(
+        key: ValueKey('look_$m'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: on
+            ? null
+            : () {
+                HapticFeedback.selectionClick();
+                onPick(m);
+              },
+        child: Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: on ? C.g50 : Colors.white,
+            border: Border.all(color: on ? C.g700 : C.line, width: on ? 2 : 1),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: AspectRatio(
+                aspectRatio: 16 / 10,
+                child: switch (m) {
+                  'score' => const _ScorePic(),
+                  'camera' => const _CameraPic(),
+                  _ => const Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Expanded(child: _CameraPic(strip: false)),
+                      SizedBox(width: 2),
+                      Expanded(child: _ScorePic(small: true)),
+                    ]),
+                },
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(children: [
+              Expanded(child: Text(context.tr('cam_bg_$m'), style: T.inter(14, 700, C.ink), maxLines: 1)),
+              if (on) const Icon(Icons.check_circle, size: 18, color: C.g700),
+            ]),
+            const SizedBox(height: 2),
+            Text(context.tr('look_${m}_sub'), style: T.inter(12, 500, C.muted)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// A small camera picture: grass, the pitch, and the score strip.
+class _CameraPic extends StatelessWidget {
+  final bool strip;
+  const _CameraPic({this.strip = true});
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF8FB8D8), Color(0xFF8FB8D8), Color(0xFF3F8F4A), Color(0xFF2E7A3C)],
+            stops: [0, 0.28, 0.3, 1],
+          ),
+        ),
+        child: Stack(children: [
+          Align(
+            alignment: const Alignment(0, 0.35),
+            child: Container(width: 10, height: 26, color: const Color(0xFFD8C79A)),
+          ),
+          const Align(
+            alignment: Alignment(0, 0.05),
+            child: Icon(Icons.sports_cricket, size: 18, color: Colors.white),
+          ),
+          if (strip)
+            Positioned(
+              left: 4,
+              right: 4,
+              bottom: 4,
+              child: Container(
+                height: 10,
+                decoration: BoxDecoration(color: C.g900, borderRadius: BorderRadius.circular(2)),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                alignment: Alignment.centerLeft,
+                child: Text('120/3', style: T.inter(7, 700, Colors.white)),
+              ),
+            ),
+        ]),
+      );
+}
+
+/// A small score screen: the club colour and a big score.
+class _ScorePic extends StatelessWidget {
+  final bool small;
+  const _ScorePic({this.small = false});
+  @override
+  Widget build(BuildContext context) => Container(
+        color: C.g900,
+        alignment: Alignment.center,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('120/3', style: T.inter(small ? 11 : 16, 800, Colors.white)),
+          Text('14.2 ov', style: T.inter(small ? 7 : 9, 500, const Color(0xFFBFE0D2))),
+        ]),
+      );
 }
 
 class _NoteField extends StatefulWidget {

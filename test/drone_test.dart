@@ -107,7 +107,12 @@ void main() {
     addTearDown(t.view.reset);
     final c = await setUp(t);
     await t.pumpWidget(app(CameraManageSheet(controller: c, onResend: () {})));
+    // Off by default: no "not connected" message until the scorer turns it on.
     expect(find.text('Drone'), findsOneWidget);
+    expect(find.text('Not connected yet'), findsNothing);
+    expect(find.text('Off. Turn on if a drone films today.'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('drone_toggle')));
+    await t.pump();
     expect(find.text('Not connected yet'), findsOneWidget);
     expect(find.byKey(const ValueKey('drone_cut')), findsNothing);
     c.active!.update({'studio': {'background': 'camera', 'output': 'sending', 'at': ago(1), 'drone': 'sending', 'drone_view': 'off'}});

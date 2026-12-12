@@ -1348,7 +1348,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
             AppMenuItem(value: 'scorecard', icon: Icons.table_chart_outlined, label: context.tr('scorecard')),
             AppMenuItem(
                 value: 'commentary', icon: Icons.subject, label: context.tr('commentary')),
-            AppMenuItem(value: 'link', icon: Icons.link, label: context.tr('share_link')),
+            AppMenuItem(value: 'link', icon: Icons.public, label: context.tr('web_score_link'), sub: context.tr('web_score_sub')),
             if (!streaming && _cam != null && !_camOn)
               AppMenuItem(
                 value: 'golive',
@@ -1370,8 +1370,15 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
                 }),
                 dividerAbove: true,
               ),
-            if (!streaming && _camOn)
-              AppMenuItem(value: 'fans', icon: Icons.forum_outlined, label: context.tr('fans_title')),
+            // The Facebook post's comments and polls: only when the live
+            // goes to Facebook, not on a website-only live.
+            if (!streaming && _camOn && (_cam?.active?.placeIds.isNotEmpty ?? false))
+              AppMenuItem(
+                value: 'fans',
+                icon: Icons.forum_outlined,
+                label: context.tr('fans_title'),
+                sub: context.tr('fans_menu_sub'),
+              ),
             AppMenuItem(
               value: 'shots',
               icon: Icons.explore_outlined,
