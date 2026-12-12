@@ -142,6 +142,21 @@ one fails and is tried again on its own while the others and the website
 stream go on). `TARGET_OVERRIDE=none` tests a live with no Facebook at all:
 `watch_<id>` must still be published.
 
+## Accounts (Facebook calls)
+
+The `accounts` container is the only part that calls Facebook's Graph API
+for the relay's work: making, checking and ending videos, reading viewers and
+comments, posting the first comment. Supabase queues each call in
+`fb_private.jobs`; the service takes them with `accounts_claim`, adds the
+page's token, calls Facebook and hands the answer back with `accounts_done`,
+and Supabase finishes the step.
+
+While the service is down for more than 30 s, Supabase makes the calls
+itself as before, so a stopped container never strands a live. Its log shows
+only calls Facebook refused:
+
+    docker logs --tail 50 cricket-relay-accounts
+
 ## Install or update (on the server)
 
 ```

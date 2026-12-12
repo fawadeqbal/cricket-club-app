@@ -17,11 +17,12 @@ random_hex() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 
 sudo mkdir -p "$DIR"
 sudo chown "$(id -u):$(id -g)" "$DIR"
-mkdir -p "$DIR/worker" "$DIR/studio"
+mkdir -p "$DIR/worker" "$DIR/studio" "$DIR/accounts"
 cp "$here/docker-compose.yml" "$DIR/"
 cp "$here/worker/Dockerfile" "$here/worker/relay.py" "$DIR/worker/"
 cp "$here/studio/Dockerfile" "$here/studio/package.json" "$here/studio/studio.js" "$DIR/studio/"
 cp "$here/../web_public/pub/strip.js" "$DIR/studio/"
+cp "$here/accounts/Dockerfile" "$here/accounts/accounts.js" "$DIR/accounts/"
 old_mtx=$(sha256sum "$DIR/mediamtx.yml" 2>/dev/null | cut -d' ' -f1 || true)
 sed "s/__PUBLIC_IP__/$PUBLIC_IP/" "$here/mediamtx.yml" > "$DIR/mediamtx.yml"
 new_mtx=$(sha256sum "$DIR/mediamtx.yml" | cut -d' ' -f1)
