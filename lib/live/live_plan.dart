@@ -229,8 +229,9 @@ class LivePlan extends ChangeNotifier {
         if (ids.contains(id)) id,
     ].take(maxPlaces).toList();
     // The club's main page, unless the club chose the website alone.
-    if (picked.isEmpty && pages.isNotEmpty && !(c?.websiteOnly ?? false))
+    if (picked.isEmpty && pages.isNotEmpty && !(c?.websiteOnly ?? false)) {
       picked = [pages.first.id];
+    }
     on = (setUp || studio) && canStream && (now || (c?.autoStart ?? true));
     loaded = true;
     changed();

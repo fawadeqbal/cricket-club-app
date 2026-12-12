@@ -161,8 +161,9 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
         final q = Uri.parse(back).queryParameters;
         final err = q['error'];
         if (err != null) {
-          if (err != 'cancelled' && mounted)
+          if (err != 'cancelled' && mounted) {
             _say(context.tr('fbl_login_failed', {'reason': err}));
+          }
         } else {
           await _pick(q['choice'] ?? '');
         }
