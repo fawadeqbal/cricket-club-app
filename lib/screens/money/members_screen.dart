@@ -479,6 +479,7 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
                   : 'member_added',
           {'name': m.name, 'amt': pkr(m.admissionFee)},
         )),
+        persist: false,
         action: SnackBarAction(
           label: translate(s.lang, 'view'),
           onPressed: () => nav.push(MaterialPageRoute(builder: (_) => MemberProfileScreen(memberId: m.id))),
