@@ -36,6 +36,10 @@ class Push extends ChangeNotifier {
   bool _started = false;
   bool available = false;
 
+  /// Done once [start] has finished (or found nothing to start).
+  final _ready = Completer<void>();
+  static const _kAsked = 'push.asked';
+
   /// Alerts allowed by the phone (Android 13 asks once). Null: not known yet.
   bool? allowed;
 
@@ -60,9 +64,18 @@ class Push extends ChangeNotifier {
   /// Once, at app start. Quietly does nothing on the web, in tests, or when
   /// Firebase isn't set up for this build.
   Future<void> start(String lang) async {
-    if (_started || kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
-    if (Platform.environment.containsKey('FLUTTER_TEST')) return; // widget tests
+    if (_started) return;
     _started = true;
+    try {
+      await _start(lang);
+    } finally {
+      if (!_ready.isCompleted) _ready.complete();
+    }
+  }
+
+  Future<void> _start(String lang) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return; // widget tests
     try {
       await _local.initialize(
         settings: const InitializationSettings(android: AndroidInitializationSettings(_icon)),
@@ -138,6 +151,26 @@ class Push extends ChangeNotifier {
       playSound: false,
       enableVibration: false,
     ));
+  }
+
+  /// With a club open: the first time on this phone, the phone's own
+  /// "Allow notifications?" comes up by itself; after that the inbox and
+  /// Notification settings offer it. Then this phone's token goes to the
+  /// server.
+  Future<void> askFirstTime() async {
+    try {
+      await _ready.future.timeout(const Duration(seconds: 20));
+    } catch (_) {}
+    if (!available) return;
+    if (allowed == false) {
+      final sp = await SharedPreferences.getInstance();
+      if (sp.getBool(_kAsked) != true) {
+        await sp.setBool(_kAsked, true);
+        await ask();
+        return;
+      }
+    }
+    await register();
   }
 
   /// The phone's own "Allow notifications?" (Android 13 and newer).

@@ -162,7 +162,8 @@ class AppState extends ChangeNotifier {
     stage = Stage.ready;
     notifyListeners();
     unawaited(NotificationCenter.instance.attach(this));
-    if (r is SupabaseRepository) unawaited(Push.instance.register());
+    // The first time on this phone the app asks to allow alerts.
+    if (r is SupabaseRepository) unawaited(Push.instance.askFirstTime());
     if (r is SupabaseRepository) {
       _backfillCards();
       _refreshInBackground();
