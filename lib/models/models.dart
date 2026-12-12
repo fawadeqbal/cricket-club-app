@@ -86,6 +86,9 @@ class Club {
 class PlanLimits {
   final String id;
   final int priceMonth, priceYear, trialDays;
+
+  /// Days Pro keeps working after it ends (set in the admin panel).
+  final int graceDays;
   final int? maxMembers, maxMatchesMonth, maxActiveTournaments, maxTournamentTeams;
   final bool exports, fundGoals, autoReminders, liveStream, playerStats, brackets;
   const PlanLimits({
@@ -93,6 +96,7 @@ class PlanLimits {
     this.priceMonth = 0,
     this.priceYear = 0,
     this.trialDays = 7,
+    this.graceDays = 3,
     this.maxMembers,
     this.maxMatchesMonth,
     this.maxActiveTournaments,
@@ -135,6 +139,7 @@ class PlanLimits {
         priceMonth: _i(j['price_month_pkr']),
         priceYear: _i(j['price_year_pkr']),
         trialDays: j['trial_days'] == null ? 7 : _i(j['trial_days']),
+        graceDays: j['grace_days'] == null ? 3 : _i(j['grace_days']),
         maxMembers: _n(j['max_members']),
         maxMatchesMonth: _n(j['max_matches_month']),
         maxActiveTournaments: _n(j['max_active_tournaments']),
@@ -151,6 +156,7 @@ class PlanLimits {
         'price_month_pkr': priceMonth,
         'price_year_pkr': priceYear,
         'trial_days': trialDays,
+        'grace_days': graceDays,
         'max_members': maxMembers,
         'max_matches_month': maxMatchesMonth,
         'max_active_tournaments': maxActiveTournaments,
@@ -246,6 +252,10 @@ class CodeError implements Exception {
 /// [days] of Pro with nothing to pay.
 class ProQuote {
   final String period, code, kind, promoKind, label;
+
+  /// Why the server picked another code than the one typed (an invited
+  /// club's invite discount was bigger), or ''.
+  final String note;
   final int list, discount, amount, days;
   const ProQuote({
     required this.period,
@@ -257,6 +267,7 @@ class ProQuote {
     this.promoKind = '',
     this.days = 0,
     this.label = '',
+    this.note = '',
   }) : amount = amount ?? list - discount;
   bool get freeDays => promoKind == 'days';
   bool get hasDiscount => discount > 0 && !freeDays;
@@ -270,6 +281,7 @@ class ProQuote {
         promoKind: _s(j['promo_kind']),
         days: _i(j['days']),
         label: _s(j['label']),
+        note: _s(j['note']),
       );
 }
 
@@ -299,6 +311,18 @@ class ReferralInfo {
   final bool on;
   final int rewardDays, discountPct, daysEarned;
   final List<InvitedClub> invited;
+
+  /// The club that invited this one ('' if none).
+  final String invitedBy;
+
+  /// The invite discount is waiting for this club's first payment.
+  final bool inviteDiscount;
+
+  /// No invite saved and no payment yet: an invite code can still be added.
+  final bool canAddInvite;
+
+  /// Rewards this club can still earn this year (null: server didn't say).
+  final int? rewardsLeft;
   const ReferralInfo({
     this.code = '',
     this.on = true,
@@ -306,6 +330,10 @@ class ReferralInfo {
     this.discountPct = 10,
     this.daysEarned = 0,
     this.invited = const [],
+    this.invitedBy = '',
+    this.inviteDiscount = false,
+    this.canAddInvite = false,
+    this.rewardsLeft,
   });
   factory ReferralInfo.fromJson(Map<String, dynamic> j) => ReferralInfo(
         code: _s(j['code']),
@@ -313,11 +341,33 @@ class ReferralInfo {
         rewardDays: _i(j['reward_days']),
         discountPct: _i(j['discount_pct']),
         daysEarned: _i(j['days_earned']),
+        invitedBy: _s(j['invited_by']),
+        inviteDiscount: j['invite_discount'] == true,
+        canAddInvite: j['can_add_invite'] == true,
+        rewardsLeft: j['rewards_left'] == null ? null : _i(j['rewards_left']),
         invited: [
           for (final x in (j['invited'] as List? ?? const []))
             if (x is Map)
               InvitedClub(name: _s(x['name']), at: _d(x['at']), paid: x['paid'] == true, days: _i(x['days'])),
         ],
+      );
+}
+
+/// What a code typed at sign-up is: an invite from another club
+/// ([kind] referral), a promo code for checkout (promo), a code to join a
+/// club (join). [club] names the club for referral and join.
+class SignupCode {
+  final String kind, code, club;
+  final int discountPct;
+  const SignupCode({required this.kind, required this.code, this.club = '', this.discountPct = 0});
+  bool get referral => kind == 'referral';
+  bool get promo => kind == 'promo';
+  bool get join => kind == 'join';
+  factory SignupCode.fromJson(Map<String, dynamic> j) => SignupCode(
+        kind: _s(j['kind']),
+        code: _s(j['code']),
+        club: _s(j['club']),
+        discountPct: _i(j['discount_pct']),
       );
 }
 

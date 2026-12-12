@@ -11,6 +11,7 @@ import '../../data/account_security.dart';
 import '../../data/app_state.dart';
 import '../../data/supabase_repository.dart';
 import '../../l10n/strings.dart';
+import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import '../more/backend_screen.dart';
@@ -674,18 +675,31 @@ class _ChooseClubScreenState extends State<ChooseClubScreen> {
 
   Future<void> _create() async {
     final s = context.read<AppState>();
-    final r = await showAppSheet<List<String>>(
+    final r = await showAppSheet<_NewClub>(
       context,
-      _CreateSheet(),
+      _CreateSheet(inviteCode: s.pendingInviteCode),
     );
-    if (r == null) return;
-    await _run(() => s.createClub(r[0], r[1], r[2]));
+    if (r == null || !mounted) return;
+    if (r.join != null) {
+      // A join code typed in the invite box: join that club instead.
+      code.text = r.join!;
+      return _join();
+    }
+    if (r.promo.isNotEmpty) await s.savePromo(r.promo);
+    String? note;
+    await _run(() async {
+      note = await s.createClub(r.name, r.city, r.owner, inviteCode: r.invite);
+    });
+    if (r.invite.isNotEmpty) s.setPendingInviteCode('');
+    if (note != null && mounted) {
+      toast(context, context.trr('su_invite_later', {'e': note!}));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final mail = SupabaseAuth.user?.email ?? '';
+    final mail = s.supabaseReady ? SupabaseAuth.user?.email ?? '' : '';
     return Scaffold(
       backgroundColor: C.ground,
       body: SafeArea(
@@ -704,6 +718,24 @@ class _ChooseClubScreenState extends State<ChooseClubScreen> {
                 context.tr('choose_club'),
                 Text(context.tr('signed_in_as', {'email': mail})),
               ),
+              if (s.pendingInviteCode.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                AppCard(
+                  color: C.dueCardBg,
+                  borderColor: C.dueCardLine,
+                  padding: const EdgeInsets.all(12),
+                  onTap: busy ? null : _create,
+                  child: Row(children: [
+                    const Icon(Icons.card_giftcard_rounded, color: C.dueFg, size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(context.tr('su_link_banner', {'c': s.pendingInviteCode}),
+                          style: T.inter(13, 500, C.dueFg)),
+                    ),
+                    const Icon(Icons.chevron_right, color: C.dueFg),
+                  ]),
+                ),
+              ],
               if (busy) const Padding(padding: EdgeInsets.only(top: 16), child: LinearProgressIndicator()),
               if (err != null) ...[const SizedBox(height: 16), _ErrorNote(err!)],
               if (s.myClubs.isNotEmpty) ...[
@@ -851,21 +883,135 @@ class _DetailsSheetState extends State<_DetailsSheet> {
       );
 }
 
-/// Club name, city and the owner's name for a new club.
+/// What the Create club sheet returns.
+class _NewClub {
+  final String name, city, owner;
+
+  /// An invite code from another club (checked), a promo code to keep for
+  /// checkout, or a club join code typed by mistake (join that club).
+  final String invite, promo;
+  final String? join;
+  const _NewClub(this.name, this.city, this.owner, {this.invite = '', this.promo = '', this.join});
+}
+
+/// Club name, city and the owner's name for a new club, and an optional
+/// invite code from the club that invited them. The code is checked when
+/// Apply is tapped, before the club is made, and the club can always be
+/// made without it.
 class _CreateSheet extends StatefulWidget {
+  final String inviteCode;
+  const _CreateSheet({this.inviteCode = ''});
   @override
   State<_CreateSheet> createState() => _CreateSheetState();
 }
 
 class _CreateSheetState extends State<_CreateSheet> {
   final c = [TextEditingController(), TextEditingController(), TextEditingController()];
+  final codeText = TextEditingController();
+  bool codeOpen = false, checking = false;
+  SignupCode? found;
+  String? codeError;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.inviteCode.isNotEmpty) {
+      codeOpen = true;
+      codeText.text = widget.inviteCode;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+    }
+  }
 
   @override
   void dispose() {
     for (final x in c) {
       x.dispose();
     }
+    codeText.dispose();
     super.dispose();
+  }
+
+  Future<void> _check() async {
+    final v = codeText.text.trim();
+    if (v.isEmpty) return;
+    setState(() {
+      checking = true;
+      codeError = null;
+      found = null;
+    });
+    try {
+      final r = await context.read<AppState>().checkSignupCode(v);
+      if (mounted) setState(() => found = r);
+    } catch (e) {
+      if (!mounted) return;
+      final text = e is CodeError ? e.message : context.trr('su_code_offline');
+      setState(() => codeError = text);
+    } finally {
+      if (mounted) setState(() => checking = false);
+    }
+  }
+
+  Future<void> _paste() async {
+    final d = await Clipboard.getData(Clipboard.kTextPlain);
+    final t = (d?.text ?? '').replaceAll(RegExp(r'\s'), '').toUpperCase();
+    if (t.isEmpty) return;
+    codeText.text = t.length > 20 ? t.substring(0, 20) : t;
+    await _check();
+  }
+
+  Future<void> _done() async {
+    // A code typed but not checked yet: check it first, and stay here if it
+    // needs a look (a join code, or a reason it doesn't work).
+    if (codeOpen && codeText.text.trim().isNotEmpty && found == null && codeError == null) {
+      await _check();
+      if (!mounted || found == null || found!.join) return;
+    }
+    final f = found;
+    final v = [for (final x in c) x.text.trim()];
+    Navigator.pop(
+      context,
+      _NewClub(v[0], v[1], v[2],
+          invite: f != null && f.referral ? f.code : '', promo: f != null && f.promo ? f.code : ''),
+    );
+  }
+
+  Widget _result() {
+    final f = found;
+    if (codeError != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(codeError!, style: T.inter(12.5, 500, C.danger)),
+      );
+    }
+    if (f == null) return const SizedBox.shrink();
+    if (f.join) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(context.tr('su_is_join'), style: T.inter(12.5, 500, C.danger)),
+          const SizedBox(height: 6),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(context, _NewClub('', '', '', join: f.code)),
+            child: Text(context.tr('su_join_instead', {'c': f.club})),
+          ),
+        ]),
+      );
+    }
+    final (title, body, ok) = f.referral
+        ? (context.tr('su_invited_by', {'c': f.club}), context.tr('su_invite_saved', {'p': f.discountPct}), true)
+        : (context.tr('su_is_promo', {'c': f.code}), context.tr('su_promo_saved'), false);
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+          color: ok ? C.paidBg : C.dueCardBg,
+          border: ok ? null : Border.all(color: C.dueCardLine),
+          borderRadius: BorderRadius.circular(10)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: T.inter(13, 700, ok ? C.paidFg : C.dueFg)),
+        Text(body, style: T.inter(12.5, 400, ok ? C.paidFg : C.dueFg)),
+      ]),
+    );
   }
 
   @override
@@ -881,21 +1027,71 @@ class _CreateSheetState extends State<_CreateSheet> {
             label: labels[i],
             child: TextField(
               controller: c[i],
-              autofocus: i == 0,
+              autofocus: i == 0 && widget.inviteCode.isEmpty,
               textCapitalization: TextCapitalization.words,
               textInputAction: i < 2 ? TextInputAction.next : TextInputAction.done,
             ),
           ),
           const SizedBox(height: 12),
         ],
-        const SizedBox(height: 8),
+        if (!codeOpen)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => setState(() => codeOpen = true),
+              icon: const Icon(Icons.card_giftcard_rounded, size: 18),
+              label: Text(context.tr('su_have_invite')),
+            ),
+          )
+        else ...[
+          FieldBlock(
+            label: context.tr('su_invite_label'),
+            child: Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: codeText,
+                  autofocus: widget.inviteCode.isEmpty,
+                  textCapitalization: TextCapitalization.characters,
+                  textInputAction: TextInputAction.go,
+                  onChanged: (_) {
+                    if (found != null || codeError != null) {
+                      setState(() {
+                        found = null;
+                        codeError = null;
+                      });
+                    }
+                  },
+                  onSubmitted: (_) => _check(),
+                  style: T.grotesk(16, 600, C.ink).copyWith(letterSpacing: 1.2),
+                  decoration: InputDecoration(
+                    hintText: context.tr('su_invite_hint'),
+                    suffixIcon: found != null && found!.referral
+                        ? const Icon(Icons.check_circle, color: C.success)
+                        : IconButton(
+                            tooltip: context.tr('su_paste'),
+                            icon: const Icon(Icons.content_paste_rounded),
+                            onPressed: checking ? null : _paste,
+                          ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: checking ? null : _check,
+                child: checking
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : Text(context.tr('code_apply')),
+              ),
+            ]),
+          ),
+          _result(),
+        ],
+        const SizedBox(height: 16),
         ListenableBuilder(
-          listenable: Listenable.merge(c),
+          listenable: Listenable.merge([...c, codeText]),
           builder: (context, _) => FilledButton(
             style: _bigButton(),
-            onPressed: c[0].text.trim().isEmpty || c[2].text.trim().isEmpty
-                ? null
-                : () => Navigator.pop(context, [for (final x in c) x.text.trim()]),
+            onPressed: c[0].text.trim().isEmpty || c[2].text.trim().isEmpty || checking ? null : _done,
             child: Text(context.trr('create_club')),
           ),
         ),

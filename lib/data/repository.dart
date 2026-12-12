@@ -293,6 +293,11 @@ abstract class Repository {
   /// rewards, admin changes), newest first.
   Future<List<BillingEvent>> loadBillingHistory() async => const [];
 
+  /// Saves the club that invited this one, from its invite code. Throws
+  /// with a message to show when the code can't be used.
+  Future<SignupCode> setClubReferrer(String code) async =>
+      throw UnsupportedError('Codes need the club to be online.');
+
   /// The club's invite code and the clubs that used it. Null offline.
   Future<ReferralInfo?> loadReferrals() async => null;
 
