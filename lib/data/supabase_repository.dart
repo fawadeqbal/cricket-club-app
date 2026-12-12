@@ -538,7 +538,7 @@ class SupabaseRepository extends Repository {
       'id, token, match_id, destination_id, title, state, camera, camera_seen_at, relay, live_since, '
       'stop_requested, ended_at, created_at, overlay_seq, show_strip, show_popups, auto, end_at, fans, '
       'on_air_at, background, studio, note, director, director_name, director_seen_at, secure, approval, join_until, '
-      'extra_destinations, lives, post, '
+      'extra_destinations, lives, post, drone_show, drone_until, '
       'poll:overlay->poll, dest:live_destinations(kind, name)';
 
   @override
@@ -562,6 +562,12 @@ class SupabaseRepository extends Repository {
 
   @override
   Future<void> cameraRetry(String id) => db.rpc('camera_retry', params: {'p_camera': id});
+
+  @override
+  Future<Map<String, dynamic>?> droneAddress(String id) async {
+    final r = await db.rpc('drone_address', params: {'p_camera': id});
+    return r is Map ? Map<String, dynamic>.from(r) : null;
+  }
 
   @override
   Future<Map<String, dynamic>?> loadCameraLink(String matchId) async => await db
