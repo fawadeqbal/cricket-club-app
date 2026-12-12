@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../data/app_state.dart';
 import '../models/models.dart';
 import '../l10n/strings.dart';
+import '../services/deep_links.dart';
 import '../widgets/touch.dart';
 import 'home/home_screen.dart';
 import 'matches/matches_screen.dart';
@@ -15,6 +16,7 @@ import 'money/add_entry_screen.dart';
 import 'money/ledger_screen.dart';
 import 'more/more_screen.dart';
 import 'more/security_screen.dart';
+import 'open_target.dart';
 import 'tournaments/tournaments_screen.dart';
 
 /// Bottom navigation with five tabs: Home, Money, Matches, Tournaments, More.
@@ -54,6 +56,22 @@ class _ShellState extends State<Shell> {
   void initState() {
     super.initState();
     if (_shortcutsOn) _shortcuts.initialize(_onShortcut);
+    DeepLinks.instance.pending.addListener(_onLink);
+    _onLink();
+  }
+
+  // ------------------------------------------------- links and push taps
+
+  /// A link or a tapped alert waiting to open. Taken once, after this frame,
+  /// on top of whatever screen is showing.
+  void _onLink() {
+    final t = DeepLinks.instance.pending.value;
+    if (t == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || DeepLinks.instance.pending.value != t) return;
+      DeepLinks.instance.pending.value = null;
+      openTarget(context, t);
+    });
   }
 
   static bool get _shortcutsOn => Platform.isAndroid && !Platform.environment.containsKey('FLUTTER_TEST');
@@ -89,6 +107,7 @@ class _ShellState extends State<Shell> {
 
   @override
   void dispose() {
+    DeepLinks.instance.pending.removeListener(_onLink);
     for (final c in _scroll) {
       c.dispose();
     }

@@ -51,12 +51,7 @@ class HomeScreen extends StatelessWidget {
           Expanded(child: Text(s.club.name, overflow: TextOverflow.ellipsis)),
         ]),
         actions: [
-          IconButton(
-            tooltip: context.tr('notifications'),
-            icon: const Icon(Icons.notifications_outlined),
-            onPressed: () => Navigator.push(
-                context, MaterialPageRoute(builder: (_) => const NotificationsScreen())),
-          ),
+          const NotificationBell(),
         ],
       ),
       floatingActionButton: AutoFab(

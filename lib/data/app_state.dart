@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide Snapshot;
 
+import '../services/notifications.dart';
+import '../services/push.dart';
 import '../config/env.dart';
 import '../l10n/strings.dart' show translate;
 import '../live/sponsors.dart';
@@ -92,6 +94,7 @@ class AppState extends ChangeNotifier {
     );
     final p = await SharedPreferences.getInstance();
     lang = p.getString('lang') ?? 'en';
+    unawaited(Push.instance.start(lang));
     signInAlertsOn = p.getBool('signin_alerts') ?? true;
     await Env.load();
     try {
@@ -149,6 +152,8 @@ class AppState extends ChangeNotifier {
     }
     stage = Stage.ready;
     notifyListeners();
+    unawaited(NotificationCenter.instance.attach(this));
+    if (r is SupabaseRepository) unawaited(Push.instance.register());
     if (r is SupabaseRepository) {
       _backfillCards();
       _refreshInBackground();
@@ -338,7 +343,9 @@ class AppState extends ChangeNotifier {
     _beat?.cancel();
     _beat = null;
     signInAlerts = const [];
+    unawaited(NotificationCenter.instance.detach());
     if (supabaseReady && SupabaseAuth.user != null) {
+      if (!signedOutElsewhere) await Push.instance.unregister();
       if (!signedOutElsewhere) {
         try {
           await security?.noteSignOut().timeout(const Duration(seconds: 5));
@@ -439,6 +446,7 @@ class AppState extends ChangeNotifier {
     lang = l;
     final p = await SharedPreferences.getInstance();
     await p.setString('lang', l);
+    unawaited(Push.instance.makeChannels(l));
     notifyListeners();
   }
 

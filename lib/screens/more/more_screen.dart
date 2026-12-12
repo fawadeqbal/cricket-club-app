@@ -26,6 +26,7 @@ import 'exports_screen.dart';
 import 'facebook_live_screen.dart';
 import 'invite_screen.dart';
 import 'pro_screen.dart';
+import 'notification_settings_screen.dart';
 import 'security_screen.dart';
 
 class MoreScreen extends StatelessWidget {
@@ -188,6 +189,13 @@ class MoreScreen extends StatelessWidget {
               trailing: const Icon(Icons.chevron_right, color: C.muted),
               onTap: () => open(const SecurityScreen()),
             ),
+          ListRow(
+            leading: const IconCircle(Icons.notifications_outlined),
+            title: context.tr('nt_settings'),
+            subtitle: context.tr('nt_inbox_note_short'),
+            trailing: const Icon(Icons.chevron_right, color: C.muted),
+            onTap: () => open(const NotificationSettingsScreen()),
+          ),
           ListRow(leading: const IconCircle(Icons.download_outlined), title: context.tr('exports'),
               onTap: () => open(const ExportsScreen())),
           if (!Env.fromBuild)

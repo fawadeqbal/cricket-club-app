@@ -108,7 +108,11 @@ jobs:
             --build-name=${{ env.APP_VERSION }} \
             --dart-define=APP_VERSION=${{ env.APP_VERSION }} \
             --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL || vars.SUPABASE_URL || 'https://anyrtgkbfhvmkgavyamw.supabase.co' }} \
-            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || 'sb_publishable_3KkDPIyl2xNjgRjXmziLzg_2jvMMtvT' }}
+            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || 'sb_publishable_3KkDPIyl2xNjgRjXmziLzg_2jvMMtvT' }} \
+            --dart-define=FIREBASE_API_KEY=${{ vars.FIREBASE_API_KEY }} \
+            --dart-define=FIREBASE_APP_ID=${{ vars.FIREBASE_APP_ID }} \
+            --dart-define=FIREBASE_SENDER_ID=${{ vars.FIREBASE_SENDER_ID }} \
+            --dart-define=FIREBASE_PROJECT_ID=${{ vars.FIREBASE_PROJECT_ID }}
           cp build/app/outputs/flutter-apk/app-release.apk cricket-club-manager.apk
 
       # The same build as an Android App Bundle, the file Google Play takes.
@@ -120,7 +124,11 @@ jobs:
             --build-name=${{ env.APP_VERSION }} \
             --dart-define=APP_VERSION=${{ env.APP_VERSION }} \
             --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL || vars.SUPABASE_URL || 'https://anyrtgkbfhvmkgavyamw.supabase.co' }} \
-            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || 'sb_publishable_3KkDPIyl2xNjgRjXmziLzg_2jvMMtvT' }}
+            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || 'sb_publishable_3KkDPIyl2xNjgRjXmziLzg_2jvMMtvT' }} \
+            --dart-define=FIREBASE_API_KEY=${{ vars.FIREBASE_API_KEY }} \
+            --dart-define=FIREBASE_APP_ID=${{ vars.FIREBASE_APP_ID }} \
+            --dart-define=FIREBASE_SENDER_ID=${{ vars.FIREBASE_SENDER_ID }} \
+            --dart-define=FIREBASE_PROJECT_ID=${{ vars.FIREBASE_PROJECT_ID }}
           cp build/app/outputs/bundle/release/app-release.aab cricket-club-manager.aab
 
       # Google Play rejects new apps and updates below this target (Android 16

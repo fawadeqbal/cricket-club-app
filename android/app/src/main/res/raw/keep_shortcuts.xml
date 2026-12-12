@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The app icon shortcut icons are named only from Dart, so keep them if resource shrinking is ever turned on. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_shortcut_add,@drawable/ic_shortcut_live,@drawable/ic_shortcut_match" />
+    tools:keep="@drawable/ic_shortcut_add,@drawable/ic_shortcut_live,@drawable/ic_shortcut_match,@drawable/ic_stat_notify" />

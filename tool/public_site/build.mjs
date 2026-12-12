@@ -162,6 +162,9 @@ const SITE_VER = createHash('sha1')
   const fill = (html) => html.replace(/__[A-Z_]+__/g, (k) => (k in vals ? vals[k] : k));
   cpSync(join(siteSrc, 'img'), join(site, 'img'), { recursive: true });
   for (const f of ['site.css', 'site.js']) cpSync(join(siteSrc, f), join(site, f));
+  // Android App Links: lets shared /m/, /t/ and /invite/ links open the app
+  // (the release key's fingerprint; see AndroidManifest.xml).
+  cpSync(join(siteSrc, '.well-known'), join(site, '.well-known'), { recursive: true });
   cpSync(join(root, 'web/favicon.png'), join(site, 'favicon.png'));
   // Every page is web_site/<path>/index.html. A page that starts with a
   // <!--page {...}--> settings line gets the shared layout and plan values.
