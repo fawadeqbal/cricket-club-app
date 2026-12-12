@@ -212,6 +212,8 @@ export interface Plan {
   priceMonth: number;
   priceYear: number;
   trialDays: number;
+  /** Days Pro keeps working after it ends (Pro only). */
+  graceDays: number;
   maxMembers: number | null;
   maxMatchesMonth: number | null;
   maxActiveTournaments: number | null;

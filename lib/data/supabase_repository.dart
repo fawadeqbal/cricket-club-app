@@ -741,6 +741,14 @@ class SupabaseRepository extends Repository {
   }
 
   @override
+  Future<SignupCode> setClubReferrer(String code) async {
+    final r = Map<String, dynamic>.from(
+        await db.rpc('set_club_referrer', params: {'p_club': clubId, 'p_code': code.trim()}) as Map);
+    if (r['error'] != null) throw CodeError('${r['error']}');
+    return SignupCode.fromJson(r);
+  }
+
+  @override
   Future<ReferralInfo?> loadReferrals() async {
     final r = await db.rpc('club_referrals', params: {'p_club': clubId});
     return r == null ? null : ReferralInfo.fromJson(Map<String, dynamic>.from(r as Map));
@@ -1017,6 +1025,14 @@ class SupabaseAuth {
     final id = await _db.rpc('create_club',
         params: {'p_name': name, 'p_city': city, 'p_owner_name': ownerName});
     return id as String;
+  }
+
+  /// What a code typed while making a club is (see [SignupCode]). Throws
+  /// [CodeError] with a message to show when it is no code at all.
+  static Future<SignupCode> checkSignupCode(String code) async {
+    final r = Map<String, dynamic>.from(await _db.rpc('check_signup_code', params: {'p_code': code.trim()}) as Map);
+    if (r['error'] != null) throw CodeError('${r['error']}');
+    return SignupCode.fromJson(r);
   }
 
   static Future<String> joinClub(String code, String name, String phone) async {

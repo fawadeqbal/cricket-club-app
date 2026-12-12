@@ -287,11 +287,13 @@ class _ProCheckoutScreenState extends State<ProCheckoutScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.code.isNotEmpty) {
-      codeText.text = widget.code;
+    // A code passed in, or a promo code typed when the club was made.
+    final start = widget.code.isNotEmpty ? widget.code : context.read<AppState>().savedPromo;
+    if (start.isNotEmpty) {
+      codeText.text = start;
       codeOpen = true;
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _quote(widget.code));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _quote(start));
   }
 
   @override
@@ -347,6 +349,7 @@ class _ProCheckoutScreenState extends State<ProCheckoutScreen> {
     setState(() => busy = true);
     try {
       await s.redeemPromoDays(code);
+      await s.savePromo('');
       if (!mounted) return;
       toast(context, context.trr('code_days_on'));
       Navigator.pop(context);
@@ -388,6 +391,7 @@ class _ProCheckoutScreenState extends State<ProCheckoutScreen> {
         receiptExt: receiptExt,
         code: code,
       );
+      await s.savePromo('');
       if (!mounted) return;
       Navigator.pop(context);
     } catch (e) {
@@ -583,6 +587,7 @@ class _ProCheckoutScreenState extends State<ProCheckoutScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(q.code, style: T.inter(14, 700, C.paidFg)),
                 Text(q.label, style: T.inter(12.5, 400, C.paidFg)),
+                if (q.note.isNotEmpty) Text(q.note, style: T.inter(12, 500, C.paidFg)),
               ]),
             ),
             if (code.isNotEmpty)
@@ -596,8 +601,8 @@ class _ProCheckoutScreenState extends State<ProCheckoutScreen> {
                 },
               ),
           ]),
-        )
-      else if (!codeOpen)
+        ),
+      if (code.isEmpty && !codeOpen)
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: TextButton.icon(
@@ -1055,6 +1060,13 @@ class CurrentPlanCard extends StatelessWidget {
   final List<Widget> actions;
   const CurrentPlanCard({super.key, this.period, this.actions = const []});
 
+  // Green when all is well, amber when it ends soon, red in the grace days,
+  // grey when Pro is off.
+  static const _green = [C.g900, C.g700];
+  static const _amber = [Color(0xFF5C3A00), Color(0xFF8A5200)];
+  static const _red = [Color(0xFF6B1414), Color(0xFFA61E1E)];
+  static const _grey = [Color(0xFF2C3833), Color(0xFF43534D)];
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
@@ -1062,10 +1074,17 @@ class CurrentPlanCard extends StatelessWidget {
     final now = DateTime.now();
     final lastPaid = s.payments.where((p) => p.approved).firstOrNull;
     final per = period ?? lastPaid?.period;
+    final alert = s.planAlert;
     String tag, title, line;
     double? done;
+    var colors = _green;
+    final perTag = per == 'month'
+        ? 'PRO · ${context.tr('pay_monthly').toUpperCase()}'
+        : per == 'year'
+            ? 'PRO · ${context.tr('pay_yearly').toUpperCase()}'
+            : 'PRO';
     if (c.paidPro) {
-      tag = per == 'month' ? 'PRO · ${context.tr('pay_monthly').toUpperCase()}' : per == 'year' ? 'PRO · ${context.tr('pay_yearly').toUpperCase()}' : 'PRO';
+      tag = perTag;
       if (c.planExpiresAt == null) {
         title = context.tr('pro_active');
         line = '';
@@ -1073,37 +1092,60 @@ class CurrentPlanCard extends StatelessWidget {
         final end = c.planExpiresAt!;
         final left = end.difference(now).inDays + 1;
         final len = per == 'month' ? 31 : 365;
-        title = context.tr('cp_until', {'d': _date.format(end)});
-        line = context.tr('cp_days_left', {'n': left});
         done = (1 - left / len).clamp(0.02, 1).toDouble();
+        if (alert?.kind == PlanAlertKind.proEnding) {
+          colors = _amber;
+          title = context.tr('cp_ends', {'d': _date.format(end)});
+          line = context.tr('cp_ending_line', {'n': alert!.days, 'd': DateFormat('d MMM').format(end)});
+        } else {
+          title = context.tr('cp_until', {'d': _date.format(end)});
+          line = '${context.tr('cp_days_left', {'n': left})} · ${context.tr('cp_no_auto')}';
+        }
       }
+    } else if (s.keptForReview) {
+      tag = perTag;
+      title = context.tr('cp_ended', {'d': _date.format(c.planExpiresAt!)});
+      line = context.tr('cp_kept_review');
+    } else if (s.graceUntil != null) {
+      colors = _red;
+      tag = 'PRO · ${context.tr('cp_overdue').toUpperCase()}';
+      title = context.tr('cp_ended', {'d': _date.format(c.planExpiresAt!)});
+      line = context.tr('cp_grace_line', {'d': _date.format(s.graceUntil!)});
     } else if (c.inTrial) {
       final end = c.trialEndsAt!;
       final left = end.difference(now).inDays + 1;
       tag = context.tr('cp_trial').toUpperCase();
       title = context.tr('cp_trial_ends', {'d': _date.format(end)});
-      line = context.tr('cp_days_left', {'n': left});
       done = (1 - left / s.proPlan.trialDays.clamp(1, 90)).clamp(0.02, 1).toDouble();
+      if (alert?.kind == PlanAlertKind.trialEnding) {
+        colors = _amber;
+        line = context.tr('cp_trial_ending_line', {'n': alert!.days});
+      } else {
+        line = context.tr('cp_days_left', {'n': left});
+      }
     } else {
+      colors = _grey;
       tag = 'FREE';
-      title = context.tr('cp_free');
-      line = c.planExpiresAt != null
-          ? context.tr('pro_expired', {'d': _date.format(c.planExpiresAt!)})
-          : c.trialUsed
-              ? context.tr('pro_trial_ended')
-              : context.tr('cp_free_sub');
+      if (c.planExpiresAt != null) {
+        title = context.tr('cp_ended', {'d': _date.format(c.planExpiresAt!)});
+        line = context.tr('cp_ended_line');
+      } else {
+        title = context.tr('cp_free');
+        line = c.trialUsed ? context.tr('pro_trial_ended') : context.tr('cp_free_sub_trial', {'n': s.proPlan.trialDays});
+      }
     }
+    final on = s.isPro;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [C.g900, C.g700]),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           _ProPill(tag),
           const Spacer(),
-          Text(context.tr(c.isPro ? 'cp_active' : 'cp_inactive'), style: T.inter(12, 500, C.tabInactive)),
+          Text(context.tr(on ? 'cp_active' : 'cp_inactive'), style: T.inter(12, 500, C.tabInactive)),
         ]),
         const SizedBox(height: 10),
         Text(title, style: T.grotesk(21, 700, Colors.white)),
@@ -1117,7 +1159,7 @@ class CurrentPlanCard extends StatelessWidget {
         ],
         if (line.isNotEmpty) ...[
           const SizedBox(height: 6),
-          Text(line, style: T.inter(12.5, 400, C.tabInactive)),
+          Text(line, style: T.inter(12.5, 400, const Color(0xE6FFFFFF))),
         ],
         if (actions.isNotEmpty) ...[
           const SizedBox(height: 12),

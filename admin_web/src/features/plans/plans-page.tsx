@@ -89,6 +89,11 @@ function PlanCard({ plan }: { plan: Plan }) {
             <Field label="Trial days">
               <Input type="number" min={0} max={90} value={v.trialDays} onChange={(e) => set({ trialDays: Number(e.target.value) })} />
             </Field>
+            {plan.id === "pro" && (
+              <Field label="Grace days after Pro ends">
+                <Input type="number" min={0} max={14} value={v.graceDays} onChange={(e) => set({ graceDays: Number(e.target.value) })} />
+              </Field>
+            )}
           </div>
         ) : (
           <div className="flex items-end gap-6">
@@ -96,7 +101,7 @@ function PlanCard({ plan }: { plan: Plan }) {
               <p className="text-3xl font-semibold tracking-tight text-text tabular">{plan.priceMonth ? format.pkr(plan.priceMonth) : "Free"}</p>
               {plan.priceMonth > 0 && <p className="text-xs text-muted">a month · {format.pkr(plan.priceYear)} a year</p>}
             </div>
-            {plan.id === "pro" && <p className="pb-1 text-xs text-muted">{plan.trialDays}-day free trial</p>}
+            {plan.id === "pro" && <p className="pb-1 text-xs text-muted">{plan.trialDays}-day free trial · Pro keeps working {plan.graceDays} days after it ends</p>}
           </div>
         )}
         <div>
