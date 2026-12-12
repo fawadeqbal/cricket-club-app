@@ -66,7 +66,7 @@ export const WORDS = {
     how: 'How it works', features: 'Features', pricing: 'Pricing', help: 'Help', download: 'Download', dlLong: 'Download for Android',
     otherLabel: '<span class="ur-t">اردو</span>', otherLang: 'ur', menu: 'Menu', skip: 'Skip to content',
     product: 'Product', helpH: 'Help', legal: 'Legal', install: 'Install guide', contact: 'Contact us',
-    privacy: 'Privacy policy', del: 'Delete your data', admin: 'Admin sign in', language: 'Language',
+    privacy: 'Privacy policy', terms: 'Terms of service', del: 'Delete your data', admin: 'Admin sign in', language: 'Language',
     blurb: 'Live cricket scoring, club money and tournaments for cricket clubs in Pakistan. In English and Urdu.',
     copy: '© 2026 CodeCrood. Club Manager is an app by CodeCrood, run by Fawad Iqbal, Totalai, District Buner, Pakistan.',
     unlimited: 'Unlimited', yes: 'Included', no: 'Not included', apps: 'Cricket apps', home: 'Home',
@@ -76,7 +76,7 @@ export const WORDS = {
     how: 'کیسے کام کرتی ہے', features: 'فیچرز', pricing: 'قیمتیں', help: 'مدد', download: 'ڈاؤن لوڈ', dlLong: 'اینڈرائیڈ کے لیے ڈاؤن لوڈ کریں',
     otherLabel: 'English', otherLang: 'en', menu: 'مینو', skip: 'مواد پر جائیں',
     product: 'ایپ', helpH: 'مدد', legal: 'قانونی', install: 'انسٹال کرنے کا طریقہ', contact: 'ہم سے رابطہ',
-    privacy: 'پرائیویسی پالیسی', del: 'اپنا ڈیٹا ڈیلیٹ کریں', admin: 'ایڈمن سائن اِن', language: 'زبان',
+    privacy: 'پرائیویسی پالیسی', terms: 'شرائط و ضوابط', del: 'اپنا ڈیٹا ڈیلیٹ کریں', admin: 'ایڈمن سائن اِن', language: 'زبان',
     blurb: 'پاکستان کے کرکٹ کلبوں کے لیے لائیو اسکورنگ، کلب کا حساب اور ٹورنامنٹ۔ اردو اور انگریزی میں۔',
     copy: '<span class="ltr">Club Manager</span>، <span class="ltr">CodeCrood</span> کی ایپ ہے، جسے فواد اقبال ٹوٹالئی، ضلع بونیر، پاکستان سے چلاتے ہیں۔ <span class="ltr">© 2026 CodeCrood</span>',
     unlimited: 'لامحدود', yes: 'شامل', no: 'شامل نہیں', apps: 'کرکٹ ایپس', home: 'ہوم',
@@ -137,7 +137,7 @@ function footer(lang, have) {
 <div><h2 class="foot-h">${t.product}</h2><ul><li><a href="${h('how')}">${t.how}</a></li><li><a href="${h('features')}">${t.features}</a></li><li><a href="${h('pricing')}">${t.pricing}</a></li><li><a href="download/" data-b="footer">${t.download}</a></li></ul></div>
 <div><h2 class="foot-h">${t.apps}</h2><ul>${LANDING.map((l) => `<li><a href="${p}${l.slug}/">${l[lang].nav}</a></li>`).join('')}</ul></div>
 <div><h2 class="foot-h">${t.helpH}</h2><ul><li><a href="${h('help')}">${t.help}</a></li><li><a href="${h('help')}#install">${t.install}</a></li><li><a href="${h('help')}#contact">${t.contact}</a></li><li><a href="guides/">${t.guides}</a></li><li><a href="guides/net-run-rate/">${t.nrr}</a></li></ul></div>
-<div><h2 class="foot-h">${t.legal}</h2><ul><li><a href="privacy/">${t.privacy}</a></li><li><a href="delete-data/">${t.del}</a></li><li><a href="admin/">${t.admin}</a></li></ul></div>
+<div><h2 class="foot-h">${t.legal}</h2><ul><li><a href="privacy/">${t.privacy}</a></li><li><a href="terms/">${t.terms}</a></li><li><a href="delete-data/">${t.del}</a></li><li><a href="admin/">${t.admin}</a></li></ul></div>
 </div>
 <div class="foot-bottom"><span>${t.copy}</span><nav class="langs" aria-label="${t.language}"><a href="./" lang="en"${lang === 'en' ? ' aria-current="true"' : ''}>English</a><a href="ur/" lang="ur"${lang === 'ur' ? ' aria-current="true"' : ''}><span class="ur-t">اردو</span></a></nav></div>
 </div>
