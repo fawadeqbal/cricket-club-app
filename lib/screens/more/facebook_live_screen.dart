@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -26,6 +27,9 @@ import '../matches/live_destinations.dart'
         audienceLabel,
         destinationTitle,
         groupByAccount,
+        LoginState,
+        loginEnds,
+        loginState,
         pickAudience;
 import '../matches/live_setup_card.dart' show FbPublicTipSheet;
 import '../../widgets/touch.dart' show withTick;
@@ -65,6 +69,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
   bool failed = false;
   bool _busy = false; // Facebook Login is open, or the picks are saving
   Timer? _poll;
+  Map<String, DateTime> _logins = {}; // when each account's login ends
 
   Repository? get repo => context.read<AppState>().repo;
 
@@ -91,6 +96,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
       setState(() => s = LiveSettings());
       return;
     }
+    final clubId = context.read<AppState>().club.id;
     try {
       final settings = await LiveSettings.load(repo: r);
       var row = await r.loadClubLive();
@@ -105,10 +111,20 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
       if (row == null && first != null) {
         row = await r.saveClubLive({'destination_id': first.id});
       }
+      final logins = <String, DateTime>{};
+      try {
+        for (final a in await r.liveAccounts(clubId)) {
+          final t = DateTime.tryParse('${a['login_ends'] ?? ''}');
+          if (t != null) logins['${a['account_id']}'] = t.toLocal();
+        }
+      } catch (e) {
+        debugPrint('live accounts load failed: $e');
+      }
       if (!mounted) return;
       setState(() {
         s = settings;
         _web = web;
+        _logins = logins;
         // No row yet: the club's defaults, saved on the first change.
         cl = row == null ? ClubLive() : ClubLive.fromRow(row);
         failed = false;
@@ -419,6 +435,8 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
   /// and pages.
   Widget _accountCard(FbAccountGroup g, LiveDestination? def) {
     final known = g.key.isNotEmpty;
+    final ends = loginEnds(g, _logins);
+    final login = loginState(ends, DateTime.now());
     return AppCard(
       padding: EdgeInsets.zero,
       child: Column(
@@ -449,6 +467,11 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
                         context.tr('fbl_account_sub', {'n': g.items.length}),
                         style: T.sub,
                       ),
+                      if (ends != null && login == LoginState.ok)
+                        Text(
+                          context.tr('fbl_login_ends', {'date': DateFormat('d MMM y').format(ends)}),
+                          style: T.sub,
+                        ),
                     ],
                   ),
                 ),
@@ -475,6 +498,28 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
               ],
             ),
           ),
+          if (ends != null && login != LoginState.ok)
+            Container(
+              key: ValueKey('login_${g.key}'),
+              color: login == LoginState.over ? C.overBg : C.dueBg,
+              padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+              child: Row(children: [
+                Icon(Icons.schedule, size: 18, color: login == LoginState.over ? C.overFg : C.dueFg),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    login == LoginState.over
+                        ? context.tr('fbl_login_over')
+                        : context.tr('fbl_login_soon', {'date': DateFormat('d MMM').format(ends)}),
+                    style: T.inter(13, 600, login == LoginState.over ? C.overFg : C.dueFg),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _busy ? null : () => _connect(),
+                  child: Text(context.tr('fbl_reconnect')),
+                ),
+              ]),
+            ),
           const Divider(height: 1, color: C.line),
           for (final (i, x) in g.items.indexed) ...[
             if (i > 0) const Divider(height: 1, indent: 66, color: C.line),

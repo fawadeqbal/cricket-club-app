@@ -195,6 +195,10 @@ abstract class Repository {
   /// Whether the relay's studio holds the streams (relay_private.config.studio).
   Future<bool> cameraStudio() async => false;
 
+  /// The club's connected accounts (Facebook for now): {provider,
+  /// account_id, name, places, login_ends}. Empty where there is no server.
+  Future<List<Map<String, dynamic>>> liveAccounts(String clubId) async => const [];
+
   /// The club's Facebook live setup (club_live): default page, what happens
   /// when a match starts and ends, and the club camera link. Null when none
   /// is saved yet, or this storage can't hold it.

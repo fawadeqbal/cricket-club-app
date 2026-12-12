@@ -219,7 +219,7 @@ void main() {
     final ok = requirePro(ctx, 'live_stream');
     await t.pumpAndSettle();
     expect(find.byType(ProFeatureSheet), findsOneWidget);
-    expect(find.text('Go live on Facebook'), findsOneWidget);
+    expect(find.text('Go live'), findsOneWidget);
     await t.tap(find.text('Start 7-day free trial'));
     await t.pumpAndSettle();
     expect(await ok, isTrue);

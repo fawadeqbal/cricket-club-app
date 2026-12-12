@@ -36,6 +36,12 @@ class FakeCameraDb extends LocalRepository {
   @override
   Future<bool> cameraStudio() async => studio;
 
+  /// The club's connected accounts and when each login ends (live_accounts).
+  List<Map<String, dynamic>> logins = [];
+
+  @override
+  Future<List<Map<String, dynamic>>> liveAccounts(String clubId) async => logins;
+
   // Facebook Login: what the server keeps aside for the owner to pick from.
   Map<String, dynamic> fbOptions = {
     'state': 'ok',

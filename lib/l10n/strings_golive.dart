@@ -101,7 +101,7 @@ const Map<String, Map<String, String>> goLiveStrings = {
     'gl_sheet_sub': 'The score so far goes on the strip straight away.',
     'gl_go_now': 'Go live now',
     'gl_failed': 'Couldn\'t go live. Check the internet and try again.',
-    'gl_start_failed': 'The match started, but Facebook didn\'t. Use Go live on Facebook in the match menu.',
+    'gl_start_failed': 'The match started, but the live didn\'t. Use Go live in the match menu.',
     // Each place while live
     'gl_st_waiting': 'Waiting for the camera picture…',
     'gl_st_making': 'Making the post…',
@@ -228,7 +228,7 @@ const Map<String, Map<String, String>> goLiveStrings = {
     'gl_sheet_sub': 'اب تک کا اسکور فوراً پٹی پر آ جائے گا۔',
     'gl_go_now': 'ابھی لائیو کریں',
     'gl_failed': 'لائیو نہیں ہو سکا۔ انٹرنیٹ چیک کر کے دوبارہ کوشش کریں۔',
-    'gl_start_failed': 'میچ شروع ہو گیا، فیس بک نہیں۔ میچ مینو میں فیس بک پر لائیو استعمال کریں۔',
+    'gl_start_failed': 'میچ شروع ہو گیا، لائیو نہیں۔ میچ مینو میں لائیو کریں استعمال کریں۔',
     'gl_st_waiting': 'کیمرے کی تصویر کا انتظار…',
     'gl_st_making': 'پوسٹ بن رہی ہے…',
     'gl_st_made': 'پوسٹ بن گئی · {aud}',
