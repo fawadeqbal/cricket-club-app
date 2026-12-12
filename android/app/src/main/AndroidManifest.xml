@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Push alerts (Android 13 and newer ask once, from the inbox's "Turn on" card) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <application
@@ -31,7 +33,37 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Shared links open the app on phones that have it (Android App
+                 Links, verified by web_site/.well-known/assetlinks.json):
+                 a match, a tournament, a club's invite page. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="cricket.fawadiqbal.dev" />
+                <data android:pathPrefix="/m/" />
+                <data android:pathPrefix="/t/" />
+                <data android:pathPrefix="/invite" />
+                <data android:pathPrefix="/ur/invite" />
+            </intent-filter>
+            <!-- The app's own links: cricketclub://match/<id> and the like. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="cricketclub" />
+            </intent-filter>
         </activity>
+        <!-- Push alerts shown by Android while the app is closed. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_notify" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notify_color" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="club" />
         <!-- Facebook Login opens in a tab in the app; when Facebook is done the
              server sends the tab to com.cricketclubmanager.app://facebook and
              this closes it and hands the answer back (flutter_web_auth_2). -->

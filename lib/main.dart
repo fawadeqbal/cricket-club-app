@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import 'data/app_state.dart';
 import 'screens/auth/auth_screens.dart';
+import 'services/deep_links.dart';
 import 'screens/shell.dart';
 import 'theme/app_theme.dart';
 import 'theme/tokens.dart';
@@ -19,6 +20,9 @@ void main() {
     systemNavigationBarIconBrightness: Brightness.dark,
     systemNavigationBarContrastEnforced: false,
   ));
+  // Links that open the app, and taps on push alerts. Both wait in
+  // DeepLinks.pending until a club is open (see Shell).
+  DeepLinks.instance.start();
   runApp(ChangeNotifierProvider(
     create: (_) => AppState()..init(),
     child: const CricketApp(),

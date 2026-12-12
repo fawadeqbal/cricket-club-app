@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.cricketclubmanager.app",
+      "sha256_cert_fingerprints": [
+        "B1:0A:EE:BC:DE:5E:42:7E:4A:2C:43:8B:A0:CF:F1:05:6B:88:16:0D:BE:B7:3A:A4:46:41:A4:AA:37:06:33:AC"
+      ]
+    }
+  }
+]

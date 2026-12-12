@@ -20,6 +20,8 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // flutter_local_notifications (push alerts) uses java.time on old Androids.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -30,7 +32,8 @@ android {
 
     defaultConfig {
         applicationId = "com.cricketclubmanager.app"
-        minSdk = flutter.minSdkVersion
+        // Firebase Cloud Messaging (push alerts) needs Android 7.0 or newer.
+        minSdk = maxOf(24, flutter.minSdkVersion)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
@@ -65,4 +68,5 @@ dependencies {
     // Camera + microphone to RTMP(S) with GL filters, used for Facebook Live.
     // 2.7.0 is the newest release built with Kotlin 2.2 (this app's Kotlin).
     implementation("com.github.pedroSG94.RootEncoder:library:2.7.0")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

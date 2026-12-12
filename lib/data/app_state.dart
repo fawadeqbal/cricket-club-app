@@ -6,6 +6,9 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide Snapshot;
 
+import '../services/deep_links.dart';
+import '../services/notifications.dart';
+import '../services/push.dart';
 import '../config/env.dart';
 import '../l10n/strings.dart' show translate;
 import '../live/sponsors.dart';
@@ -95,6 +98,10 @@ class AppState extends ChangeNotifier {
     );
     final p = await SharedPreferences.getInstance();
     lang = p.getString('lang') ?? 'en';
+    unawaited(Push.instance.start(lang));
+    DeepLinks.instance.pending.removeListener(_inviteBeforeClub);
+    DeepLinks.instance.pending.addListener(_inviteBeforeClub);
+    _inviteBeforeClub(); // a link that opened the app
     signInAlertsOn = p.getBool('signin_alerts') ?? true;
     savedPromo = p.getString(_kSavedPromo) ?? '';
     planReminders = p.getBool(_kPlanReminders) ?? true;
@@ -154,6 +161,8 @@ class AppState extends ChangeNotifier {
     }
     stage = Stage.ready;
     notifyListeners();
+    unawaited(NotificationCenter.instance.attach(this));
+    if (r is SupabaseRepository) unawaited(Push.instance.register());
     if (r is SupabaseRepository) {
       _backfillCards();
       _refreshInBackground();
@@ -356,6 +365,15 @@ class AppState extends ChangeNotifier {
   static const _kSavedPromo = 'promo.saved';
   static const _kPlanReminders = 'plan.reminders';
 
+  /// An invite link (/invite/?c=CODE) opened while no club is open: the
+  /// code goes to Create a new club. With a club open the shell handles it.
+  void _inviteBeforeClub() {
+    final t = DeepLinks.instance.pending.value;
+    if (t is! InviteTarget || stage == Stage.ready) return;
+    DeepLinks.instance.pending.value = null;
+    setPendingInviteCode(t.code);
+  }
+
   /// An invite code that came with a link (/invite/?c=CODE): Create a new
   /// club starts with it filled in.
   String pendingInviteCode = '';
@@ -411,7 +429,9 @@ class AppState extends ChangeNotifier {
     _beat?.cancel();
     _beat = null;
     signInAlerts = const [];
+    unawaited(NotificationCenter.instance.detach());
     if (supabaseReady && SupabaseAuth.user != null) {
+      if (!signedOutElsewhere) await Push.instance.unregister();
       if (!signedOutElsewhere) {
         try {
           await security?.noteSignOut().timeout(const Duration(seconds: 5));
@@ -512,6 +532,7 @@ class AppState extends ChangeNotifier {
     lang = l;
     final p = await SharedPreferences.getInstance();
     await p.setString('lang', l);
+    unawaited(Push.instance.makeChannels(l));
     notifyListeners();
   }
 
