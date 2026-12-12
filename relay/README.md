@@ -1,23 +1,23 @@
 # Camera relay
 
-Lets anyone film a match from a web page (`/cam/#<token>`) while the scorer's
-phone only scores. Browsers can only send WebRTC and Facebook only takes
-RTMP(S), so this small server sits in between.
+Lets anyone film a match from a web page (`/cam/#<token>`), the scorer's own
+phone, or a drone. The studio draws the strip on the picture and sends it to
+the club website and Facebook: one path for every camera.
 
 ```
-camera page ──WebRTC (WHIP)──▶ MediaMTX ──RTSP──▶ ffmpeg ──RTMPS──▶ Facebook
-     │                              │                 ▲
-     └── camera_report() ──▶ Supabase ◀── relay_check / relay_target / relay_report ── worker
+camera page ──WebRTC (WHIP)──┐
+scorer's phone ──RTMP :1935──┼─▶ MediaMTX cam_<token> ──RTSP──▶ studio ──▶ website and Facebook
+drone ──RTMP :1935───────────┘   (live/<drone key>)
+                worker: who may publish (relay_check, drone_check), and drops ended links
 ```
 
 * **mediamtx** takes the camera page's WebRTC. Signalling (`POST /cam_<token>/whip`)
   comes through the server's Caddy on 443; media goes straight to port 8189
   (UDP, with TCP as a fallback).
-* **worker** (`worker/relay.py`) answers MediaMTX's auth calls (a page may
-  publish while Supabase's `relay_check(token)` says yes) and runs one ffmpeg
-  per camera on air. ffmpeg re-encodes to 1280×720, 30 fps, 2.5 Mbps H.264
-  with a keyframe every 2 s and AAC audio, and pushes to the Facebook address
-  from `relay_target(token, secret)`. The stream key never reaches the page.
+* **worker** (`worker/relay.py`) answers MediaMTX's auth calls (a page or the
+  scorer's phone may publish while Supabase's `relay_check(token, key)` says
+  yes) and every 10 s drops a camera whose link ended. It sends nothing
+  itself: the studio is the one path to the website and Facebook.
 * The relay secret lives only in `/opt/cricket-relay/.env`. Supabase keeps its
   SHA-256 in `relay_private.config`, with the relay's https address, which the
   camera page gets from `camera_join()`.
@@ -84,21 +84,13 @@ camera page ─WebRTC─▶ MediaMTX ─RTSP─▶ camera decoder ─raw frames�
 * One scorer's phone at a time writes the strip, through `camera_direct()`.
   Another scorer's phone is view only until it takes over, or until the
   director's phone has been quiet for a minute.
-* This phone lives (the scorer's phone streams straight to Facebook): every
-  2 s the studio asks `studio_stand_ins(secret)` which of them need the
-  score screen, and sends it to that same Facebook live. A live is listed
-  while the scorer has the camera off (or picked No camera), while the app
-  is in the background, or once the app has been quiet for 20 s (closed, no
-  internet). It drops off the list when the app is back; the studio then
-  stops at once so the phone can take the live back, and says what it does
-  through `studio_stand_in_report()` (starting, sending, idle).
-* Turn it on in Supabase (the worker then stops sending itself):
-  ```sql
-  update relay_private.config set studio = true where id = 1;
-  ```
-  Turn it off the same way with `false`: within about 30 s the studio lets go
-  of its streams and the worker sends each camera itself again. Neither
-  ends the Facebook live video; only an ended link does.
+* The scorer's own phone films the same way as any camera: the app makes a
+  camera link, registers itself as its camera (`camera_self()`), and sends
+  RTMP to `rtmp://<relay host>/cam_<token>?key=<device key>`. While the
+  phone is away (app closed, no internet), the studio shows the score screen
+  on the same live, as it does for any camera.
+* The studio is always on: `studio_links()` no longer looks at
+  `relay_private.config.studio`.
 
 ## Drone
 
@@ -197,7 +189,7 @@ It prints the public IP and the SHA-256 of the relay secret. Then, once:
    docker exec global-caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
    docker exec global-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
    ```
-3. Open 8189 (TCP and UDP) and 1935 (TCP, drones) in firewalld and in the Oracle VCN security list (ingress):
+3. Open 8189 (TCP and UDP) and 1935 (TCP, drones and the scorer's phone) in firewalld and in the Oracle VCN security list (ingress):
    ```
    sudo firewall-cmd --permanent --add-port=8189/udp --add-port=8189/tcp --add-port=1935/tcp && sudo firewall-cmd --reload
    ```
@@ -206,12 +198,12 @@ It prints the public IP and the SHA-256 of the relay secret. Then, once:
 
 ```
 docker compose -f /opt/cricket-relay/docker-compose.yml ps   # worker and studio show (healthy)
-docker logs -f cricket-relay-worker     # publish ok/refused, ffmpeg started, sending/retrying
+docker logs -f cricket-relay-worker     # publish ok/refused, links dropped
 docker logs -f cricket-relay-mediamtx
 curl -si -X OPTIONS https://cam.145-241-156-60.sslip.io/cam_ABCDEFGHJK/whip   # 204 with CORS headers
 ```
 
-Health: the worker's `/health` answers 503 when its supervise or guard loop
+Health: the worker's `/health` answers 503 when its guard loop
 hasn't finished a pass for 60 s, and the worker exits after 120 s stuck
 (`STUCK_AFTER`), so Docker restarts it. The studio touches
 `/tmp/studio-heartbeat` on each supervise pass (healthcheck: under 90 s old),

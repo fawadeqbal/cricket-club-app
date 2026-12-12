@@ -4,8 +4,8 @@
 logLevel: info
 logDestinations: [stdout]
 
-# Every action is checked by the worker: camera pages may publish to
-# cam_<token> while the token is valid; reading and the API are only for the
+# Every action is checked by the worker: camera pages (WebRTC) and the
+# scorer's own phone (RTMP) may publish to cam_<token> while the token is valid; reading and the API are only for the
 # worker and the studio on the private network. The studio publishes the
 # finished picture to watch_<id>, which anyone may watch over WebRTC (the
 # club's live page).
@@ -18,7 +18,7 @@ metrics: false
 pprof: false
 playback: false
 
-# The worker reads each camera from here to send it on to Facebook.
+# The studio reads each camera from here.
 rtsp: true
 rtspTransports: [tcp]
 rtspAddress: :8554

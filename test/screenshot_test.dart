@@ -13,7 +13,6 @@ import 'package:cricket_club/screens/matches/new_match_screen.dart';
 import 'package:cricket_club/screens/more/facebook_live_screen.dart';
 import 'package:cricket_club/screens/matches/scorecard_screen.dart';
 import 'package:cricket_club/screens/matches/scoring_screen.dart';
-import 'package:cricket_club/screens/matches/go_live_screen.dart';
 import 'package:cricket_club/live/overlay.dart';
 import 'package:cricket_club/models/models.dart';
 import 'package:cricket_club/live/live_stream.dart';
@@ -160,15 +159,6 @@ void main() {
   // Sideways and live on a real phone: the keypad keeps thumb-sized keys.
   testWidgets('scoring_landscape_live_phone',
       (t) => streaming(t, 'scoring_landscape_live_phone', landscape: true, onAir: true, realPhone: true));
-  testWidgets('go_live', (t) => shot(t, 'go_live', push: const GoLiveScreen(matchId: 'match_live', innings: 1)));
-  const savedDests = {
-    'live.dests': '[{"id":"a","name":"Lions CC","kind":"page","fbPageId":"111","accountId":"9","accountName":"Bilal Ahmed"},'
-        '{"id":"p","name":"Bilal Ahmed","kind":"profile","fbPageId":"9","accountId":"9","accountName":"Bilal Ahmed"},'
-        '{"id":"b","name":"Model Town Cricket","kind":"page","fbPageId":"222","accountId":"8","accountName":"Hamza Zafar"}]',
-    'live.destId': 'a',
-  };
-  testWidgets('go_live_saved', (t) => shot(t, 'go_live_saved',
-      prefs: savedDests, push: const GoLiveScreen(matchId: 'match_live', innings: 1)));
   // Camera link: this phone only scores; another phone or laptop films
   // through the web page. [row] is the link as the database has it.
   Future<void> camera(WidgetTester t, String name,

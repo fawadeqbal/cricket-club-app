@@ -175,6 +175,16 @@ abstract class Repository {
   /// when the relay has no address.
   Future<Map<String, dynamic>?> droneAddress(String id) async => null;
 
+  /// This phone becomes the camera of link [id] (camera_self): {state,
+  /// token, url}, url being where it sends its picture over RTMP.
+  Future<Map<String, dynamic>?> cameraSelf(String id, String key, String device) async => null;
+
+  /// How this phone's picture goes, as a camera page reports it
+  /// (camera_report): the server's answer, with stop when it should stop.
+  Future<Map<String, dynamic>?> cameraReport(String token, String state, String key,
+          {Map<String, dynamic>? camera}) async =>
+      null;
+
   /// Whether Facebook lets a page or profile go live through apps now
   /// (fb_check_live). [force] makes a profile's hidden test video.
   Future<Map<String, dynamic>?> fbCheckLive(String destinationId, {bool force = false}) async => null;
@@ -216,38 +226,6 @@ abstract class Repository {
 
   /// Keeps the picked ids as places to go live and drops the account's others.
   Future<Map<String, dynamic>?> fbConnectChoose(String choice, List<String> ids) async => null;
-
-  /// A new live video on a connected page, for a phone streaming this match:
-  /// the address to send the video to.
-  Future<String?> fbStreamUrl(String destinationId, String title, String description) async => null;
-
-  /// This phone's live video for [matchId] on a connected page or profile:
-  /// the one it had while Facebook still takes it (the same post carries
-  /// on), else a new one. {url, live_id, resumed}; null where there is no
-  /// server.
-  Future<Map<String, dynamic>?> fbPhoneLive(String destinationId, String matchId, String title, String description) async {
-    final url = await fbStreamUrl(destinationId, title, description);
-    return url == null ? null : {'url': url};
-  }
-
-  /// The app is open and wants this live (every few seconds), with the
-  /// score for the relay's score screen when it changed; or, with [away],
-  /// the app is going to the background, so the relay steps in at once.
-  /// {stand_in: starting | sending | null, mode} or {ended: true}; null
-  /// where there is no server, or one from before the score screen.
-  Future<Map<String, dynamic>?> fbPhoneSeen(String liveId, {Map<String, dynamic>? overlay, bool away = false}) async =>
-      null;
-
-  /// The scorer's choice for this phone's live: 'auto' (camera on) or
-  /// 'score' (camera off: the relay sends the score screen to the same
-  /// live). {mode, stand_in, wait} or {ended: true}; null where there is no
-  /// server.
-  Future<Map<String, dynamic>?> fbPhoneMode(String liveId, String mode, {Map<String, dynamic>? overlay}) async =>
-      null;
-
-  /// Ends this phone's live video on Facebook (the scorer ended the live, or
-  /// the phone couldn't start it).
-  Future<void> fbPhoneEnd(String liveId) async {}
 
   /// Saves [fields] (destination_id, auto_start, show_strip, show_popups,
   /// end_after_result) and returns the whole row, with the camera token.
