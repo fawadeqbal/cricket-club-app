@@ -85,7 +85,9 @@ jobs:
           OG_TZ: Asia/Karachi
           CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL }}
           # Search Console / Bing Webmaster codes (the content of their HTML tag).
-          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+          # The Google default verifies https://cricket.fawadiqbal.dev/ in Fawad's
+          # Search Console; keep it, or Google drops the verification.
+          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION || '811obuWzMtWnduZB-PaIeUY_f2Xg5BCx8MDbRwwmj10' }}
           BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
         run: |
           npm ci --prefix tool/public_site --no-audit --no-fund
