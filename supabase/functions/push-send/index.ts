@@ -34,6 +34,7 @@ const GROUP: Record<string, string> = {
   pro_ending: "pro",
   pro_expired: "pro",
   pro_reward: "pro",
+  invite_used: "pro",
   announcement: "news",
 };
 

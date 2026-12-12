@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/env.dart';
 
@@ -117,8 +116,6 @@ class DeepLinks {
   StreamSubscription<Uri>? _sub;
   bool _started = false;
 
-  static const kInvite = 'pending_invite_code';
-
   Future<void> start() async {
     if (_started || kIsWeb) return;
     _started = true;
@@ -140,21 +137,9 @@ class DeepLinks {
     if (t != null) open(t);
   }
 
-  void open(AppTarget t) {
-    if (t is InviteTarget) {
-      // Kept for the sign-up screen too, in case the person has no club yet.
-      SharedPreferences.getInstance().then((p) => p.setString(kInvite, t.code));
-    }
-    pending.value = t;
-  }
-
-  /// An invite code from a link opened before sign-up, once.
-  static Future<String?> takeInviteCode() async {
-    final p = await SharedPreferences.getInstance();
-    final c = p.getString(kInvite);
-    if (c != null) await p.remove(kInvite);
-    return c;
-  }
+  /// Before a club is open, AppState takes invite codes for Create a new
+  /// club; everything else waits for the shell.
+  void open(AppTarget t) => pending.value = t;
 
   void dispose() {
     _sub?.cancel();

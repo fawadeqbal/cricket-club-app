@@ -23,7 +23,8 @@ create table if not exists public.notifications (
   user_id uuid not null references auth.users on delete cascade,
   club_id uuid references public.clubs on delete cascade,
   -- match_reminder, match_live, match_result, payment, member_joined,
-  -- trial_ending, pro_ending, pro_expired, pro_reward, announcement
+  -- trial_ending, pro_ending, pro_expired, pro_reward, invite_used,
+  -- announcement
   kind text not null,
   title text not null,
   body text not null default '',
@@ -369,6 +370,30 @@ begin
     drop trigger if exists referral_rewards_notify on public.referral_rewards;
     create trigger referral_rewards_notify after insert on public.referral_rewards
       for each row execute function notify_private.on_reward();
+  end if;
+end $$;
+
+-- A new club signs up with this club's invite code: the inviting club
+-- hears now, and again when the reward lands (on_reward).
+create or replace function notify_private.on_referred()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.referred_by is null or old.referred_by is not null then return new; end if;
+  perform notify_private.club(new.referred_by, 'invite_used',
+    new.name || ' used your invite code',
+    'You get free days of Pro when they pay for Pro.',
+    new.name || ' نے آپ کا انوائٹ کوڈ استعمال کیا',
+    'جب وہ Pro لیں گے تو آپ کو مفت Pro دن ملیں گے۔',
+    'invite', array['owner', 'admin', 'treasurer'], null, 'referred:' || new.id);
+  return new;
+end $$;
+do $$
+begin
+  if exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'clubs' and column_name = 'referred_by') then
+    drop trigger if exists clubs_referred_notify on public.clubs;
+    create trigger clubs_referred_notify after update of referred_by on public.clubs
+      for each row execute function notify_private.on_referred();
   end if;
 end $$;
 
