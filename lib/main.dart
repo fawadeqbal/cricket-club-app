@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -12,6 +13,8 @@ import 'theme/tokens.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // A part of a screen that fails to draw leaves a gap, not a big grey box.
+  if (kReleaseMode) ErrorWidget.builder = (_) => const SizedBox.shrink();
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: C.g900,
     statusBarIconBrightness: Brightness.light,
