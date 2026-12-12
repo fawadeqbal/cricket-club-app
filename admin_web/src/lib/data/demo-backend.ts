@@ -99,6 +99,7 @@ export const demoBackend: Backend = {
     return done();
   },
 
+  users: () => later(D.demoUsers(D.demoMembers, D.demoClubs)),
   members: () => later(D.demoMembers),
   saveMember: async (m) => {
     const existing = D.demoMembers.find((x) => x.id === m.id);

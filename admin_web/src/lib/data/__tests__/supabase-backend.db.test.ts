@@ -90,6 +90,18 @@ describe.skipIf(!PGRST)("Supabase backend on a local copy of the database", () =
     await expect(club.dashboard(7)).rejects.toThrow(/Not allowed/);
     expect(await club.streams()).toEqual([]);
     expect(await club.team()).toEqual([]);
+    expect(await club.users()).toEqual([]);
+  });
+
+  it("users: every account, its clubs and role, with or without a club", async () => {
+    const all = await billing.users();
+    expect(all).toHaveLength(5);
+    const owner = all.find((u) => u.id === PEOPLE.club)!;
+    expect(owner).toMatchObject({ email: "club@test.local", isAdmin: false, providers: expect.any(Array) });
+    expect(owner.clubs.map((c) => c.clubName).sort()).toEqual(["Karachi Kings", "Lahore Lions"]);
+    expect(owner.clubs.every((c) => c.role === "owner" && c.createdIt)).toBe(true);
+    expect(all.find((u) => u.email === "new@test.local")!.clubs).toEqual([]);
+    expect(all.find((u) => u.id === PEOPLE.owner)!.isAdmin).toBe(true);
   });
 
   it("club details: rename, notes, suspend, trial, Pro, payment, by role", async () => {
