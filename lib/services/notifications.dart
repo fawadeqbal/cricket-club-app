@@ -48,7 +48,8 @@ class AppNotice {
         'match_live' || 'match_result' => 'live',
         'payment' || 'dues' => 'money',
         'trial_ending' || 'pro_ending' || 'pro_expired' || 'pro_reward' || 'invite_used' => 'pro',
-        'announcement' => 'news',
+        'plan_changed' || 'trial_extended' || 'payment_approved' || 'payment_rejected' => 'pro',
+        'announcement' || 'offer' => 'news',
         _ => 'club',
       };
 

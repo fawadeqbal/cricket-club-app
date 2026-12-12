@@ -59,7 +59,7 @@ class PushTray {
 
   /// Buttons for a club alert, by kind. Each opens the app; the id says
   /// what to do there ([NoticeAction]).
-  static List<AndroidNotificationAction> noticeActions(String kind, String lang) {
+  static List<AndroidNotificationAction> noticeActions(String kind, String lang, [String link = '']) {
     AndroidNotificationAction a(String id, String key) =>
         AndroidNotificationAction(id, translate(lang, key), showsUserInterface: true);
     return switch (kind) {
@@ -68,6 +68,9 @@ class PushTray {
       'payment' => [a('dues', 'pt_dues')],
       'trial_ending' || 'pro_ending' || 'pro_expired' => [a('renew', 'pt_renew')],
       'pro_reward' || 'invite_used' => [a('rewards', 'pt_rewards')],
+      'payment_rejected' => [a('renew', 'pt_pay_again')],
+      'offer' when link == 'pro' => [a('renew', 'pt_get_pro')],
+      'offer' when link == 'invite' => [a('rewards', 'pt_invite_clubs')],
       _ => const [],
     };
   }
@@ -124,7 +127,7 @@ class PushTray {
           groupKey: noticeGroup,
           groupAlertBehavior: GroupAlertBehavior.children,
           styleInformation: BigTextStyleInformation(body, contentTitle: title),
-          actions: noticeActions('${d['kind'] ?? ''}', lang),
+          actions: noticeActions('${d['kind'] ?? ''}', lang, '${d['link'] ?? ''}'),
           when: DateTime.now().millisecondsSinceEpoch,
         ),
       ),

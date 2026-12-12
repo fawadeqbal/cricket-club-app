@@ -660,13 +660,41 @@ export function supabaseBackend(db: SupabaseClient): Backend {
         id: r.id,
         title: s(r.title),
         body: s(r.body),
+        kind: r.kind === "offer" ? "offer" : "news",
         audience: r.audience,
+        ownersOnly: !!r.owners_only,
+        action: r.action ?? "",
+        url: s(r.url),
+        promoCode: s(r.promo_code),
         published: !!r.published,
         createdAt: r.created_at,
+        sentCount: r.sent_count ?? null,
+        sentAt: r.sent_at ?? null,
       })),
     saveAnnouncement: async (a) => {
-      const id = await save("announcements", a.id, { title: a.title.trim(), body: a.body.trim(), audience: a.audience, published: a.published });
-      await log(a.published ? "announcement.publish" : "announcement.save", { type: "announcement", id, name: a.title }, `For ${a.audience}`);
+      const id = await save("announcements", a.id, {
+        title: a.title.trim(),
+        body: a.body.trim(),
+        kind: a.kind,
+        audience: a.audience,
+        owners_only: a.ownersOnly,
+        action: a.action,
+        url: a.action === "url" ? a.url.trim() : "",
+        promo_code: a.promoCode.trim().toUpperCase(),
+        published: a.published,
+      });
+      await log(a.published ? "announcement.publish" : "announcement.save", { type: "announcement", id, name: a.title }, `${a.kind === "offer" ? "Offer" : "News"} for ${a.audience}${a.ownersOnly ? " (owners)" : ""}`);
+    },
+    announcementReach: async (audience, ownersOnly) => n(await rpc("admin_announcement_reach", { p_audience: audience, p_owners_only: ownersOnly })),
+    testAnnouncement: async (a) => {
+      await rpc("admin_test_announcement", {
+        p_title: a.title,
+        p_body: a.body,
+        p_kind: a.kind,
+        p_action: a.action,
+        p_url: a.url.trim(),
+        p_code: a.promoCode.trim(),
+      });
     },
     deleteAnnouncement: async (id) => {
       const r = await q<Row | null>(db.from("announcements").select("title").eq("id", id).maybeSingle());

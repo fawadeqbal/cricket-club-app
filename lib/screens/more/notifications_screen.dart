@@ -319,6 +319,10 @@ class NoticeIcon extends StatelessWidget {
       'member_joined' => (Icons.person_add_alt_1_outlined, C.voidBg, C.keyDefault),
       'pro_reward' || 'invite_used' => (Icons.card_giftcard_rounded, const Color(0xFFFFF4D1), const Color(0xFF8A6100)),
       'trial_ending' || 'pro_ending' || 'pro_expired' => (Icons.workspace_premium_outlined, C.dueBg, C.dueFg),
+      'plan_changed' || 'trial_extended' || 'payment_approved' => (Icons.workspace_premium_rounded, C.g100, C.g700),
+      'payment_rejected' => (Icons.receipt_long_outlined, const Color(0xFFFDE8E8), C.danger),
+      'club_status' => (Icons.shield_outlined, C.voidBg, C.keyDefault),
+      'offer' => (Icons.local_offer_outlined, const Color(0xFFFFF4D1), const Color(0xFF8A6100)),
       'announcement' => (Icons.campaign_outlined, const Color(0xFFE3ECFB), C.four),
       _ => (Icons.notifications_none_rounded, C.g100, C.g700),
     };
@@ -352,6 +356,10 @@ class NoticeRow extends StatelessWidget {
     final action = switch (n.kind) {
       'trial_ending' || 'pro_ending' || 'pro_expired' => 'nt_renew',
       'pro_reward' || 'invite_used' => 'nt_see_rewards',
+      'payment_rejected' => 'nt_pay_again',
+      'offer' when n.link == 'pro' => 'nt_get_pro',
+      'offer' when n.link == 'invite' => 'nt_invite_clubs',
+      'offer' when n.link.startsWith('url:') => 'nt_open',
       _ => null,
     };
     return AnimatedContainer(
@@ -372,7 +380,8 @@ class NoticeRow extends StatelessWidget {
                     style: T.inter(14.5, n.read ? 500 : 650, C.ink).copyWith(height: 1.3)),
                 if (n.body.isNotEmpty) ...[
                   const SizedBox(height: 2),
-                  Text(n.body, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.sub),
+                  // An offer keeps its last line (the promo code) in view.
+                  Text(n.body, maxLines: n.kind == 'offer' ? 4 : 2, overflow: TextOverflow.ellipsis, style: T.sub),
                 ],
                 if (action != null) ...[
                   const SizedBox(height: 8),

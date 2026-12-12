@@ -43,7 +43,13 @@ const GROUP: Record<string, string> = {
   pro_expired: "pro",
   pro_reward: "pro",
   invite_used: "pro",
+  plan_changed: "pro",
+  trial_extended: "pro",
+  payment_approved: "pro",
+  payment_rejected: "pro",
+  club_status: "club",
   announcement: "news",
+  offer: "news",
 };
 
 type Live = {

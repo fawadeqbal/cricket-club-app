@@ -22,7 +22,8 @@ void main() {
     });
 
     test('each kind gets its buttons, in the phone language', () {
-      List<String> labels(String kind, String lang) => [for (final a in PushTray.noticeActions(kind, lang)) a.title];
+      List<String> labels(String kind, String lang, [String link = '']) =>
+          [for (final a in PushTray.noticeActions(kind, lang, link)) a.title];
       expect(labels('match_reminder', 'en'), ["I'm playing", "Can't make it"]);
       expect(labels('match_reminder', 'ur'), ['میں کھیلوں گا', 'نہیں آ سکتا']);
       expect(labels('payment', 'en'), ['See dues']);
@@ -32,6 +33,14 @@ void main() {
       expect(labels('match_result', 'en'), ['Scorecard']);
       expect(labels('member_joined', 'en'), isEmpty);
       expect(labels('announcement', 'en'), isEmpty);
+      // From the admin panel: a payment sent back, and offers by where they go.
+      expect(labels('payment_rejected', 'en'), ['Pay again']);
+      expect(labels('plan_changed', 'en'), isEmpty);
+      expect(labels('offer', 'en', 'pro'), ['Get Pro']);
+      expect(labels('offer', 'ur', 'pro'), ['Pro لیں']);
+      expect(labels('offer', 'en', 'invite'), ['Invite clubs']);
+      expect(labels('offer', 'en', 'url:https://cricket.fawadiqbal.dev/'), isEmpty);
+      expect(PushTray.linkForAction('renew', 'pro'), 'pro');
       // Every button opens the app.
       expect(PushTray.noticeActions('payment', 'en').every((a) => a.showsUserInterface), isTrue);
     });
