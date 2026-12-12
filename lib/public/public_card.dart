@@ -25,8 +25,9 @@ String _overs(int balls, int bpo) => '${balls ~/ bpo}${balls % bpo == 0 ? '' : '
 String _kind(Ball b) {
   if (b.wicket != null && b.wicket!.countsAsWicket) return 'wicket';
   if (b.extra == Extra.wide || b.extra == Extra.noBall) return 'extra';
-  if (b.boundary && b.runs == 6) return 'six';
-  if (b.boundary && b.runs == 4) return 'four';
+  // Only the batter's fours and sixes: four byes are not a boundary shot.
+  if (b.batBoundary && b.runs == 6) return 'six';
+  if (b.batBoundary && b.runs == 4) return 'four';
   return b.total == 0 ? 'dot' : 'run';
 }
 
@@ -181,7 +182,7 @@ Map<String, dynamic> buildMatchCard(
     lines.addAll([for (final f in fans[-1] ?? const <FanNote>[]) fan(f)]);
     for (final c in built) {
       final b = c.ball;
-      final offBat = b.extra == Extra.none || (b.extra == Extra.noBall && b.nbRunsAs == Extra.none) ? b.runs : 0;
+      final offBat = b.offBat;
       lines.add({
         'inn': n + 1,
         'over': c.over,

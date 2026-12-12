@@ -183,6 +183,20 @@ class Ball extends ScoreEvent {
 
   bool get legal => extra != Extra.wide && extra != Extra.noBall;
 
+  /// Runs credited to the batter: off a legal ball, or hit off a no ball.
+  /// Byes, leg byes and wides are never the batter's.
+  int get offBat =>
+      extra == Extra.none || (extra == Extra.noBall && nbRunsAs == Extra.none)
+          ? runs
+          : 0;
+
+  /// A four or six hit by the batter (also off a no ball), not byes or wides.
+  bool get batBoundary => boundary && offBat >= 4;
+
+  /// Counts as a ball faced by the striker: every delivery but a wide
+  /// (a no ball is a ball faced, though not a ball of the over).
+  bool get faced => extra != Extra.wide;
+
   /// Total runs this delivery adds to the team score.
   int get total {
     switch (extra) {

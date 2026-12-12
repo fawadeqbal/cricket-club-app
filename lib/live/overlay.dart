@@ -279,7 +279,8 @@ class OverlayPopup {
             '${bowlerId == null ? '' : ''}',
       );
     }
-    if (b.extra == Extra.none && b.boundary && (b.runs == 4 || b.runs == 6)) {
+    // A four or six off the bat, a no ball included (not byes or wides).
+    if (b.batBoundary && (b.runs == 4 || b.runs == 6)) {
       final c = batterId == null ? null : inn.batters[batterId];
       final six = b.runs == 6;
       final count = six ? c?.sixes : c?.fours;

@@ -122,7 +122,7 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
       final app = context.read<AppState>();
       final earlier = <Shot>[
         for (final l in inn.log)
-          if (l.striker == id && l.ball.dir != null && l.ball.extra == Extra.none)
+          if (l.striker == id && l.ball.dir != null && l.ball.offBat > 0)
             (l.ball.dir!, l.ball.runs, l.ball.dist),
       ];
       final lefty = m.leftHanded(id, app.data.matches);
@@ -979,6 +979,9 @@ class _ScoringScreenState extends State<ScoringScreen> with WidgetsBindingObserv
           out.add(ScoreCue(context.tr('fb_wide', {'n': b.total}), CueKind.extra));
         } else if (b.extra == Extra.noBall) {
           out.add(ScoreCue(context.tr(inn.freeHitNext ? 'fb_noball' : 'fb_noball_plain', {'n': b.total}), CueKind.extra));
+          // A four or six hit off the no ball is still the batter's boundary.
+          if (b.batBoundary && b.runs == 6) out.add(ScoreCue(context.tr('fb_six'), CueKind.six));
+          if (b.batBoundary && b.runs == 4) out.add(ScoreCue(context.tr('fb_four'), CueKind.four));
         } else if (b.extra == Extra.bye) {
           out.add(ScoreCue(context.tr('fb_byes', {'n': b.runs}), CueKind.extra));
         } else if (b.extra == Extra.legBye) {
@@ -2436,7 +2439,9 @@ class _WicketSheetState extends State<_WicketSheet> {
             onChanged: (d) => setState(() {
               how = d;
               if (!(d == Dismissal.runOut || d == Dismissal.obstructing)) out = widget.striker;
-              if (d == Dismissal.stumped && on == Extra.noBall) on = Extra.none;
+              // Keep the delivery only if this dismissal can happen off it.
+              if (on == Extra.noBall && !d.allowedOnNoBall) on = Extra.none;
+              if (on == Extra.wide && !d.allowedOnWide) on = Extra.none;
             }),
             options: [for (final d in showMore ? [...main, ...more] : main) (d, _labels[d]!)],
           ),
@@ -2445,7 +2450,9 @@ class _WicketSheetState extends State<_WicketSheet> {
               onPressed: () => setState(() => showMore = true),
               child: const Text('More: obstructing, hit twice'),
             ),
-          if (how == Dismissal.runOut || how == Dismissal.stumped) ...[
+          // Off a wide: run out, stumped, hit wicket, obstructing (Law 22).
+          // Off a no ball: run out, obstructing, hit twice (Law 21).
+          if (how.allowedOnWide || how.allowedOnNoBall) ...[
             const SizedBox(height: 8),
             Text('Delivery', style: T.inter(14, 600)),
             const SizedBox(height: 6),
@@ -2454,8 +2461,8 @@ class _WicketSheetState extends State<_WicketSheet> {
               onChanged: (v) => setState(() => on = v),
               options: [
                 (Extra.none, 'Legal'),
-                (Extra.wide, 'Wide'),
-                if (how == Dismissal.runOut) (Extra.noBall, 'No ball'),
+                if (how.allowedOnWide) (Extra.wide, 'Wide'),
+                if (how.allowedOnNoBall) (Extra.noBall, 'No ball'),
               ],
             ),
           ],
