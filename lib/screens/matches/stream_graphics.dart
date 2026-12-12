@@ -288,7 +288,7 @@ class GraphicsDirector extends ChangeNotifier {
         whys[GraphicKind.wicket] = UpNextWhy.wicket;
       } else if (settings.auto[GraphicKind.batter] == AutoRule.milestone) {
         final c = inn.batters[last.striker];
-        final off = last.ball.extra == Extra.none ? last.ball.runs : 0;
+        final off = last.ball.offBat; // a fifty can come off a no ball too
         if (c != null && off > 0 && [50, 100].any((t) => c.runs >= t && c.runs - off < t)) {
           wants.insert(0, GraphicKind.batter);
           whys[GraphicKind.batter] = UpNextWhy.milestone;
