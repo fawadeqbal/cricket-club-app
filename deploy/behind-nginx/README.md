@@ -84,6 +84,7 @@ docker compose ps                     # both should say healthy
 docker compose logs -f cricket-api    # the API's log (sign-in codes too, with MAIL_DRIVER=log)
 docker compose up -d                  # after changing .env
 sudo cricket-backup                   # a backup now
+bash src/deploy/behind-nginx/load-test.sh   # how many requests a second the API answers here
 ```
 
 Restore a backup:
