@@ -2,7 +2,8 @@
  *
  * The page registers this worker and a push subscription, then tells the
  * server which match to follow (follow_match). Each time something happens
- * the server sends an empty web push (supabase/functions/push-send); this
+ * the server sends an empty web push (Supabase's push-send, or the API's
+ * notifications area); this
  * worker fetches the latest score for every followed match and shows one
  * alert per match that replaces itself. Wickets, fifties, the innings break
  * and the result buzz; other balls update the alert quietly. After the
@@ -35,6 +36,12 @@ function save(s) {
 }
 
 function fetchMatch(s, code) {
+  // The page wrote `api` when it uses the NestJS API (see api.js).
+  if (s.api) {
+    return fetch(s.api.replace(/\/+$/, '') + '/v1/public/matches/' + encodeURIComponent(code), { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) { if (d && 'updatedAt' in d) { d.updated_at = d.updatedAt; delete d.updatedAt; } return d; });
+  }
   return fetch(s.url + '/rest/v1/rpc/public_match', {
     method: 'POST',
     headers: { apikey: s.key, Authorization: 'Bearer ' + s.key, 'Content-Type': 'application/json' },

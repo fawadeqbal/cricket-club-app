@@ -130,7 +130,9 @@
 
   // Live values from the admin panel.
   var CFG = window.SITE_CFG || {};
-  if (!CFG.url || !CFG.key) return;
+  // The NestJS API when it is switched on (pub/api.js), else Supabase.
+  var API = window.CMApi && window.CMApi.nest(CFG) ? window.CMApi : null;
+  if (!API && (!CFG.url || !CFG.key)) return;
 
   function fmt(v) { return typeof v === 'number' ? v.toLocaleString('en-US') : String(v); }
   function values(plans) {
@@ -190,17 +192,17 @@
     });
   }
 
-  fetch(CFG.url + '/rest/v1/rpc/public_site_config', {
+  (API ? API.call('public_site_config', {}, CFG) : fetch(CFG.url + '/rest/v1/rpc/public_site_config', {
     method: 'POST',
     headers: { apikey: CFG.key, 'Content-Type': 'application/json' },
     body: '{}',
     cache: 'no-store'
-  }).then(function (r) { return r.ok ? r.json() : null; })
+  }).then(function (r) { return r.ok ? r.json() : null; }))
     .then(apply)
     .catch(function () { /* keep the values baked in at build time */ });
 })();
 
-// Visit counter for admin → Marketing site (supabase: site_track). No cookies
+// Visit counter for admin → Marketing site (site_track: Supabase or the API). No cookies
 // and no third parties: a random visitor id and the current visit live in this
 // browser only. A visit ends after 30 minutes with nothing happening. Counts
 // page views, presses of the Download / Google Play buttons (data-b names
@@ -208,7 +210,8 @@
 // admin panel's "Ignore my visits"), ?notrack=0 starts it again.
 (function () {
   var CFG = window.SITE_CFG || {};
-  if (!CFG.url || !CFG.key || !window.fetch || /^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(location.hostname)) return;
+  var API = window.CMApi && window.CMApi.nest(CFG) ? window.CMApi : null;
+  if ((!API && (!CFG.url || !CFG.key)) || !window.fetch || /^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(location.hostname)) return;
   var VISITOR = 'cm.visitor', VISIT = 'cm.visit', OFF = 'cm.notrack', IDLE = 30 * 60000;
   function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function set(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
@@ -237,6 +240,7 @@
   function send(e) {
     e.u = visitor;
     try {
+      if (API) { API.call('site_track', { p: e }, CFG).catch(function () {}); return; }
       fetch(CFG.url + '/rest/v1/rpc/site_track', {
         method: 'POST', keepalive: true, cache: 'no-store',
         headers: { apikey: CFG.key, 'Content-Type': 'application/json' },
@@ -310,7 +314,7 @@
 
 // Invite page (/invite/?c=<code>, from "Invite clubs" in the app): shows the
 // club that sent it, the discount and the code to copy, from
-// supabase public_invite(). With no code, an unknown one or no network it
+// public_invite (Supabase or the API). With no code, an unknown one or no network it
 // stays a plain download page.
 (function () {
   var doc = document;
@@ -324,7 +328,8 @@
     if (/invite\/$/.test(a.getAttribute('href') || '')) a.setAttribute('href', a.getAttribute('href') + '?c=' + code);
   });
   var CFG = window.SITE_CFG || {};
-  if (!CFG.url || !CFG.key || !window.fetch) return;
+  var API = window.CMApi && window.CMApi.nest(CFG) ? window.CMApi : null;
+  if ((!API && (!CFG.url || !CFG.key)) || !window.fetch) return;
 
   function show(d) {
     if (!d || !d.club || !d.code) return;
@@ -361,16 +366,17 @@
     });
   }
 
-  fetch(CFG.url + '/rest/v1/rpc/public_invite', {
+  (API ? API.call('public_invite', { p_code: code }, CFG) : fetch(CFG.url + '/rest/v1/rpc/public_invite', {
     method: 'POST',
     headers: { apikey: CFG.key, 'Content-Type': 'application/json' },
     body: JSON.stringify({ p_code: code }),
     cache: 'no-store'
-  }).then(function (r) { return r.ok ? r.json() : null; }).then(show).catch(function () {});
+  }).then(function (r) { return r.ok ? r.json() : null; })).then(show).catch(function () {});
 })();
 
 // Contact us (contact/). The form opens a support ticket with supabase
-// support_web_open and gets back a private link token; contact/#t=<token> is
+// support_web_open (Supabase, or the API's /v1/public/support routes when
+// pub/api.js says so) and gets back a private link token; contact/#t=<token> is
 // the ticket's page, where the visitor reads our replies and answers
 // (support_web_ticket, _reply, _attach, _close). The token stays in the #hash,
 // so it never reaches a server log. Files go to the private bucket
@@ -383,7 +389,8 @@
   if (!box) return;
   var UR = root.lang === 'ur';
   var CFG = window.SITE_CFG || {};
-  var ON = !!(CFG.url && CFG.key && window.fetch && window.Promise);
+  var API = window.CMApi && window.CMApi.nest(CFG) ? window.CMApi : null;
+  var ON = !!((API || (CFG.url && CFG.key)) && window.fetch && window.Promise);
   var KEY = 'cm.tickets', MAX_FILES = 5, MAX_SIZE = 10 * 1048576, MAX_BODY = 5000, POLL = 20000;
   var EXT = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heic',
     gif: 'image/gif', pdf: 'application/pdf', txt: 'text/plain', mp4: 'video/mp4' };
@@ -490,6 +497,7 @@
     return h;
   }
   function rpc(fn, args) {
+    if (API) return API.call(fn, args, CFG);
     return fetch(CFG.url + '/rest/v1/rpc/' + fn, {
       method: 'POST', cache: 'no-store',
       headers: { apikey: CFG.key, 'Content-Type': 'application/json' },
@@ -524,14 +532,21 @@
     var base = (m[1] || '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60) || 'file';
     return base + (m[2] || '').toLowerCase();
   }
-  // Uploads one after another; resolves with the ones that made it.
-  function uploadAll(fileKey, items, step) {
+  // Uploads one after another; resolves with the ones that made it. The API
+  // takes the ticket's link token and picks the path itself.
+  function uploadAll(fileKey, items, step, token) {
     var done = [], failed = 0, i = 0;
     if (!/^[0-9a-f-]{36}$/.test(String(fileKey || ''))) return Promise.resolve({ ok: [], failed: items.length });
     function next() {
       if (i >= items.length) return Promise.resolve({ ok: done, failed: failed });
       var it = items[i++];
       if (step) step(i, items.length);
+      if (API) {
+        return API.uploadTicketFile(token, it.file, safeName(it.file.name), CFG).then(function (r) {
+          if (r && r.path) done.push({ path: r.path, name: String(it.file.name).slice(0, 120) });
+          else failed++;
+        }, function () { failed++; }).then(next);
+      }
       var path = 't/' + fileKey + '/' + rand() + '-' + safeName(it.file.name);
       return fetch(CFG.url + '/storage/v1/object/support-files/' + path, {
         method: 'POST', headers: storageHeaders(it.kind), body: it.file
@@ -542,12 +557,13 @@
     }
     return next();
   }
-  // Signed links to read a ticket's files, kept for most of their hour.
+  // Signed links to read a ticket's files, kept for most of their hour. With
+  // the API the page fetches the file itself and links to that copy.
   var signed = {};
   function sign(path) {
     var c = signed[path];
     if (c && c.until > Date.now()) return c.p;
-    var p = fetch(CFG.url + '/storage/v1/object/sign/support-files/' + path.split('/').map(encodeURIComponent).join('/'), {
+    var p = API ? API.ticketFileUrl(tk.token, path, CFG) : fetch(CFG.url + '/storage/v1/object/sign/support-files/' + path.split('/').map(encodeURIComponent).join('/'), {
       method: 'POST', headers: storageHeaders('application/json'), body: JSON.stringify({ expiresIn: 3600 })
     }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
       var u = j && (j.signedURL || j.signedUrl);
@@ -757,7 +773,7 @@
       // Kept before the files go, so a failed upload can't lose the link.
       keep(r.token, { n: r.number, s: v.subject, at: new Date().toISOString(), st: 'open' }, true);
       if (!files.length) return { r: r, failed: 0 };
-      return uploadAll(r.fileKey, files, function (i, n) { busy(sendBtn, true, fmt(T.uploading, { i: i, n: n })); }).then(function (up) {
+      return uploadAll(r.fileKey, files, function (i, n) { busy(sendBtn, true, fmt(T.uploading, { i: i, n: n })); }, r.token).then(function (up) {
         if (!up.ok.length) return { r: r, failed: up.failed };
         return rpc('support_web_attach', { p_token: r.token, p_message: r.messageId, p_files: up.ok })
           .then(function () { return { r: r, failed: up.failed }; }, function () { return { r: r, failed: files.length }; });
@@ -927,7 +943,7 @@
     busy(replyBtn, true, T.sending);
     var token = tk.token;
     var up = files.length
-      ? uploadAll(tk.data.fileKey, files, function (i, n) { busy(replyBtn, true, fmt(T.uploading, { i: i, n: n })); })
+      ? uploadAll(tk.data.fileKey, files, function (i, n) { busy(replyBtn, true, fmt(T.uploading, { i: i, n: n })); }, token)
       : Promise.resolve({ ok: [], failed: 0 });
     up.then(function (u) {
       if (!text.trim() && !u.ok.length) { var x = new Error('files'); x.failed = u.failed; throw x; }

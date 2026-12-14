@@ -35,6 +35,11 @@ env:
   # <owner>.github.io/<repo>/ links redirect here (GitHub does that).
   # Override with the PAGES_DOMAIN repository variable.
   PAGES_DOMAIN: ${{ vars.PAGES_DOMAIN || 'cricket.fawadiqbal.dev' }}
+  # The one switch (backend/scripts/switch-backend.sh sets these repository variables):
+  #   BACKEND  api = our NestJS API; anything else = Supabase (the default)
+  #   API_URL  the API's address without /v1
+  BACKEND: ${{ vars.BACKEND == 'api' && 'api' || 'supabase' }}
+  API_URL: ${{ vars.API_URL }}
 
 jobs:
   build:

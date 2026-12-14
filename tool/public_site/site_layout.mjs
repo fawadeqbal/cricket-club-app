@@ -316,6 +316,7 @@ ${header(meta.lang, meta.page, have)}
 ${body.trim()}
 ${footer(meta.lang, have)}
 <script>window.SITE_CFG = __CFG__;</script>
+<script src="pub/api.js?v=__VER__" defer></script>
 <script src="site.js?v=__VER__" defer></script>
 </body>
 </html>
