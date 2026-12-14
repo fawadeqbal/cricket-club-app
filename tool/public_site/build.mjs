@@ -20,10 +20,10 @@
 // Environment: SITE_URL, BASE, SUPABASE_URL, SUPABASE_KEY, APK_URL, OG_TZ,
 // RECENT_DAYS, GITHUB_SHA. Without SUPABASE_URL it only writes the shell pages.
 //
-// The NestJS API (backend/): API_URL is its address without /v1. WEB_BACKEND=nest
+// The NestJS API (backend/): API_URL is its address without /v1. BACKEND=api
 // makes it the default for this build and for the pages it writes; anything
 // else keeps Supabase, and the pages still carry API_URL so one browser can
-// try the API with ?backend=nest (see web_public/pub/api.js).
+// try the API with ?backend=api (see web_public/pub/api.js).
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -44,12 +44,12 @@ const SUPABASE_URL = env.SUPABASE_URL || '';
 const SUPABASE_KEY = env.SUPABASE_KEY || '';
 const API_URL = (env.API_URL || '').replace(/\/+$/, '');
 if (API_URL && !/^https?:\/\//.test(API_URL)) throw new Error('API_URL must start with https:// (or http:// for a local test)');
-const NEST = !!API_URL && env.WEB_BACKEND === 'nest';
-if (env.WEB_BACKEND === 'nest' && !API_URL) throw new Error('WEB_BACKEND=nest needs API_URL');
+const NEST = !!API_URL && env.BACKEND === 'api';
+if (env.BACKEND === 'api' && !API_URL) throw new Error('BACKEND=api needs API_URL');
 // What the pages read: the Supabase pair, plus the API when it is set.
 const BACKEND_CFG = {
   url: SUPABASE_URL, key: SUPABASE_KEY,
-  ...(API_URL ? { api: API_URL, backend: NEST ? 'nest' : 'supabase' } : {}),
+  ...(API_URL ? { api: API_URL, backend: NEST ? 'api' : 'supabase' } : {}),
 };
 // The API's answers in the Supabase shape the build reads.
 const snake = (k) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);

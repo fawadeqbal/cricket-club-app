@@ -32,9 +32,9 @@
   function go(url) { if (done) return; done = true; document.getElementById('go').href = url; location.replace(url); }
   setTimeout(function () { go(fallback); }, 2500);
   // The NestJS API when it is the default (or this browser chose it with
-  // ?backend=nest, see pub/api.js), else Supabase.
+  // ?backend=api, see pub/api.js), else Supabase.
   var nest = false;
-  try { var o = localStorage.getItem('cm.backend'); nest = /^https?:\/\//.test(CFG.api || '') && (o === 'nest' || (o !== 'supabase' && CFG.backend === 'nest')); } catch (e) { nest = /^https?:\/\//.test(CFG.api || '') && CFG.backend === 'nest'; }
+  try { var o = localStorage.getItem('cm.backend'); nest = /^https?:\/\//.test(CFG.api || '') && (o === 'api' || (o !== 'supabase' && CFG.backend === 'api')); } catch (e) { nest = /^https?:\/\//.test(CFG.api || '') && CFG.backend === 'api'; }
   if (!nest && (!CFG.url || !CFG.key)) return go(fallback);
   (nest ? fetch(CFG.api.replace(/\/+$/, '') + '/v1/public/site-config', { cache: 'no-store' }) : fetch(CFG.url + '/rest/v1/rpc/public_site_config', {
     method: 'POST', headers: { apikey: CFG.key, 'Content-Type': 'application/json' }, body: '{}', cache: 'no-store'

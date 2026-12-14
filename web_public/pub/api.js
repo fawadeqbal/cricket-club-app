@@ -9,9 +9,9 @@
  * Settings (window.PUBLIC_CFG on match and camera pages, window.SITE_CFG on
  * the marketing site), written by tool/public_site/build.mjs:
  *   api      the API's address, without /v1 (e.g. https://api.example.com)
- *   backend  'nest' to use it; anything else keeps Supabase (the default)
+ *   backend  'api' to use it; anything else keeps Supabase (the default)
  * While the API is set but not the default, one browser can try it with
- * ?backend=nest (kept in this browser; ?backend=supabase or =default undoes it).
+ * ?backend=api (kept in this browser; ?backend=supabase or =default undoes it).
  *
  * Plain ES5 so it runs in every browser the pages support.
  */
@@ -25,9 +25,9 @@
   // ------------------------------------------------------------ the switch
   var override = null;
   try {
-    var q = (g.location && g.location.search || '').match(/[?&]backend=(nest|supabase|default)(?=&|$)/);
+    var q = (g.location && g.location.search || '').match(/[?&]backend=(api|nest|supabase|default)(?=&|$)/);
     if (q && g.localStorage) {
-      if (q[1] === 'default') g.localStorage.removeItem(STORE); else g.localStorage.setItem(STORE, q[1]);
+      if (q[1] === 'default') g.localStorage.removeItem(STORE); else g.localStorage.setItem(STORE, q[1] === 'nest' ? 'api' : q[1]);
     }
     override = g.localStorage ? g.localStorage.getItem(STORE) : null;
   } catch (e) { /* private mode or a worker */ }
@@ -36,9 +36,9 @@
   function nest(cfg) {
     var c = cfgOf(cfg);
     if (!/^https?:\/\//.test(c.api || '') || !g.fetch) return false;
-    if (override === 'nest') return true;
+    if (override === 'api') return true;
     if (override === 'supabase' && c.url && c.key) return false;
-    return c.backend === 'nest';
+    return c.backend === 'api';
   }
   /** Some backend is configured (either one). */
   function on(cfg) {
