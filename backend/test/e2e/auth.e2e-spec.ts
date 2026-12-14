@@ -243,4 +243,11 @@ describe('auth', () => {
     const [u] = await t.db.select().from(users).where(eq(users.id, user.id));
     expect(u?.passwordHash?.startsWith('$argon2id$')).toBe(true);
   });
+  it('takes no Supabase sign-ins unless SUPABASE_URL is set', async () => {
+    const res = await t.http
+      .post('/v1/auth/exchange-supabase')
+      .send({ accessToken: 'x'.repeat(40) })
+      .expect(404);
+    expect(res.body.code).toBe('SUPABASE_EXCHANGE_OFF');
+  });
 });

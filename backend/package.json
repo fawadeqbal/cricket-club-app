@@ -24,6 +24,8 @@
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node dist/database/migrate.js",
+    "db:copy-from-supabase": "node dist/database/copy-from-supabase.js",
+    "switch-backend": "node dist/database/switch-backend.js",
     "db:studio": "drizzle-kit studio",
     "db:local": "bash scripts/local-db.sh"
   },

@@ -128,9 +128,25 @@ export const appSettings = pgTable(
     referralRewardDays: integer('referral_reward_days').default(30).notNull(),
     referralDiscountPct: integer('referral_discount_pct').default(10).notNull(),
     referralMaxPerYear: integer('referral_max_per_year').default(12).notNull(),
+    /**
+     * The one switch between Supabase and this API, read by every client:
+     * supabase (default), moving (Supabase is read-only while the final copy
+     * runs), api (use api_url). Only the switch command changes it.
+     */
+    backend: text().default('supabase').notNull(),
+    /** This API's address without /v1 ('' until the switch). */
+    apiUrl: text('api_url').default('').notNull(),
   },
   () => [
     check('app_settings_apk_url_check', sql`apk_url ~ '^https://'::text`),
+    check(
+      'app_settings_backend_check',
+      sql`backend = ANY (ARRAY['supabase'::text, 'moving'::text, 'api'::text])`,
+    ),
+    check(
+      'app_settings_api_url_check',
+      sql`(api_url = ''::text) OR (api_url ~ '^https?://[^/]+'::text)`,
+    ),
     check('app_settings_id_check', sql`id = 1`),
     check(
       'app_settings_pay_methods_check',

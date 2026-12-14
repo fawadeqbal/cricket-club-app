@@ -22,6 +22,7 @@ import { DomainEvents } from '../../infra/events/domain-events.service.js';
 import { MailService } from '../../infra/mail/mail.service.js';
 import type { AuthUser } from '../access/auth-user.js';
 import type {
+  ExchangeSupabaseDto,
   RequestCodeDto,
   UpdateProfileDto,
   VerifyCodeDto,
@@ -33,6 +34,7 @@ import { IpPlaceService } from './ip-place.service.js';
 import { OtpService } from './otp.service.js';
 import { PasswordService } from './password.service.js';
 import { SessionService } from './session.service.js';
+import { SupabaseExchangeService } from './supabase-exchange.service.js';
 import { TokenService } from './token.service.js';
 
 type UserRow = typeof users.$inferSelect;
@@ -59,6 +61,7 @@ export class AuthService {
     private readonly mail: MailService,
     private readonly events: DomainEvents,
     private readonly places: IpPlaceService,
+    private readonly supabase: SupabaseExchangeService,
   ) {}
 
   /**
@@ -130,6 +133,29 @@ export class AuthService {
         .where(eq(users.id, user.id));
     }
     return this.signIn(user, 'password', toDeviceInfo(dto.device), meta);
+  }
+
+  /**
+   * A phone that moves here from Supabase keeps its sign-in: its Supabase
+   * access token (checked with the project's keys) for a session on the same
+   * account, which the data copy brought over with its id.
+   */
+  async exchangeSupabase(
+    dto: ExchangeSupabaseDto,
+    meta: RequestMeta,
+  ): Promise<TokenPairDto> {
+    if (!this.supabase.enabled)
+      throw Errors.notFound(
+        'This server does not take Supabase sign-ins.',
+        'SUPABASE_EXCHANGE_OFF',
+      );
+    const id = await this.supabase.userIdOf(dto.accessToken);
+    const [user] = id
+      ? await this.db.select().from(users).where(eq(users.id, id)).limit(1)
+      : [];
+    if (!user)
+      throw Errors.unauthorized('Sign in again', 'SUPABASE_TOKEN_INVALID');
+    return this.signIn(user, 'supabase', toDeviceInfo(dto.device), meta);
   }
 
   async refresh(

@@ -30,6 +30,7 @@ import { AuthService } from './auth.service.js';
 import {
   EndSessionQuery,
   HistoryQuery,
+  ExchangeSupabaseDto,
   PasswordSignInDto,
   RefreshDto,
   RequestCodeDto,
@@ -90,6 +91,22 @@ export class AuthController {
     @ReqMeta() meta: RequestMeta,
   ): Promise<TokenPairDto> {
     return this.auth.passwordSignIn(dto, meta);
+  }
+
+  @Post('exchange-supabase')
+  @Public()
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({
+    summary:
+      'Moving from Supabase: swap the Supabase sign-in for one here (same account)',
+  })
+  @ApiOkResponse({ type: TokenPairDto })
+  exchangeSupabase(
+    @Body() dto: ExchangeSupabaseDto,
+    @ReqMeta() meta: RequestMeta,
+  ): Promise<TokenPairDto> {
+    return this.auth.exchangeSupabase(dto, meta);
   }
 
   @Post('refresh')
