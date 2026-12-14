@@ -76,7 +76,8 @@ JSON
   try=0
   while :; do
     try=$((try + 1))
-    if out=$(oci compute instance launch --availability-domain "$AD" --compartment-id "$T" \
+    # --no-retry: the CLI would otherwise retry "out of capacity" (a 500) for minutes per try.
+    if out=$(oci --no-retry compute instance launch --availability-domain "$AD" --compartment-id "$T" \
         --shape VM.Standard.A1.Flex --shape-config "{\"ocpus\":$OCPUS,\"memoryInGBs\":$MEMORY_GB}" \
         --image-id "$IMAGE" --subnet-id "$SUBNET" --assign-public-ip true \
         --display-name "$NAME" --hostname-label cricket --boot-volume-size-in-gbs "$BOOT_GB" \
@@ -86,11 +87,16 @@ JSON
       say "try $try: created $INSTANCE"
       break
     fi
+    msg=$(grep -oE '"message": "[^"]*"' "$work/err" | head -1 | cut -d'"' -f4)
+    code=$(grep -oE '"code": "[^"]*"' "$work/err" | head -1 | cut -d'"' -f4)
     if grep -qiE 'out of (host )?capacity' "$work/err"; then
       say "try $try: Oracle is out of free Ampere capacity, trying again in ${RETRY_S}s"
-    elif grep -qiE 'TooManyRequests|429' "$work/err"; then
-      say "try $try: too many requests, waiting longer"; sleep "$RETRY_S"
+    elif [ "$code" = TooManyRequests ] || grep -q '"status": 429' "$work/err"; then
+      say "try $try: Oracle says too many requests, waiting longer"; sleep "$RETRY_S"
+    elif [ "$code" = InternalError ] || grep -q '"status": 50[0-9]' "$work/err"; then
+      say "try $try: Oracle error ($code: $msg), trying again in ${RETRY_S}s"
     else
+      say "try $try: stopped, Oracle said: $code: $msg"
       cat "$work/err" >&2; exit 1
     fi
     sleep "$RETRY_S"
