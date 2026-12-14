@@ -45,6 +45,21 @@ export const envSchema = z.object({
   JWT_ACCESS_SECRET: z
     .string()
     .min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
+  /**
+   * Seals the keys the owner sets in the admin panel's Integrations page
+   * (email, push, Facebook). Default: derived from JWT_ACCESS_SECRET, so
+   * changing either means entering those keys again.
+   */
+  SETTINGS_KEY: z
+    .string()
+    .optional()
+    .transform((v) => v?.trim() || undefined)
+    .pipe(
+      z
+        .string()
+        .min(32, 'SETTINGS_KEY must be at least 32 characters')
+        .optional(),
+    ),
   JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().positive().default(900),
   JWT_ISSUER: z.string().default('cricket-api'),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(60),

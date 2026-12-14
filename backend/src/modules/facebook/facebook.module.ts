@@ -47,6 +47,6 @@ import { GraphClient } from './graph.client.js';
     FbOAuth,
     FbJobs,
   ],
-  exports: [FbLives, FbPhone, FbConnect, FbRelay],
+  exports: [FbLives, FbPhone, FbConnect, FbRelay, FacebookConfig],
 })
 export class FacebookModule {}

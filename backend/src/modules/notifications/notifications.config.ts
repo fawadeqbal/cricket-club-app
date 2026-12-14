@@ -29,9 +29,12 @@ export interface FcmServiceAccount {
   token_uri?: string;
 }
 
-function parseAccount(raw: string | undefined): FcmServiceAccount | null {
-  const text = raw?.trim();
-  if (!text) return null;
+/**
+ * A Firebase service account from its JSON file's text (or that text in
+ * base64), keeping only what FCM needs. Throws a short reason when it isn't one.
+ */
+export function parseServiceAccount(raw: string): FcmServiceAccount {
+  const text = raw.trim();
   const json = text.startsWith('{')
     ? text
     : Buffer.from(text, 'base64').toString('utf8');
@@ -39,20 +42,45 @@ function parseAccount(raw: string | undefined): FcmServiceAccount | null {
   try {
     sa = JSON.parse(json) as Partial<FcmServiceAccount>;
   } catch {
+    throw new Error('not a service account JSON');
+  }
+  if (
+    typeof sa !== 'object' ||
+    sa === null ||
+    typeof sa.project_id !== 'string' ||
+    typeof sa.client_email !== 'string' ||
+    typeof sa.private_key !== 'string' ||
+    !sa.project_id ||
+    !sa.client_email ||
+    !sa.private_key
+  )
+    throw new Error('needs project_id, client_email and private_key');
+  return {
+    project_id: sa.project_id,
+    client_email: sa.client_email,
+    private_key: sa.private_key,
+    ...(typeof sa.token_uri === 'string' && sa.token_uri
+      ? { token_uri: sa.token_uri }
+      : {}),
+  };
+}
+
+function parseAccount(raw: string | undefined): FcmServiceAccount | null {
+  if (!raw?.trim()) return null;
+  try {
+    return parseServiceAccount(raw);
+  } catch (err) {
     throw new Error(
-      'Invalid configuration:\n  FCM_SERVICE_ACCOUNT: not a service account JSON',
+      `Invalid configuration:\n  FCM_SERVICE_ACCOUNT: ${(err as Error).message}`,
     );
   }
-  if (!sa.project_id || !sa.client_email || !sa.private_key)
-    throw new Error(
-      'Invalid configuration:\n  FCM_SERVICE_ACCOUNT: needs project_id, client_email and private_key',
-    );
-  return sa as FcmServiceAccount;
 }
 
 @Injectable()
 export class NotificationsConfig {
-  readonly fcmAccount: FcmServiceAccount | null;
+  /** FCM_SERVICE_ACCOUNT, used while the admin panel sets none. */
+  readonly envFcmAccount: FcmServiceAccount | null;
+  private panelFcmAccount: FcmServiceAccount | null = null;
   readonly webPushSubject: string;
   readonly timeoutMs: number;
 
@@ -64,8 +92,18 @@ export class NotificationsConfig {
       );
       throw new Error(`Invalid configuration:\n${lines.join('\n')}`);
     }
-    this.fcmAccount = parseAccount(parsed.data.FCM_SERVICE_ACCOUNT);
+    this.envFcmAccount = parseAccount(parsed.data.FCM_SERVICE_ACCOUNT);
     this.webPushSubject = parsed.data.WEB_PUSH_SUBJECT;
     this.timeoutMs = parsed.data.PUSH_TIMEOUT_MS;
+  }
+
+  /** The service account phones are reached with: the admin panel's, else FCM_SERVICE_ACCOUNT. */
+  get fcmAccount(): FcmServiceAccount | null {
+    return this.panelFcmAccount ?? this.envFcmAccount;
+  }
+
+  /** The admin panel's service account (null: back to FCM_SERVICE_ACCOUNT). */
+  useFcmAccount(account: FcmServiceAccount | null): void {
+    this.panelFcmAccount = account;
   }
 }

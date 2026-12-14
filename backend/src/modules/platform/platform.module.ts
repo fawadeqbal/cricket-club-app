@@ -52,5 +52,6 @@ import { SettingsService } from './settings.service.js';
     AnnouncementsRepository,
     AnnouncementsService,
   ],
+  exports: [AdminLogRepository],
 })
 export class PlatformModule {}
