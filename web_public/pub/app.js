@@ -4,11 +4,15 @@
  * reads it through the public_match / public_tournament functions, then
  * listens to Supabase Realtime and fetches the card again whenever the match
  * row changes, so the score moves without a refresh. If the live connection
- * drops it falls back to polling.
+ * drops it falls back to polling. With the NestJS API switched on (api.js),
+ * the same calls go to its /v1/public routes and the live updates come over
+ * its Socket.IO rooms (match:<id>, tournament:<id>).
  */
 (function () {
   'use strict';
   var CFG = window.PUBLIC_CFG || {};
+  var API = window.CMApi && window.CMApi.nest(CFG) ? window.CMApi : null;
+  var ON = API ? true : !!CFG.url;
   var app = document.getElementById('app');
   if (!app) { app = document.createElement('div'); app.id = 'app'; document.body.appendChild(app); }
 
@@ -88,6 +92,7 @@
 
   function rpc(fn, args) {
     if (window.PUBLIC_MOCK) return Promise.resolve(window.PUBLIC_MOCK(fn, args));
+    if (API) return API.call(fn, args, CFG);
     return fetch(CFG.url + '/rest/v1/rpc/' + fn, {
       method: 'POST',
       headers: { apikey: CFG.key, 'Content-Type': 'application/json' },
@@ -183,6 +188,11 @@
   function connect() {
     if (channel || CFG.noRealtime || window.PUBLIC_MOCK || !S.data || S.data.state !== 'ok' || !S.data.id) return;
     S.conn = 'connecting';
+    if (API) {
+      var rid = S.data.id;
+      channel = API.live([(S.r.kind === 't' ? 'tournament:' : 'match:') + rid], changed, status, CFG);
+      return;
+    }
     var src = (CFG.vendor || 'pub/vendor/supabase.js');
     (window.supabase ? Promise.resolve() : loadScript(src)).then(function () {
       var sb = window.supabase.createClient(CFG.url, CFG.key, {
@@ -196,18 +206,19 @@
         channel.on('postgres_changes', { event: '*', schema: 'public', table: 'tournaments', filter: 'id=eq.' + id }, changed);
         channel.on('postgres_changes', { event: '*', schema: 'public', table: 'matches', filter: 'tournament_id=eq.' + id }, changed);
       }
-      channel.subscribe(function (status) {
-        if (status === 'SUBSCRIBED') {
-          var was = S.conn;
-          S.conn = 'live';
-          if (was === 'lost') load();
-          renderBanners();
-        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-          S.conn = 'lost';
-          renderBanners();
-        }
-      });
+      channel.subscribe(status);
     }).catch(function () { S.conn = 'none'; });
+  }
+  function status(st) {
+    if (st === 'SUBSCRIBED') {
+      var was = S.conn;
+      S.conn = 'live';
+      if (was === 'lost') load();
+      renderBanners();
+    } else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' || st === 'CLOSED') {
+      S.conn = 'lost';
+      renderBanners();
+    }
   }
 
   // Polling backs up the live connection: often when it is down, rarely
@@ -1356,6 +1367,7 @@
         Object.keys(st.last).forEach(function (k) { if (st.codes.indexOf(k) < 0) delete st.last[k]; });
         if (seed) st.last[seed.code] = seed.at;
         st.url = CFG.url; st.key = CFG.key; st.site = site();
+        st.api = API ? API.base(CFG) : '';
         return c.put(new Request(site() + 'pub/state'), new Response(JSON.stringify(st), { headers: { 'content-type': 'application/json' } }));
       });
     }).catch(function () { /* ignore */ });
@@ -1389,6 +1401,7 @@
     });
   }
   function rpcVoid(fn, args) {
+    if (API) return API.call(fn, args, CFG).then(function () {});
     return fetch(CFG.url + '/rest/v1/rpc/' + fn, {
       method: 'POST', headers: { apikey: CFG.key, 'Content-Type': 'application/json' }, body: JSON.stringify(args)
     }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); });
@@ -1452,7 +1465,7 @@
 
   // The small Follow button in the score header.
   function followPill(c) {
-    if (!c || (c.status !== 'live' && c.status !== 'upcoming') || !CFG.url) return '';
+    if (!c || (c.status !== 'live' && c.status !== 'upcoming') || !ON) return '';
     var on = following();
     var direct = !on && canPush() && !(isIOS() && !homeScreen());
     return '<button type="button" class="hfollow' + (on ? ' on' : '') + '" data-act="' + (direct ? 'follow' : 'tofollow') + '"' +
@@ -1489,7 +1502,7 @@
   }
 
   function followCard(c) {
-    if (!c || (c.status !== 'live' && c.status !== 'upcoming') || !CFG.url) return '';
+    if (!c || (c.status !== 'live' && c.status !== 'upcoming') || !ON) return '';
     iosManifest(c);
     var on = following();
     var bell = '<span class="fico' + (on ? ' on' : '') + '">' + icon(on ? 'check' : 'bell') + '</span>';
