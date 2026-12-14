@@ -1,0 +1,10 @@
+[Unit]
+Description=Cricket backup, every night at 03:15 server time
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

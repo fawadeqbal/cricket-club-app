@@ -9,7 +9,12 @@ import {
 } from '../../src/database/schema/index.js';
 import { LiveJobs } from '../../src/modules/live/live.module.js';
 import { StudioWatchService } from '../../src/modules/live/studio-watch.service.js';
-import { createClub, createUser, type TestUser } from '../support/factories.js';
+import {
+  createClub,
+  createUser,
+  makeLive,
+  type TestUser,
+} from '../support/factories.js';
 import {
   createTestApp,
   TEST_RELAY_SECRET,
@@ -419,6 +424,7 @@ describe('the camera relay and studio (legacy relay_check, drone_check, studio_l
         studioSeenAt: null,
         studioAlertedAt: null,
       });
+      await makeLive(t);
       expect(await t.get(LiveJobs).studioWatch()).toBe(true);
       const rows = await t.db
         .select()

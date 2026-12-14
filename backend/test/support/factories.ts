@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import {
+  appSettings,
   clubMembers,
   clubs,
   platformAdmins,
@@ -25,6 +27,17 @@ export interface TestUser {
 }
 
 const uniq = () => randomBytes(4).toString('hex');
+
+/**
+ * What the switch does last: this database becomes the live backend, so the
+ * scheduled jobs (JobRunner.exclusive) run here instead of waiting.
+ */
+export async function makeLive(t: Pick<TestApp, 'db'>): Promise<void> {
+  await t.db
+    .update(appSettings)
+    .set({ backend: 'api' })
+    .where(eq(appSettings.id, 1));
+}
 
 /** A signed-in person (straight into the database, no emailed code). */
 export async function createUser(

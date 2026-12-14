@@ -19,7 +19,7 @@ import {
   WebPushClient,
   type WebPushOptions,
 } from '../../src/modules/notifications/web-push.client.js';
-import { createClub, createUser } from '../support/factories.js';
+import { createClub, createUser, makeLive } from '../support/factories.js';
 import { createTestApp, type TestApp } from '../support/test-app.js';
 
 /** Stands in for Firebase: records messages, answers per token. */
@@ -570,6 +570,7 @@ describe('notifications: following a live match', () => {
         .send({ code: 'e5b2c3d4', token: PHONE })
         .expect(200, { removed: 1 });
       await sentAgo(m.id, 4);
+      await makeLive(t);
       await expect(t.get(NotificationsJobs).liveCatchUp()).resolves.toBe(true);
       expect(live()).toHaveLength(3);
       expect((await sentRow(m.id))!.pending).toBe(false);

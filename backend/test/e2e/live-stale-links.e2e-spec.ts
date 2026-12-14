@@ -16,7 +16,12 @@ import {
 } from '../../src/modules/facebook/graph.client.js';
 import { LiveJobs } from '../../src/modules/live/live.module.js';
 import { StaleLinksService } from '../../src/modules/live/stale-links.service.js';
-import { createClub, createUser, type TestUser } from '../support/factories.js';
+import {
+  createClub,
+  createUser,
+  makeLive,
+  type TestUser,
+} from '../support/factories.js';
 import {
   createTestApp,
   TEST_RELAY_SECRET,
@@ -425,6 +430,7 @@ describe('streams left behind end by themselves (legacy end_stale_streams)', () 
     expect((await row(fresh.id)).state).toBe('waiting');
 
     expect(await t.get(StaleLinksService).run()).toBe(0);
+    await makeLive(t);
     expect(await t.get(LiveJobs).endStaleLinks()).toBe(true);
     expect(
       await t.db

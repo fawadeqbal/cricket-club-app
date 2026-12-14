@@ -22,7 +22,10 @@
 # SUPABASE_SERVICE_ROLE_KEY, GH_TOKEN (see the README, "Moving off Supabase").
 # The database part runs in the API's container (docker compose run api);
 # SWITCH_RUN=local runs it from this checkout instead (node dist/...), and any
-# other SWITCH_RUN is used as the command before `node`.
+# other SWITCH_RUN is used as the command before `node`. On a server whose
+# compose file is elsewhere, set COMPOSE_FILE, API_SERVICE (the API's service,
+# default api) and SUPABASE_CA (default backend/supabase-ca.crt), as
+# deploy/behind-nginx/switch.sh does.
 # The relay part runs the relay's own switch, /opt/cricket-relay/switch-backend.sh
 # on this machine, or on RELAY_SSH=user@relay-host (RELAY_SWITCH changes the path).
 set -euo pipefail
@@ -53,8 +56,9 @@ case "${SWITCH_RUN:-docker}" in
   docker)
     run=(docker compose run --rm -T)
     # Supabase's CA certificate, for SUPABASE_DB_URL=...&sslrootcert=/run/supabase-ca.crt
-    [ -f supabase-ca.crt ] && run+=(-v "$PWD/supabase-ca.crt:/run/supabase-ca.crt:ro")
-    run+=(api)
+    ca=${SUPABASE_CA:-$PWD/supabase-ca.crt}
+    [ -f "$ca" ] && run+=(-v "$ca:/run/supabase-ca.crt:ro")
+    run+=("${API_SERVICE:-api}")
     ;;
   local) run=() ;;
   *) read -r -a run <<<"$SWITCH_RUN" ;;
@@ -107,7 +111,7 @@ case "$cmd" in
     # The data under the API was replaced: start it again so nothing it keeps
     # in memory (web push keys) is from before.
     if [ "${SWITCH_RUN:-docker}" = docker ]; then
-      docker compose restart api >/dev/null && echo "The API restarted on the copied data."
+      docker compose restart "${API_SERVICE:-api}" >/dev/null && echo "The API restarted on the copied data."
     else
       echo "Restart the API now, so it starts on the copied data."
     fi

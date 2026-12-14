@@ -21,6 +21,7 @@ import {
   addMember,
   createClub,
   createUser,
+  makeLive,
   type TestUser,
 } from '../support/factories.js';
 import { createTestApp, type TestApp } from '../support/test-app.js';
@@ -825,6 +826,7 @@ describe('notifications: alerts from club events, and the sweep', () => {
           startsAt: new Date(Date.now() + 45 * MINUTE),
         })
         .returning();
+      await makeLive(t);
       await expect(t.get(NotificationsJobs).sweep()).resolves.toBe(true);
       await t.settle();
       expect((await inbox(owner, 'match_reminder')).map((n) => n.link)).toEqual(

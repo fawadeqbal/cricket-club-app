@@ -1,0 +1,10 @@
+[Unit]
+Description=Cricket database and files backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cricket-backup
+Nice=10
+IOSchedulingClass=idle

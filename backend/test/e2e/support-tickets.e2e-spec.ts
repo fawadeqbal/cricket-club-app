@@ -13,6 +13,7 @@ import {
   addMember,
   createClub,
   createUser,
+  makeLive,
   type TestUser,
 } from '../support/factories.js';
 import { createTestApp, type TestApp } from '../support/test-app.js';
@@ -693,6 +694,7 @@ describe('support tickets: the app and the admin panel', () => {
       .set({ lastMessageAt: sql`now() - interval '30 days'` })
       .where(eq(supportTickets.id, stillOpen));
 
+    await makeLive(t);
     expect(await t.get(SupportJobs).sweep()).toBe(true);
 
     expect((await ticketRow(oldResolved)).status).toBe('closed');
