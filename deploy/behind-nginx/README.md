@@ -102,10 +102,25 @@ lives) run only once the switch has made it the live backend
 work, so copying the data here for a rehearsal never sends anyone a second
 reminder.
 
-Before the switch, fill in the commented lines at the end of `.env` (Supabase,
-GitHub token, relay secret, Facebook, Firebase, SMTP), save Supabase's CA
-certificate as `/opt/cricket-app/supabase-ca.crt`, then use the one switch
-from this folder (see `backend/README.md`, "Moving off Supabase"):
+To copy from Supabase (a rehearsal, or the switch itself), the API needs
+Supabase's database address, its secret key and its URL. This asks for the
+secret parts without showing them, checks each works, saves them in `.env`
+with Supabase's CA certificate beside it, and restarts the API:
+
+```sh
+ssh -t pingcrood-server 'bash /opt/cricket-app/src/deploy/behind-nginx/set-supabase.sh'
+```
+
+A rehearsal copy (Supabase is only read; scheduled jobs here keep waiting):
+
+```sh
+cd /opt/cricket-app
+docker compose run --rm -T -v $PWD/supabase-ca.crt:/run/supabase-ca.crt:ro cricket-api node dist/database/copy-from-supabase.js --replace
+```
+
+Before the switch, also fill in the other commented lines at the end of
+`.env` (GitHub token, relay secret, Facebook, Firebase, SMTP), then use the
+one switch from this folder (see `backend/README.md`, "Moving off Supabase"):
 
 ```sh
 /opt/cricket-app/src/deploy/behind-nginx/switch.sh check https://api.cricket.fawadiqbal.dev
