@@ -182,6 +182,7 @@ To switch a server, one command on the server (install.sh copies it to
 bash /opt/cricket-relay/switch-backend.sh api https://api.example.com   # to the API (address without /v1)
 bash /opt/cricket-relay/switch-backend.sh supabase                      # back to Supabase
 bash /opt/cricket-relay/switch-backend.sh status                        # which one is in use
+bash /opt/cricket-relay/switch-backend.sh check https://api.example.com # only the pre-check, changes nothing
 ```
 
 It sets `RELAY_BACKEND` (and `API_URL`) in `.env` and restarts the worker,
