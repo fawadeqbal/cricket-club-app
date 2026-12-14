@@ -33,8 +33,10 @@ In order, the first that applies:
    at once: it trades the Supabase sign-in for an API one (`/v1/auth/exchange-supabase`), reopens
    the club from the API and sends what was waiting in the outbox there. Anything else
    (`supabase`, `moving`) keeps it on Supabase. The command: `backend/scripts/switch-backend.sh`.
-3. **The build**: `--dart-define=BACKEND=api --dart-define=API_URL=https://api.example.com`
-   (a test APK for one club).
+3. **The build**: `--dart-define=BACKEND=api --dart-define=API_URL=https://api.example.com`.
+   The Android workflow passes these from the repository variables `BACKEND` and `API_URL` (the
+   pair the Website workflow reads), so once they say `api` a new install starts on the API and
+   never asks Supabase. Without them a new install starts on Supabase and follows its switch.
 
 Going back from the API to Supabase takes effect the next time the app starts.
 

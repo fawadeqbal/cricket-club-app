@@ -31,6 +31,15 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Where a new install starts. The repository variables BACKEND=api and
+    # API_URL (the pair the Website workflow reads, set by switch-backend.sh)
+    # build the app pointed at our NestJS API, so a new install goes straight
+    # there without asking Supabase. Without both it starts on Supabase and
+    # follows its switch. Either way the app keeps following the server's
+    # switch after it starts (docs/APP_API.md).
+    env:
+      APP_BACKEND: ${{ vars.BACKEND == 'api' && vars.API_URL != '' && 'api' || 'supabase' }}
+      APP_API_URL: ${{ vars.API_URL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -116,7 +125,9 @@ jobs:
             --build-name=${{ env.APP_VERSION }} \
             --dart-define=APP_VERSION=${{ env.APP_VERSION }} \
             --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL || vars.SUPABASE_URL || 'https://anyrtgkbfhvmkgavyamw.supabase.co' }} \
-            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || 'sb_publishable_3KkDPIyl2xNjgRjXmziLzg_2jvMMtvT' }}
+            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || 'sb_publishable_3KkDPIyl2xNjgRjXmziLzg_2jvMMtvT' }} \
+            --dart-define=BACKEND=${{ env.APP_BACKEND }} \
+            --dart-define=API_URL=${{ env.APP_API_URL }}
           cp build/app/outputs/flutter-apk/app-release.apk cricket-club-manager.apk
 
       # The same build as an Android App Bundle, the file Google Play takes.
@@ -128,7 +139,9 @@ jobs:
             --build-name=${{ env.APP_VERSION }} \
             --dart-define=APP_VERSION=${{ env.APP_VERSION }} \
             --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL || vars.SUPABASE_URL || 'https://anyrtgkbfhvmkgavyamw.supabase.co' }} \
-            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || 'sb_publishable_3KkDPIyl2xNjgRjXmziLzg_2jvMMtvT' }}
+            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || 'sb_publishable_3KkDPIyl2xNjgRjXmziLzg_2jvMMtvT' }} \
+            --dart-define=BACKEND=${{ env.APP_BACKEND }} \
+            --dart-define=API_URL=${{ env.APP_API_URL }}
           cp build/app/outputs/bundle/release/app-release.aab cricket-club-manager.aab
 
       # Google Play rejects new apps and updates below this target (Android 16
