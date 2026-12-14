@@ -16,6 +16,8 @@ export interface UploadedImage {
 
 /** "club/<id>.png": the club's own logo (the app's layout is <kind>/<name>). */
 const CLUB_LOGO = /^club\//;
+/** A picture's file name: ends in .png, .jpg, .jpeg or .webp. */
+const IMAGE_NAME = /\.(png|jpe?g|webp)$/i;
 
 /**
  * Logos for the live stream: club, team, tournament and sponsor logos in
@@ -44,7 +46,7 @@ export class LogosService {
     const key = this.keyOf(club.clubId, path);
     await this.storage.put('logos', key, file.buffer, file.mimetype);
     const url = this.storage.publicUrl('logos', key);
-    if (CLUB_LOGO.test(path))
+    if (CLUB_LOGO.test(key.slice(club.clubId.length + 1)))
       await this.clubs.update(this.db, club.clubId, {
         // A new address each time, so pages don't keep showing an old logo.
         logoUrl: `${url}?v=${Date.now()}`,
@@ -64,11 +66,16 @@ export class LogosService {
       await this.clubs.update(this.db, club.clubId, { logoUrl: null });
   }
 
-  /** The object's key: always inside the club's own folder. */
+  /**
+   * The object's key: always inside the club's own folder, and named like a
+   * picture (the app names them <kind>/<hex>.png or .jpg). Other names could
+   * clash with the files the local storage driver keeps beside each object.
+   */
   private keyOf(clubId: string, path: string): string {
     const p = path.replace(/^\/+/, '');
     if (
       !p ||
+      !IMAGE_NAME.test(p) ||
       p.split('/').some((part) => !part || part === '..' || part === '.')
     )
       throw Errors.badRequest('Invalid file name', 'INVALID_FILE_KEY');
