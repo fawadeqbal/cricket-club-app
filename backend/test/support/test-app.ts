@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { Test } from '@nestjs/testing';
+import { Test, type TestingModuleBuilder } from '@nestjs/testing';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import request from 'supertest';
@@ -22,8 +22,18 @@ export interface TestApp {
   /** Direct database access for arranging data and checking results. */
   db: Db;
   /** Resolve any provider: `t.get(MailService)`. */
-  get<T>(token: new (...args: never[]) => T): T;
+  get<T>(token: (new (...args: never[]) => T) | string | symbol): T;
   close(): Promise<void>;
+}
+
+export interface TestAppOptions {
+  /** Extra or changed environment variables. */
+  env?: Record<string, string>;
+  /**
+   * Replace providers, e.g. outbound HTTP clients:
+   * `(b) => b.overrideProvider(GraphClient).useValue(fake)`.
+   */
+  configure?: (builder: TestingModuleBuilder) => TestingModuleBuilder;
 }
 
 /**
@@ -31,7 +41,7 @@ export interface TestApp {
  * One per test file (in beforeAll); call close() in afterAll.
  */
 export async function createTestApp(
-  env: Record<string, string> = {},
+  opts: TestAppOptions = {},
 ): Promise<TestApp> {
   const name = `cricket_t_${randomBytes(6).toString('hex')}`;
   const admin = new pg.Client({ connectionString: adminUrl() });
@@ -55,15 +65,16 @@ export async function createTestApp(
     STORAGE_DIR: mkdtempSync(path.join(tmpdir(), 'cricket-files-')),
     RELAY_SECRET: TEST_RELAY_SECRET,
     APP_PUBLIC_URL: 'http://localhost:3000',
-    ...env,
+    ...opts.env,
   });
 
   // Imported after the environment is set: modules read it when they load.
   const { AppModule } = await import('../../src/app.module.js');
   const { configureApp } = await import('../../src/app.setup.js');
-  const moduleRef = await Test.createTestingModule({
-    imports: [AppModule],
-  }).compile();
+  const builder = Test.createTestingModule({ imports: [AppModule] });
+  const moduleRef = await (
+    opts.configure ? opts.configure(builder) : builder
+  ).compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({
     rawBody: true,
   });
@@ -77,7 +88,8 @@ export async function createTestApp(
     app,
     http: request(app.getHttpServer()),
     db,
-    get: (token) => app.get(token),
+    get: <T>(token: (new (...args: never[]) => T) | string | symbol): T =>
+      app.get<T>(token as never),
     async close() {
       await app.close();
       await pool.end();
