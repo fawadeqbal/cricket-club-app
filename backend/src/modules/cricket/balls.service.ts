@@ -59,7 +59,7 @@ export class BallsService {
       seq: b.seq,
       payload: b.payload,
     }));
-    const saved = await this.db.transaction(async (tx) => {
+    const { saved, match } = await this.db.transaction(async (tx) => {
       const m = await this.matches.find(matchId, tx);
       if (!m || m.clubId !== club.clubId) throw notFound();
       const taken = await this.balls.idsInOtherMatches(
@@ -73,9 +73,9 @@ export class BallsService {
           'BALL_IN_OTHER_MATCH',
           { ids: taken },
         );
-      return this.balls.upsert(matchId, balls, user.id, tx);
+      return { saved: await this.balls.upsert(matchId, balls, user.id, tx), match: m };
     });
-    this.live.ballsChanged(matchId, {
+    this.live.ballsChanged(match, {
       saved,
       deleted: 0,
       innings: [...new Set(balls.map((b) => b.inningsNo))].sort(
@@ -95,11 +95,10 @@ export class BallsService {
     q: TrimBallsQuery,
   ): Promise<{ deleted: number }> {
     const oneInnings = q.inningsNo !== undefined && q.fromSeq !== undefined;
-    const wholeInnings =
-      q.fromInnings !== undefined &&
-      q.inningsNo === undefined &&
-      q.fromSeq === undefined;
-    if (oneInnings === wholeInnings)
+    const partOfOne = q.inningsNo !== undefined || q.fromSeq !== undefined;
+    const wholeInnings = q.fromInnings !== undefined;
+    // Exactly one of the two forms, complete.
+    if (partOfOne === wholeInnings || partOfOne !== oneInnings)
       throw Errors.badRequest(
         'Say which balls to drop: inningsNo with fromSeq, or fromInnings',
         'VALIDATION_FAILED',
@@ -110,7 +109,7 @@ export class BallsService {
       ? await this.balls.deleteFromSeq(matchId, q.inningsNo!, q.fromSeq!, this.db)
       : await this.balls.deleteFromInnings(matchId, q.fromInnings!, this.db);
     if (deleted)
-      this.live.ballsChanged(matchId, {
+      this.live.ballsChanged(m, {
         saved: 0,
         deleted,
         innings: oneInnings ? [q.inningsNo!] : [],

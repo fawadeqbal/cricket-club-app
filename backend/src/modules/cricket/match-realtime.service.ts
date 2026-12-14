@@ -50,14 +50,14 @@ export class MatchRealtime {
       this.realtime.publish(`tournament:${m.tournamentId}`, 'match.deleted', data);
   }
 
-  /** Balls were added, fixed or undone. */
+  /** Balls were added, fixed or undone (a tournament's page hears its matches' balls too). */
   ballsChanged(
-    matchId: string,
+    m: { id: string; tournamentId: string | null },
     change: { saved: number; deleted: number; innings: number[] },
   ): void {
-    this.realtime.publish(`match:${matchId}`, 'balls.changed', {
-      matchId,
-      ...change,
-    });
+    const data = { matchId: m.id, tournamentId: m.tournamentId, ...change };
+    this.realtime.publish(`match:${m.id}`, 'balls.changed', data);
+    if (m.tournamentId)
+      this.realtime.publish(`tournament:${m.tournamentId}`, 'balls.changed', data);
   }
 }
