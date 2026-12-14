@@ -4,7 +4,10 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../config/env.dart';
+import '../data/api/api_client.dart';
 import '../data/app_state.dart';
+import '../data/backend.dart' show Auth;
 
 /// The kinds of question a ticket can be about, in the order the form shows
 /// them (support_open's p_category).
@@ -307,6 +310,16 @@ class SupportError implements Exception {
       if (m.contains('5 files')) return const SupportError('hs_err_too_many');
       if (e.code == '22023') return const SupportError('hs_err_check');
     }
+    if (e is ApiException) {
+      final m = e.message.toLowerCase();
+      if (e.status == 429) return const SupportError('hs_err_busy');
+      if (m.contains('closed')) return const SupportError('hs_err_closed');
+      if (e.status == 404) return const SupportError('hs_err_missing');
+      if (e.status == 401 || e.status == 403) return const SupportError('hs_err_signin');
+      if (m.contains('5 files')) return const SupportError('hs_err_too_many');
+      if (e.status == 400 || e.status == 422) return const SupportError('hs_err_check');
+      if (e.status == 413) return const SupportError('hs_err_too_big');
+    }
     if (e is StorageException) return const SupportError('hs_err_upload');
     if (e is TimeoutException) return const SupportError('hs_err_net');
     final t = '$e'.toLowerCase();
@@ -345,8 +358,12 @@ class SupportCenter extends ChangeNotifier {
   /// Support replies not read yet, over all tickets.
   int get unread => tickets.fold(0, (a, t) => a + t.unread);
 
+  /// The new API is in use (and this isn't the demo).
+  bool get _api => !demo && Env.useApi && _user != null;
+  ApiClient get _http => ApiClient.instance;
+
   SupabaseClient? get _db {
-    if (demo) return null;
+    if (demo || Env.useApi) return null;
     try {
       return Supabase.instance.client;
     } catch (_) {
@@ -364,14 +381,8 @@ class SupportCenter extends ChangeNotifier {
   /// Called when a club opens. Picks the server or the demo.
   Future<void> attach(AppState s) async {
     _clubId = s.connected ? s.club.id : null;
-    SupabaseClient? db;
-    if (s.connected) {
-      try {
-        db = Supabase.instance.client;
-      } catch (_) {}
-    }
-    final user = db?.auth.currentUser?.id;
-    if (db == null || user == null) {
+    final user = s.connected ? Auth.userId : null;
+    if (user == null) {
       if (!demo || !loaded) _loadDemo(s.lang);
       return;
     }
@@ -424,11 +435,13 @@ class SupportCenter extends ChangeNotifier {
 
   Future<void> refresh() async {
     final db = _db;
-    if (demo || db == null || _user == null || loading) return;
+    if (demo || (db == null && !_api) || _user == null || loading) return;
     loading = true;
     notifyListeners();
     try {
-      final rows = await db.rpc('support_my_tickets').timeout(const Duration(seconds: 12));
+      final rows = _api
+          ? await _http.get('/support/tickets').timeout(const Duration(seconds: 12))
+          : await db!.rpc('support_my_tickets').timeout(const Duration(seconds: 12));
       tickets = parseTickets(rows);
       stale = false;
     } catch (e) {
@@ -444,7 +457,7 @@ class SupportCenter extends ChangeNotifier {
   /// One ticket with its messages. Reading it clears its unread count.
   Future<SupportThread> ticket(String id) async {
     final db = _db;
-    if (demo || db == null) {
+    if (demo || (db == null && !_api)) {
       // Not inside the build that asked (the unread count changes).
       await Future<void>.value();
       final t = _threads[id];
@@ -453,7 +466,9 @@ class SupportCenter extends ChangeNotifier {
       return t;
     }
     try {
-      final r = await db.rpc('support_ticket', params: {'p_id': id}).timeout(const Duration(seconds: 12));
+      final r = _api
+          ? await _http.get('/support/tickets/$id').timeout(const Duration(seconds: 12))
+          : await db!.rpc('support_ticket', params: {'p_id': id}).timeout(const Duration(seconds: 12));
       final t = _keep(r);
       _seen(id);
       return t;
@@ -504,7 +519,7 @@ class SupportCenter extends ChangeNotifier {
     if (subj.isEmpty || text.isEmpty) throw const SupportError('hs_err_check');
     check(files);
     final db = _db;
-    if (demo || db == null) {
+    if (demo || (db == null && !_api)) {
       if (!demo) throw const SupportError('hs_err_signin');
       final now = DateTime.now();
       final n = _threads.values.fold(1000, (a, t) => max(a, t.number)) + 1;
@@ -529,12 +544,20 @@ class SupportCenter extends ChangeNotifier {
     }
     final Map<String, dynamic> made;
     try {
-      final r = await db.rpc('support_open', params: {
-        'p_subject': subj,
-        'p_body': text,
-        'p_category': supportCategories.contains(category) ? category : 'general',
-        'p_club': _clubId,
-      }).timeout(const Duration(seconds: 15));
+      final cat = supportCategories.contains(category) ? category : 'general';
+      final r = _api
+          ? await _http.post('/support/tickets', {
+              'subject': subj,
+              'body': text,
+              'category': cat,
+              'clubId': ?_clubId,
+            }).timeout(const Duration(seconds: 15))
+          : await db!.rpc('support_open', params: {
+              'p_subject': subj,
+              'p_body': text,
+              'p_category': cat,
+              'p_club': _clubId,
+            }).timeout(const Duration(seconds: 15));
       made = Map<String, dynamic>.from(r as Map);
     } catch (e) {
       throw SupportError.from(e);
@@ -543,8 +566,10 @@ class SupportCenter extends ChangeNotifier {
     var failed = false;
     if (files.isNotEmpty) {
       try {
-        final up = await _upload(db, '${made['fileKey']}', files);
-        final r = await db.rpc('support_attach', params: {'p_id': id, 'p_message': '${made['messageId']}', 'p_files': up});
+        final up = await _upload(db, '${made['fileKey']}', files, ticketId: id);
+        final r = _api
+            ? await _http.post('/support/tickets/$id/messages/${made['messageId']}/files', {'files': up})
+            : await db!.rpc('support_attach', params: {'p_id': id, 'p_message': '${made['messageId']}', 'p_files': up});
         return (thread: _keep(r), filesFailed: false);
       } catch (e) {
         debugPrint('support files: $e');
@@ -581,7 +606,7 @@ class SupportCenter extends ChangeNotifier {
     if (t.closed) throw const SupportError('hs_err_closed');
     check(files);
     final db = _db;
-    if (demo || db == null) {
+    if (demo || (db == null && !_api)) {
       if (!demo) throw const SupportError('hs_err_signin');
       final cur = _threads[t.id] ?? t;
       final now = DateTime.now();
@@ -611,10 +636,13 @@ class SupportCenter extends ChangeNotifier {
       return next;
     }
     try {
-      final up = files.isEmpty ? const <Map<String, String>>[] : await _upload(db, t.fileKey, files);
-      final r = await db
-          .rpc('support_reply', params: {'p_id': t.id, 'p_body': text, 'p_files': up})
-          .timeout(const Duration(seconds: 15));
+      final up = files.isEmpty ? const <Map<String, String>>[] : await _upload(db, t.fileKey, files, ticketId: t.id);
+      final r = _api
+          ? await _http.post('/support/tickets/${t.id}/replies', {'body': text, 'files': up})
+              .timeout(const Duration(seconds: 15))
+          : await db!
+              .rpc('support_reply', params: {'p_id': t.id, 'p_body': text, 'p_files': up})
+              .timeout(const Duration(seconds: 15));
       return _keep(r);
     } catch (e) {
       throw SupportError.from(e);
@@ -624,7 +652,7 @@ class SupportCenter extends ChangeNotifier {
   /// The person closes their own ticket.
   Future<SupportThread> close(SupportThread t) async {
     final db = _db;
-    if (demo || db == null) {
+    if (demo || (db == null && !_api)) {
       if (!demo) throw const SupportError('hs_err_signin');
       final cur = _threads[t.id] ?? t;
       final now = DateTime.now();
@@ -642,10 +670,30 @@ class SupportCenter extends ChangeNotifier {
       return next;
     }
     try {
-      final r = await db.rpc('support_close', params: {'p_id': t.id}).timeout(const Duration(seconds: 15));
+      final r = _api
+          ? await _http.post('/support/tickets/${t.id}/close').timeout(const Duration(seconds: 15))
+          : await db!.rpc('support_close', params: {'p_id': t.id}).timeout(const Duration(seconds: 15));
       return _keep(r);
     } catch (e) {
       throw SupportError.from(e);
+    }
+  }
+
+  /// Whether files are read as bytes ([fileBytes]) rather than by a link.
+  bool get filesAsBytes => _api;
+
+  /// A file's bytes from the API (kept for the next time).
+  Future<Uint8List?> fileBytes(String path) async {
+    final hit = _local[path];
+    if (hit != null) return hit;
+    if (!_api) return null;
+    try {
+      final b = Uint8List.fromList(await _http.getBytes('/support/files/$path'));
+      _local[path] = b;
+      return b;
+    } catch (e) {
+      debugPrint('support file: $e');
+      return null;
     }
   }
 
@@ -653,6 +701,7 @@ class SupportCenter extends ChangeNotifier {
   Future<String?> signedUrl(String path) async {
     final hit = _signed[path];
     if (hit != null && hit.$2.isAfter(DateTime.now())) return hit.$1;
+    if (_api) return null; // read with [fileBytes]: the API's files need the sign-in
     final db = _db;
     if (demo || db == null) return null;
     try {
@@ -667,8 +716,20 @@ class SupportCenter extends ChangeNotifier {
 
   /// Puts files in the ticket's folder (`t/<fileKey>/...`) and returns them
   /// as a message lists them.
-  Future<List<Map<String, String>>> _upload(SupabaseClient db, String key, List<SupportUpload> files) async {
+  Future<List<Map<String, String>>> _upload(SupabaseClient? db, String key, List<SupportUpload> files,
+      {required String ticketId}) async {
     final out = <Map<String, String>>[];
+    if (db == null) {
+      // The API names the file and puts it in the ticket's folder.
+      for (final f in files) {
+        final r = await _http.upload('POST', '/support/tickets/$ticketId/files', f.bytes,
+            filename: safeFileName(f.name), contentType: f.type);
+        final path = '${(r as Map)['path']}';
+        _local[path] = f.bytes;
+        out.add({'path': path, 'name': f.name.length > 120 ? f.name.substring(0, 120) : f.name});
+      }
+      return out;
+    }
     for (final f in files) {
       final path = 't/$key/${_random()}-${safeFileName(f.name)}';
       await db.storage.from(bucket).uploadBinary(path, f.bytes, fileOptions: FileOptions(contentType: f.type));

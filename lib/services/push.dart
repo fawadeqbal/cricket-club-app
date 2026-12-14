@@ -9,7 +9,10 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../config/env.dart';
 import '../config/firebase_config.dart';
+import '../data/api/api_client.dart';
+import '../data/backend.dart' show Auth;
 import '../l10n/strings.dart';
 import 'deep_links.dart';
 import 'live_follow.dart';
@@ -224,22 +227,21 @@ class Push extends ChangeNotifier {
   Future<void> register() async {
     if (!available) return;
     try {
-      final db = Supabase.instance.client;
-      if (db.auth.currentUser == null) return;
+      if (!Auth.signedIn) return;
       // The registration token (FCM HTTP v1 sends to it). The newer FID
       // API needs a different send call; tokens keep working.
       final t = await token();
       if (t == null) return;
       // "rich": this version draws alerts itself (stacked, with buttons),
       // so push-send sends it data instead of a ready-made notification.
-      await db.rpc('register_push_token', params: {'p_token': t, 'p_device': _device});
+      await _register(t);
       // ignore: deprecated_member_use
       _tokenSub ??= FirebaseMessaging.instance.onTokenRefresh.listen((t) async {
         _token = t;
         try {
           final sp = await SharedPreferences.getInstance();
           await sp.setString(PushTray.kToken, t);
-          await Supabase.instance.client.rpc('register_push_token', params: {'p_token': t, 'p_device': _device});
+          await _register(t);
         } catch (_) {}
       });
     } catch (e) {
@@ -247,14 +249,19 @@ class Push extends ChangeNotifier {
     }
   }
 
+  Future<void> _register(String t) => Env.useApi
+      ? ApiClient.instance.post('/push-tokens', {'token': t, 'device': _device})
+      : Supabase.instance.client.rpc('register_push_token', params: {'p_token': t, 'p_device': _device});
+
   /// Before sign-out, so the next person on this phone doesn't get them.
   Future<void> unregister() async {
     final t = _token;
     if (!available || t == null) return;
     try {
-      await Supabase.instance.client
-          .rpc('unregister_push_token', params: {'p_token': t})
-          .timeout(const Duration(seconds: 5));
+      final call = Env.useApi
+          ? ApiClient.instance.post('/push-tokens/unregister', {'token': t})
+          : Supabase.instance.client.rpc('unregister_push_token', params: {'p_token': t});
+      await call.timeout(const Duration(seconds: 5));
     } catch (_) {}
   }
 

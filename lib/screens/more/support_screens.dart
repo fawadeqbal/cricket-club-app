@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/app_state.dart';
@@ -596,6 +597,15 @@ Future<void> openSupportFile(BuildContext context, SupportFile f) async {
   final bytes = center.localBytes(f.path);
   if (f.isImage && bytes != null) {
     return _viewer(context, Image.memory(bytes, fit: BoxFit.contain));
+  }
+  if (center.filesAsBytes) {
+    final data = await center.fileBytes(f.path);
+    if (!context.mounted) return;
+    if (data == null) return toast(context, context.trr('hs_file_failed'));
+    if (f.isImage) return _viewer(context, Image.memory(data, fit: BoxFit.contain));
+    // Other files go to the phone's apps (a viewer, Files, WhatsApp ...).
+    await SharePlus.instance.share(ShareParams(files: [XFile.fromData(data, name: f.name, mimeType: f.type)]));
+    return;
   }
   final url = await center.signedUrl(f.path);
   if (!context.mounted) return;

@@ -7,9 +7,9 @@ import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/env.dart';
-import '../../data/account_security.dart';
 import '../../data/app_state.dart';
-import '../../data/supabase_repository.dart';
+import '../../data/api/api_client.dart';
+import '../../data/backend.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
@@ -51,6 +51,12 @@ String authError(BuildContext context, Object e) {
     }
     if (e.statusCode == '429' || code.contains('rate_limit')) return context.trr('too_many_codes');
     if (code == 'email_address_invalid' || code == 'validation_failed') return context.trr('email_bad');
+    return e.message;
+  }
+  if (e is ApiException) {
+    if (e.status == 429) return context.trr('too_many_codes');
+    if (e.code == 'OTP_INVALID' || e.code == 'INVALID_CREDENTIALS') return context.trr('code_wrong');
+    if (e.code == 'VALIDATION_FAILED') return context.trr('email_bad');
     return e.message;
   }
   final t = '$e';
@@ -302,8 +308,8 @@ class _SignInScreenState extends State<SignInScreen> {
       err = null;
     });
     try {
-      await SupabaseAuth.sendCode(email.text);
-      unawaited(SupabaseSecurity.noteCode(email.text, wrong: false));
+      await Auth.sendCode(email.text);
+      unawaited(Auth.noteCode(email.text, wrong: false));
       if (!mounted) return;
       code.clear();
       setState(() {
@@ -328,12 +334,12 @@ class _SignInScreenState extends State<SignInScreen> {
       wrong = false;
     });
     try {
-      await SupabaseAuth.verify(email.text, code.text);
+      await Auth.verify(email.text, code.text);
       await app.afterSignIn();
     } catch (e) {
       if (!mounted) return;
       final msg = authError(context, e);
-      if (msg == context.trr('code_wrong')) unawaited(SupabaseSecurity.noteCode(email.text, wrong: true));
+      if (msg == context.trr('code_wrong')) unawaited(Auth.noteCode(email.text, wrong: true));
       setState(() {
         err = msg;
         wrong = msg == context.trr('code_wrong');
@@ -699,7 +705,7 @@ class _ChooseClubScreenState extends State<ChooseClubScreen> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final mail = s.supabaseReady ? SupabaseAuth.user?.email ?? '' : '';
+    final mail = s.supabaseReady ? Auth.email ?? '' : '';
     return Scaffold(
       backgroundColor: C.ground,
       body: SafeArea(

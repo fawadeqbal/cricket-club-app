@@ -23,7 +23,11 @@ import 'fees.dart';
 import 'seed.dart' show newId;
 import 'local_repository.dart';
 import 'repository.dart';
-import 'supabase_repository.dart';
+import 'api/api_auth.dart';
+import 'api/api_client.dart';
+import 'backend.dart';
+import 'supabase_repository.dart' show SupabaseRepository;
+import 'synced_repository.dart';
 
 enum Stage { loading, welcome, signIn, chooseClub, ready, error }
 
@@ -86,6 +90,7 @@ class AppState extends ChangeNotifier {
         // Back in the app: send anything waiting and pick up others' changes.
         repo?.sync();
         checkIn();
+        unawaited(checkServerSwitch());
         final last = _lastRefresh;
         if (last == null || DateTime.now().difference(last) > const Duration(seconds: 30)) {
           _refreshInBackground();
@@ -94,7 +99,7 @@ class AppState extends ChangeNotifier {
       onPause: () {
         final r = repo;
         if (r is LocalRepository) r.flush();
-        if (r is SupabaseRepository) r.cache.flush();
+        if (r is SyncedRepository) r.cache.flush();
       },
     );
     final p = await SharedPreferences.getInstance();
@@ -108,12 +113,23 @@ class AppState extends ChangeNotifier {
     planReminders = p.getBool(_kPlanReminders) ?? true;
     await Env.load();
     try {
-      if (Env.hasSupabase) {
-        await Supabase.initialize(url: Env.supabaseUrl, publishableKey: Env.supabaseAnonKey);
+      if (Env.hasServer) {
+        await Auth.start();
+        // Supabase: the server in use, or the sign-in to trade for one on
+        // the API the first time this phone starts on the API.
+        if (Env.hasSupabase && (Env.useSupabase || !Auth.signedIn)) {
+          await Supabase.initialize(url: Env.supabaseUrl, publishableKey: Env.supabaseAnonKey);
+        }
+        if (Env.useSupabase) {
+          unawaited(checkServerSwitch());
+        } else {
+          if (!Auth.signedIn && Env.hasSupabase) await _exchangeSignIn(Env.apiUrl);
+          unawaited(_readServerSwitch());
+        }
         supabaseReady = true;
-        security ??= SupabaseSecurity();
-        if (SupabaseAuth.user != null) _startBeat();
-        if (SupabaseAuth.user == null) {
+        security ??= Backend.security();
+        if (Auth.signedIn) _startBeat();
+        if (!Auth.signedIn) {
           if (p.getBool('demo') == true) {
             await _open(LocalRepository());
           } else {
@@ -134,6 +150,94 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reads the one switch that moves every phone to the other server
+  /// (app_settings.backend and api_url on Supabase, the same in the API's
+  /// /settings). It applies the next time the app starts. Servers without
+  /// the switch yet answer without it, and nothing changes.
+  Future<void> _readServerSwitch() async {
+    try {
+      final Map<String, dynamic>? row;
+      if (Env.useApi) {
+        row = Keys.snake(await ApiClient.instance.get('/settings', auth: false));
+      } else {
+        row = await Supabase.instance.client.from('app_settings').select('backend, api_url').eq('id', 1).maybeSingle();
+      }
+      if (row == null) return;
+      await Env.saveRemote('${row['backend'] ?? ''}', '${row['api_url'] ?? ''}');
+    } catch (e) {
+      debugPrint('server switch: $e');
+    }
+  }
+
+  bool _switching = false;
+
+  /// Reads the server switch and, when it now says the API, moves this
+  /// phone there straight away: the Supabase sign-in is traded for one on
+  /// the API (same person, no code to type), the club opens from the API,
+  /// and writes still waiting in the outbox go there. Called at start, on
+  /// resume, and when Supabase refuses a write because it moved.
+  Future<void> checkServerSwitch() async {
+    if (_switching || Env.useApi || !Env.useSupabase) return;
+    await _readServerSwitch();
+    final url = await Env.remoteApiUrl();
+    if (url == null) return;
+    _switching = true;
+    try {
+      final wasOpen = repo != null;
+      final r = repo;
+      // Unsent writes stay in the outbox on the phone; the API gets them.
+      if (r is SyncedRepository) await r.cache.flush();
+      r?.close();
+      repo = null;
+      await _exchangeSignIn(url);
+      unawaited(NotificationCenter.instance.detach());
+      SupportCenter.instance.detach();
+      if (!Auth.signedIn) {
+        _beat?.cancel();
+        _snap = null;
+        stage = Stage.welcome;
+        notifyListeners();
+        return;
+      }
+      _startBeat();
+      unawaited(Push.instance.register());
+      if (wasOpen) {
+        final p = await SharedPreferences.getInstance();
+        await _pickClub(p.getString('club_id'));
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('server switch: $e');
+    } finally {
+      _switching = false;
+    }
+  }
+
+  /// Uses the API at [url] from now on and signs in there with this
+  /// phone's Supabase sign-in, when it has one and the API takes it.
+  Future<void> _exchangeSignIn(String url) async {
+    String? token;
+    try {
+      final client = Supabase.instance.client;
+      if (client.auth.currentUser != null) {
+        // Supabase tokens last an hour: send a fresh one.
+        token = (await client.auth.refreshSession()).session?.accessToken;
+      }
+    } catch (e) {
+      debugPrint('supabase refresh: $e');
+    }
+    Env.moveToApi(url);
+    security = Backend.security();
+    await Auth.start();
+    if (token != null && !Auth.signedIn) {
+      try {
+        await ApiAuth.exchangeSupabase(token);
+      } catch (e) {
+        debugPrint('sign-in exchange: $e');
+      }
+    }
+  }
+
   static bool _isNetwork(Object e) {
     final t = '$e'.toLowerCase();
     return e is TimeoutException ||
@@ -146,14 +250,15 @@ class AppState extends ChangeNotifier {
   Future<void> _open(Repository r) async {
     repo?.close();
     repo = r;
-    if (r is SupabaseRepository) r.onChange = notifyListeners;
+    if (r is SyncedRepository) r.onChange = notifyListeners;
+    if (r is SupabaseRepository) r.onMoved = () => unawaited(checkServerSwitch());
     _snap = await r.load();
     // Pictures and sponsors for this club: logos go to the server when it
     // takes them (and any picked before it could), photos stay here.
     Pictures.instance.uploader = (path, bytes) => r.uploadLogo(path, bytes);
     Sponsors.instance.book = () => liveEntries;
     await Future.wait([Pictures.instance.load(), Sponsors.instance.load()]);
-    if (r is SupabaseRepository) unawaited(Pictures.instance.uploadMissing());
+    if (r is SyncedRepository) unawaited(Pictures.instance.uploadMissing());
     await _loadCachedPlans();
     await _ensureOwnTeam();
     _cardStatus.clear();
@@ -165,8 +270,8 @@ class AppState extends ChangeNotifier {
     unawaited(NotificationCenter.instance.attach(this));
     unawaited(SupportCenter.instance.attach(this));
     // The first time on this phone the app asks to allow alerts.
-    if (r is SupabaseRepository) unawaited(Push.instance.askFirstTime());
-    if (r is SupabaseRepository) {
+    if (r is SyncedRepository) unawaited(Push.instance.askFirstTime());
+    if (r is SyncedRepository) {
       _backfillCards();
       _refreshInBackground();
       refreshBilling();
@@ -177,7 +282,7 @@ class AppState extends ChangeNotifier {
   /// unsent changes stay on top.
   Future<void> _refreshInBackground() async {
     final r = repo;
-    if (r is! SupabaseRepository || _refreshing) return;
+    if (r is! SyncedRepository || _refreshing) return;
     _refreshing = true;
     try {
       final fresh = await r.refresh();
@@ -250,7 +355,7 @@ class AppState extends ChangeNotifier {
   Future<List<(String, String, String)>> _loadMyClubs() async {
     final p = await SharedPreferences.getInstance();
     try {
-      final list = await SupabaseAuth.myClubs().timeout(const Duration(seconds: 15));
+      final list = await Auth.myClubs().timeout(const Duration(seconds: 15));
       await p.setString(_kMyClubs, jsonEncode([for (final c in list) [c.$1, c.$2, c.$3]]));
       return list;
     } catch (e) {
@@ -278,9 +383,9 @@ class AppState extends ChangeNotifier {
   Future<void> _pickClub(String? preferred) async {
     // Signed in before, and this phone has the club: open it straight away,
     // internet or not. The club list is checked in the background.
-    if (preferred != null && await SupabaseRepository.hasCopy(preferred)) {
+    if (preferred != null && await Backend.hasCopy(preferred)) {
       myClubs = await _savedClubs();
-      await _open(SupabaseRepository(preferred));
+      await _open(Backend.repository(preferred));
       _checkStillMember(preferred);
       return;
     }
@@ -300,10 +405,10 @@ class AppState extends ChangeNotifier {
   Future<void> _checkStillMember(String id) async {
     try {
       final p = await SharedPreferences.getInstance();
-      final list = await SupabaseAuth.myClubs().timeout(const Duration(seconds: 20));
+      final list = await Auth.myClubs().timeout(const Duration(seconds: 20));
       await p.setString(_kMyClubs, jsonEncode([for (final c in list) [c.$1, c.$2, c.$3]]));
       myClubs = list;
-      if (!list.any((c) => c.$1 == id) && repo is SupabaseRepository && stage == Stage.ready) {
+      if (!list.any((c) => c.$1 == id) && repo is SyncedRepository && stage == Stage.ready) {
         repo?.close();
         repo = null;
         _snap = null;
@@ -319,7 +424,7 @@ class AppState extends ChangeNotifier {
   Future<void> openClub(String id) async {
     final p = await SharedPreferences.getInstance();
     await p.setString('club_id', id);
-    await _open(SupabaseRepository(id));
+    await _open(Backend.repository(id));
   }
 
   Future<void> afterSignIn() async {
@@ -336,7 +441,7 @@ class AppState extends ChangeNotifier {
   /// reason is returned, to show. The code can be added later in
   /// Subscription.
   Future<String?> createClub(String name, String city, String owner, {String inviteCode = ''}) async {
-    final id = await SupabaseAuth.createClub(name, city, owner);
+    final id = await Auth.createClub(name, city, owner);
     await openClub(id);
     if (inviteCode.trim().isEmpty) return null;
     try {
@@ -353,7 +458,7 @@ class AppState extends ChangeNotifier {
 
   /// Stands in for the server in tests.
   @visibleForTesting
-  static Future<SignupCode> Function(String) signupCodeCheck = SupabaseAuth.checkSignupCode;
+  static Future<SignupCode> Function(String) signupCodeCheck = Auth.checkSignupCode;
 
   /// Saves who invited the open club (from Subscription, before the first
   /// payment).
@@ -413,7 +518,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> joinClub(String code, String name, String phone) async {
-    final id = await SupabaseAuth.joinClub(code, name, phone);
+    final id = await Auth.joinClub(code, name, phone);
     await openClub(id);
   }
 
@@ -434,7 +539,7 @@ class AppState extends ChangeNotifier {
     signInAlerts = const [];
     unawaited(NotificationCenter.instance.detach());
     SupportCenter.instance.detach();
-    if (supabaseReady && SupabaseAuth.user != null) {
+    if (supabaseReady && Auth.signedIn) {
       if (!signedOutElsewhere) await Push.instance.unregister();
       if (!signedOutElsewhere) {
         try {
@@ -442,7 +547,7 @@ class AppState extends ChangeNotifier {
         } catch (_) {}
       }
       try {
-        await SupabaseAuth.signOut();
+        await Auth.signOut();
       } catch (_) {
         // Ended elsewhere: the server has no session to end. This phone
         // forgets it anyway.
@@ -469,7 +574,7 @@ class AppState extends ChangeNotifier {
   Future<void> checkIn() async {
     final api = security;
     if (api == null || !supabaseReady) return;
-    if (SupabaseAuth.user == null) {
+    if (!Auth.signedIn) {
       // The server refused to refresh the sign-in: it was ended elsewhere.
       if (connected) {
         signedOutElsewhere = true;
@@ -519,7 +624,7 @@ class AppState extends ChangeNotifier {
 
   /// Deletes the account on the server, then clears this phone like sign out.
   Future<void> deleteAccount() async {
-    if (supabaseReady && SupabaseAuth.user != null) await SupabaseAuth.deleteAccount();
+    if (supabaseReady && Auth.signedIn) await Auth.deleteAccount();
     await signOut();
   }
 
@@ -531,6 +636,10 @@ class AppState extends ChangeNotifier {
   Future<void> clearBackend() async {
     await Env.clear();
   }
+
+  /// Uses the new API on this phone (or goes back to Supabase). The app
+  /// must restart; the person signs in again on the other server.
+  Future<void> saveApiBackend(String url, {required bool use}) => Env.saveApi(url, use: use);
 
   Future<void> setLang(String l) async {
     lang = l;
@@ -676,16 +785,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<String?> _myMemberId() async {
-    if (repo is! SupabaseRepository) return null;
-    final uid = Supabase.instance.client.auth.currentUser?.id;
-    if (uid == null) return null;
-    final row = await Supabase.instance.client
-        .from('club_members')
-        .select('id')
-        .eq('club_id', club.id)
-        .eq('profile_id', uid)
-        .maybeSingle();
-    return row?['id'] as String?;
+    if (repo is! SyncedRepository) return null;
+    return Auth.myMemberId(club.id);
   }
 
   Future<void> saveMatch(MatchRecord m) async {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -469,6 +470,13 @@ class _Thumb extends StatelessWidget {
       image = Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, _, _) => tile);
     } else if (center.demo) {
       image = tile;
+    } else if (center.filesAsBytes) {
+      image = FutureBuilder<Uint8List?>(
+        future: center.fileBytes(file.path),
+        builder: (context, snap) => snap.data == null
+            ? tile
+            : Image.memory(snap.data!, fit: BoxFit.cover, errorBuilder: (_, _, _) => tile),
+      );
     } else {
       image = FutureBuilder<String?>(
         future: center.signedUrl(file.path),

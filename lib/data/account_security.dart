@@ -264,6 +264,7 @@ class SupabaseSecurity implements SecurityApi {
   }
 
   static Future<void> notePlace() async {
+    if (!Env.useSupabase) return; // the API notes the place itself
     try {
       await http.post(Uri.parse('${Env.supabaseUrl}/functions/v1/ip-place'),
           headers: {'apikey': Env.supabaseAnonKey}).timeout(const Duration(seconds: 8));

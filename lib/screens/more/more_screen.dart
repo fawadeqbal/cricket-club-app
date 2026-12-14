@@ -175,11 +175,11 @@ class MoreScreen extends StatelessWidget {
           ),
           ListRow(leading: const IconCircle(Icons.download_outlined), title: context.tr('exports'),
               onTap: () => open(const ExportsScreen())),
-          if (!Env.fromBuild)
+          if (!Env.fromBuild || Env.useApi)
           ListRow(
             leading: const IconCircle(Icons.cloud_outlined),
             title: context.tr('backend'),
-            subtitle: Env.hasSupabase ? Env.supabaseUrl : context.tr('backend_local'),
+            subtitle: Env.hasServer ? Env.serverLabel : context.tr('backend_local'),
             onTap: () => open(const BackendScreen()),
           ),
           if (s.repo != null && s.repo!.isRemote)
