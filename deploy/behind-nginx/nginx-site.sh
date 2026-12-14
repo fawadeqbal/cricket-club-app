@@ -5,6 +5,9 @@
 #   nginx-site.sh remove                           takes it out again
 #   nginx-site.sh show api.cricket.fawadiqbal.dev  prints what add would add
 #
+# The camera relay's site the same way, under its own markers:
+#   SITE=cricket-relay UPSTREAM=http://cricket-relay-mediamtx:8889 nginx-site.sh add cam.cricket.fawadiqbal.dev
+#
 # The site sits between two marker lines at the end of the file, so the rest
 # of the file (the other apps' sites) is never changed. Before the live file
 # changes, the new config is tested inside the nginx container; the old file is
@@ -17,11 +20,15 @@ NGINX_CONF=${NGINX_CONF:-/home/opc/chat-nest-backend/nginx/nginx.conf}
 NGINX_CONTAINER=${NGINX_CONTAINER:-chat-nest-nginx}
 # Where the container sees NGINX_CONF.
 NGINX_CONF_INSIDE=${NGINX_CONF_INSIDE:-/etc/nginx/conf.d/default.conf}
+SITE=${SITE:-cricket-app}
 UPSTREAM=${UPSTREAM:-http://cricket-api:3000}
 # Where nginx's 443 is reachable from this machine, to check the new site after the reload.
 CHECK_PORT=${CHECK_PORT:-443}
-BEGIN='# --- cricket-app: begin (deploy/behind-nginx/nginx-site.sh; take out with: nginx-site.sh remove) ---'
-END='# --- cricket-app: end ---'
+# The block is found by these markers' starts, so the words after them may change.
+MARK_BEGIN="# --- $SITE: begin"
+MARK_END="# --- $SITE: end"
+BEGIN="$MARK_BEGIN (deploy/behind-nginx/nginx-site.sh; take out with: SITE=$SITE nginx-site.sh remove) ---"
+END="$MARK_END ---"
 
 die() { printf 'nginx-site: %s\n' "$*" >&2; exit 1; }
 cmd=${1:-}
@@ -52,12 +59,12 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/$domain/privkey.pem;
     # Looked up per request, so nginx still starts when the API is down.
     resolver 127.0.0.11 valid=30s ipv6=off;
-    # The biggest upload is a 10 MB support file.
+    # The API's biggest upload is a 10 MB support file.
     client_max_body_size 25m;
 
     location / {
-        set \$cricket_api $UPSTREAM;
-        proxy_pass \$cricket_api;
+        set \$${SITE//-/_}_up $UPSTREAM;
+        proxy_pass \$${SITE//-/_}_up;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
@@ -75,10 +82,10 @@ EOF
 
 # The file without this app's block (and without blank lines at its end).
 others() {
-  awk -v b="$BEGIN" -v e="$END" '
-    $0 == b { skip = 1 }
+  awk -v b="$MARK_BEGIN " -v e="$MARK_END " '
+    index($0, b) == 1 { skip = 1 }
     !skip { lines[++n] = $0 }
-    $0 == e { skip = 0 }
+    index($0, e) == 1 { skip = 0 }
     END { while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--; for (i = 1; i <= n; i++) print lines[i] }
   ' "$NGINX_CONF"
 }
@@ -148,14 +155,14 @@ case "$cmd" in
     for _ in 1 2 3 4 5; do
       sleep 1
       if served_subject | grep -qF "$domain"; then
-        echo "nginx serves $domain: $(curl -sk --noproxy '*' -o /dev/null -w 'HTTP %{http_code}' --resolve "$domain:$CHECK_PORT:127.0.0.1" "https://$domain:$CHECK_PORT/health") from the API's /health"
+        echo "nginx serves $domain: $(curl -sk --noproxy '*' -o /dev/null -w 'HTTP %{http_code}' --resolve "$domain:$CHECK_PORT:127.0.0.1" "https://$domain:$CHECK_PORT/health") for /health"
         exit 0
       fi
     done
     die "after the reload nginx still doesn't serve $domain's certificate; see: docker logs --tail 20 $NGINX_CONTAINER"
     ;;
   remove)
-    grep -qxF "$BEGIN" "$NGINX_CONF" || { echo "The site isn't in $NGINX_CONF; nothing to do."; exit 0; }
+    grep -qF "$MARK_BEGIN " "$NGINX_CONF" || { echo "The site isn't in $NGINX_CONF; nothing to do."; exit 0; }
     others >"$tmp"
     apply "$tmp"
     ;;
