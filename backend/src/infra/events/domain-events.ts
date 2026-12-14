@@ -99,15 +99,16 @@ export interface DomainEventMap {
 
   /**
    * A camera link stopped for good: the scorer stopped it (or ended it before any
-   * camera came), an admin stopped it, its camera page reported it ended, or it was
-   * deleted. The facebook area ends the link's Facebook lives (legacy
-   * fb_private.end_live, also run by the end-stale-lives sweep). May fire more than
-   * once for one camera: listeners must not mind.
+   * camera came), an admin stopped it, its camera page reported it ended, it was
+   * deleted, or the end-stale-links sweep ended it (`stale`). The facebook area
+   * ends the link's Facebook lives at once (legacy trigger live_cameras_ended ->
+   * fb_private.end_live; the end-stale-lives sweep catches any it missed). May
+   * fire more than once for one camera: listeners must not mind.
    */
   'live.camera.stopped': {
     cameraId: string;
     clubId: string;
-    reason: 'stopped' | 'ended' | 'admin' | 'deleted' | (string & {});
+    reason: 'stopped' | 'ended' | 'admin' | 'deleted' | 'stale' | (string & {});
   };
   /** A stream destination was deleted. Legacy trigger t_forget_fb_page (facebook forgets the page). */
   'live.destination.deleted': {

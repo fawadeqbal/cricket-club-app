@@ -27,19 +27,26 @@ import { LiveCommon } from './live-common.service.js';
 import { RelayConfigRepository } from './relay-config.repository.js';
 import { RelayController } from './relay.controller.js';
 import { RelayService } from './relay.service.js';
+import { StaleLinksService } from './stale-links.service.js';
 import { StudioWatchService } from './studio-watch.service.js';
 
-/** Replaces the pg_cron job relay_private.studio_watch (every minute). */
+/** Replaces the pg_cron jobs relay_private.studio_watch and end_stale_links (every minute). */
 @Injectable()
 export class LiveJobs {
   constructor(
     private readonly jobs: JobRunner,
     private readonly watch: StudioWatchService,
+    private readonly staleLinks: StaleLinksService,
   ) {}
 
   @Cron(CronExpression.EVERY_MINUTE, { name: 'studio-watch' })
   studioWatch(): Promise<boolean> {
     return this.jobs.exclusive('studio-watch', () => this.watch.run());
+  }
+
+  @Cron(CronExpression.EVERY_MINUTE, { name: 'end-stale-links' })
+  endStaleLinks(): Promise<boolean> {
+    return this.jobs.exclusive('end-stale-links', () => this.staleLinks.run());
   }
 }
 
@@ -90,6 +97,7 @@ class LiveResolvers implements OnModuleInit {
     RelayService,
     AdminStreamsService,
     StudioWatchService,
+    StaleLinksService,
     LiveJobs,
     LiveResolvers,
   ],

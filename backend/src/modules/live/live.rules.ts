@@ -53,15 +53,45 @@ export function relayHost(url: string | null | undefined): string {
   return (rest.split('/')[0] ?? '').split(':')[0] ?? '';
 }
 
+/** A link nobody was heard from for this long stops (legacy camera_usable, end_stale_streams). */
+export const QUIET_LINK_MS = 2 * HOUR_MS;
+
+/**
+ * The last time a camera or the scorer's phone was heard from on a link: made,
+ * went live, a camera report, a check-in from the scoring screen (every 20 s).
+ * The studio's own reports don't count: it would send the score screen to
+ * nobody for ever.
+ */
+export function lastHeard(
+  c: Pick<
+    CameraRow,
+    'createdAt' | 'liveSince' | 'cameraSeenAt' | 'directorSeenAt'
+  >,
+): number {
+  return Math.max(
+    c.createdAt.getTime(),
+    c.liveSince?.getTime() ?? 0,
+    c.cameraSeenAt?.getTime() ?? 0,
+    c.directorSeenAt?.getTime() ?? 0,
+  );
+}
+
 /**
  * camera_usable without the plan: not ended or stopped, before its end time,
- * made or used within a day. `recentLive` says whether a stream that went live
- * in the last 6 hours keeps it usable when the plan has no Live.
+ * made or used within a day, and a camera or the scorer's phone heard from in
+ * the last 2 hours. `liveRecently` says whether a stream that went live in the
+ * last 6 hours keeps it usable when the plan has no Live.
  */
 export function usableBasics(
   c: Pick<
     CameraRow,
-    'state' | 'stopRequested' | 'endAt' | 'createdAt' | 'cameraSeenAt'
+    | 'state'
+    | 'stopRequested'
+    | 'endAt'
+    | 'createdAt'
+    | 'cameraSeenAt'
+    | 'liveSince'
+    | 'directorSeenAt'
   >,
   now = Date.now(),
 ): boolean {
@@ -71,7 +101,8 @@ export function usableBasics(
     c.createdAt.getTime(),
     (c.cameraSeenAt ?? c.createdAt).getTime(),
   );
-  return seen > now - DAY_MS;
+  if (seen <= now - DAY_MS) return false;
+  return lastHeard(c) > now - QUIET_LINK_MS;
 }
 
 /** A stream already on air is never cut when the plan ends mid-match: it may finish (6 hours). */

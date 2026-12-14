@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, gte, isNotNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNotNull, sql } from 'drizzle-orm';
 import { InjectDb } from '../../database/database.module.js';
 import type { Db } from '../../database/database.types.js';
 import {
@@ -9,6 +9,7 @@ import {
   relayConfig,
   tournaments,
 } from '../../database/schema/index.js';
+import { usableBasicsSql } from '../live/cameras.repository.js';
 
 /**
  * Reads for the public match pages (legacy public_match, public_recent,
@@ -115,10 +116,7 @@ export class PublicRepository {
       .where(
         and(
           eq(liveCameras.matchId, matchId),
-          ne(liveCameras.state, 'ended'),
-          eq(liveCameras.stopRequested, false),
-          sql`(${liveCameras.endAt} is null or ${liveCameras.endAt} > now())`,
-          sql`greatest(${liveCameras.createdAt}, coalesce(${liveCameras.cameraSeenAt}, ${liveCameras.createdAt})) > now() - interval '1 day'`,
+          usableBasicsSql,
           sql`coalesce(${liveCameras.studio} ->> 'web', ${liveCameras.studio} ->> 'output') = 'sending'`,
         ),
       )

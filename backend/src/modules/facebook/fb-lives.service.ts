@@ -3,9 +3,9 @@ import { EntitlementsService } from '../entitlements/entitlements.service.js';
 import { FbGraph } from './fb-graph.service.js';
 import { FbFansRepository } from './fb-fans.repository.js';
 import { type CameraRow, FbRepository } from './fb.repository.js';
+import { usableBasics } from '../live/live.rules.js';
 import {
   BUSY_ERROR,
-  DAY,
   HOUR,
   type GraphResult,
   SECOND,
@@ -68,18 +68,13 @@ export class FbLives implements OnModuleInit {
 
   /**
    * public.camera_usable: not ended or stopped, not past its end time, seen in
-   * the last day, and the club has live streaming (or the live started less
-   * than 6 hours ago).
+   * the last day, a camera or the scorer's phone heard from in the last 2
+   * hours (the live area's `usableBasics`), and the club has live streaming
+   * (or the live started less than 6 hours ago).
    */
   async usable(c: CameraRow): Promise<boolean> {
     const now = Date.now();
-    if (c.state === 'ended' || c.stopRequested) return false;
-    if (c.endAt && c.endAt.getTime() <= now) return false;
-    const seen = Math.max(
-      c.createdAt.getTime(),
-      (c.cameraSeenAt ?? c.createdAt).getTime(),
-    );
-    if (seen <= now - DAY) return false;
+    if (!usableBasics(c, now)) return false;
     if (await this.entitlements.has(c.clubId, 'liveStream')) return true;
     return !!c.liveSince && c.liveSince.getTime() > now - 6 * HOUR;
   }

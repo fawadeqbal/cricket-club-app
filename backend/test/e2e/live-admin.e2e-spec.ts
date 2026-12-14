@@ -114,11 +114,14 @@ describe("the admin panel's Streams page (legacy admin_streams, admin_stop_strea
       .post(`/v1/admin/streams/${cam.id}/stop`)
       .set(support.auth)
       .expect(200);
+    // Stopping ends the link at once (end_stale_streams).
     expect(res.body).toMatchObject({
       id: cam.id,
       clubName: 'Lions CC',
       stopRequested: true,
+      state: 'ended',
     });
+    expect(Date.now() - Date.parse(res.body.endedAt)).toBeLessThan(10_000);
     const [log] = await t.db
       .select()
       .from(adminActions)
@@ -130,7 +133,7 @@ describe("the admin panel's Streams page (legacy admin_streams, admin_stop_strea
       targetName: 'Lions v Kings',
       summary: 'Asked the camera to stop streaming',
     });
-    // The camera page is told to stop.
+    // The camera page is told the link ended.
     expect(
       (
         await t.http
@@ -138,7 +141,7 @@ describe("the admin panel's Streams page (legacy admin_streams, admin_stop_strea
           .send({ token: cam.token, state: 'live' })
           .expect(200)
       ).body,
-    ).toEqual({ state: 'ok', stop: true, device: null });
+    ).toEqual({ state: 'ended', stop: true, device: null });
 
     await t.settle();
     expect(stopped).toEqual([

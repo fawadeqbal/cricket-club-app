@@ -1,0 +1,1 @@
+CREATE INDEX "live_cameras_open" ON "live_cameras" USING btree ("created_at") WHERE (state <> 'ended'::text);

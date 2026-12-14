@@ -1,5 +1,17 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, gte, isNotNull, ne, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
+import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import { InjectDb } from '../../database/database.module.js';
 import type { Db, DbOrTx } from '../../database/database.types.js';
 import {
@@ -25,11 +37,42 @@ export interface CameraWithDest {
 
 /**
  * camera_usable's checks that need no plan, as SQL: not ended or stopped,
- * before its end time, made or used within a day.
+ * before its end time, made or used within a day, and a camera or the
+ * scorer's phone heard from in the last 2 hours (see `usableBasics`).
  */
 export const usableBasicsSql = sql`(${liveCameras.state} <> 'ended' and not ${liveCameras.stopRequested}
   and (${liveCameras.endAt} is null or ${liveCameras.endAt} > now())
-  and greatest(${liveCameras.createdAt}, coalesce(${liveCameras.cameraSeenAt}, ${liveCameras.createdAt})) > now() - interval '1 day')`;
+  and greatest(${liveCameras.createdAt}, coalesce(${liveCameras.cameraSeenAt}, ${liveCameras.createdAt})) > now() - interval '1 day'
+  and greatest(${liveCameras.createdAt}, ${liveCameras.liveSince}, ${liveCameras.cameraSeenAt}, ${liveCameras.directorSeenAt}) > now() - interval '2 hours')`;
+
+/** A time the studio or relay noted on a link, or null when it isn't one (legacy relay_private.at_or_null). */
+const noteTime = (note: typeof liveCameras.studio | typeof liveCameras.relay) =>
+  sql`case when pg_input_is_valid(${note} ->> 'at', 'timestamptz') then (${note} ->> 'at')::timestamptz end`;
+
+/**
+ * Stopping a link ends it at once (legacy trigger live_cameras_stopped): when
+ * a change turns `stopRequested` on and leaves the link not ended, its state
+ * becomes ended and its end time now, unless it already has one. SQL, so it
+ * compares with the row as it is, as the trigger did.
+ */
+function endedWhenStopped(
+  set: CameraChanges,
+): PgUpdateSetSource<typeof liveCameras> {
+  const state =
+    set.state !== undefined
+      ? sql`${set.state}::text`
+      : sql`${liveCameras.state}`;
+  const endedAt =
+    set.endedAt !== undefined
+      ? sql`${set.endedAt}::timestamptz`
+      : sql`${liveCameras.endedAt}`;
+  const stops = sql`(not ${liveCameras.stopRequested} and ${state} <> 'ended')`;
+  return {
+    ...set,
+    state: sql<string>`case when ${stops} then 'ended' else ${state} end`,
+    endedAt: sql<Date | null>`case when ${stops} then coalesce(${endedAt}, now()) else ${endedAt} end`,
+  };
+}
 
 /** Queries for live_cameras (camera links). */
 @Injectable()
@@ -174,10 +217,53 @@ export class CamerasRepository {
   ): Promise<CameraRow | null> {
     const [row] = await db
       .update(liveCameras)
-      .set(set)
+      .set(set.stopRequested === true ? endedWhenStopped(set) : set)
       .where(eq(liveCameras.id, id))
       .returning();
     return row ?? null;
+  }
+
+  /**
+   * The links still open whose camera has been quiet for 2 minutes, locked
+   * for the stale-link sweep. A link another request is changing right now is
+   * skipped: the sweep looks again a minute later.
+   */
+  quietOpenLinks(tx: DbOrTx): Promise<CameraRow[]> {
+    return tx
+      .select()
+      .from(liveCameras)
+      .where(
+        and(
+          ne(liveCameras.state, 'ended'),
+          sql`coalesce(${liveCameras.cameraSeenAt}, ${liveCameras.createdAt}) < now() - interval '2 minutes'`,
+        ),
+      )
+      .orderBy(liveCameras.createdAt)
+      .for('update', { skipLocked: true });
+  }
+
+  /**
+   * Ends links left behind (legacy relay_private.end_stale_links). Their end
+   * time is the last time anything was heard from or sent for them: made,
+   * live, camera, scorer's phone, the studio's and relay's notes, or their
+   * end time when it passed; never later than now.
+   */
+  async endStale(
+    ids: string[],
+    tx: DbOrTx,
+  ): Promise<Pick<CameraRow, 'id' | 'clubId'>[]> {
+    if (!ids.length) return [];
+    return tx
+      .update(liveCameras)
+      .set({
+        state: 'ended',
+        endedAt: sql`coalesce(${liveCameras.endedAt}, least(now(), greatest(
+          ${liveCameras.createdAt}, ${liveCameras.liveSince}, ${liveCameras.cameraSeenAt}, ${liveCameras.directorSeenAt},
+          ${noteTime(liveCameras.studio)}, ${noteTime(liveCameras.relay)},
+          case when ${liveCameras.endAt} <= now() then ${liveCameras.endAt} end)))`,
+      })
+      .where(and(inArray(liveCameras.id, ids), ne(liveCameras.state, 'ended')))
+      .returning({ id: liveCameras.id, clubId: liveCameras.clubId });
   }
 
   async delete(id: string, clubId: string): Promise<CameraRow | null> {

@@ -13,18 +13,18 @@ surface list has an endpoint. Client switching (app, admin panel, relay) is a la
 Every area below is ported. Each area's README is the detailed record (endpoints, who may call them,
 the legacy function each one replaces, and what behaves differently); this page is the index.
 
-| Area | Status | What it covers |
-|---|---|---|
-| [auth](../src/modules/auth/) | done (foundation) | Sign-in, sessions, profile, account deletion |
-| [clubs](../src/modules/clubs/) | done | Clubs, members, money (ledger, dues, fees, supporters, fund goals, categories), audit log, logos, invite page |
-| [cricket](../src/modules/cricket/) | done | Teams, players, awards, matches, ball-by-ball events, availability, public match pages |
-| [tournaments](../src/modules/tournaments/) | done | Tournaments, tournament teams, fixtures, brackets, points table, public tournament page |
-| [billing](../src/modules/billing/) | done | Plans, Pro payments to check, trials, promo codes, referrals, signup codes, subscriptions, billing history |
-| [platform](../src/modules/platform/) | done | Admin panel back office: dashboard, clubs list and actions, admins, users, audit, app settings, site config, announcements |
-| [live](../src/modules/live/) | done | Camera links, phone and drone cameras, relay checks, studio feed, stream destinations, club always-on camera, broadcasts |
-| [facebook](../src/modules/facebook/) | done | Facebook connect (pages and profiles), lives, accounts service jobs, fans and comments, fan actions and commentary, phone lives |
-| [notifications](../src/modules/notifications/) | done | In-app notifications, push tokens and sending (FCM, web push), preferences, live match follow, admin alerts, announcement delivery |
-| [support](../src/modules/support/) | done | Support tickets (app, web, admin replies, files), website analytics (visits, events, reports) |
+| Area                                           | Status            | What it covers                                                                                                                     |
+| ---------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| [auth](../src/modules/auth/)                   | done (foundation) | Sign-in, sessions, profile, account deletion                                                                                       |
+| [clubs](../src/modules/clubs/)                 | done              | Clubs, members, money (ledger, dues, fees, supporters, fund goals, categories), audit log, logos, invite page                      |
+| [cricket](../src/modules/cricket/)             | done              | Teams, players, awards, matches, ball-by-ball events, availability, public match pages                                             |
+| [tournaments](../src/modules/tournaments/)     | done              | Tournaments, tournament teams, fixtures, brackets, points table, public tournament page                                            |
+| [billing](../src/modules/billing/)             | done              | Plans, Pro payments to check, trials, promo codes, referrals, signup codes, subscriptions, billing history                         |
+| [platform](../src/modules/platform/)           | done              | Admin panel back office: dashboard, clubs list and actions, admins, users, audit, app settings, site config, announcements         |
+| [live](../src/modules/live/)                   | done              | Camera links, phone and drone cameras, relay checks, studio feed, stream destinations, club always-on camera, broadcasts           |
+| [facebook](../src/modules/facebook/)           | done              | Facebook connect (pages and profiles), lives, accounts service jobs, fans and comments, fan actions and commentary, phone lives    |
+| [notifications](../src/modules/notifications/) | done              | In-app notifications, push tokens and sending (FCM, web push), preferences, live match follow, admin alerts, announcement delivery |
+| [support](../src/modules/support/)             | done              | Support tickets (app, web, admin replies, files), website analytics (visits, events, reports)                                      |
 
 ## auth
 
@@ -98,11 +98,11 @@ Admin panel back office: dashboard, clubs list and actions, admins, users, audit
 Camera links, phone and drone cameras, relay checks, studio feed, stream destinations, club always-on camera, broadcasts.
 
 - Module: `src/modules/live/`, schema: `src/database/schema/live.ts` (liveDestinations, clubLive, liveCameras, cameraDevices, relayConfig)
-- Legacy migrations: live_destinations, live_cameras, club_live, studio, director, camera_devices, scorer_owns_stream, drone, drone_states, live_hardening, live_website_choice, broadcast_parts, one_path, phone_score_screen (studio parts)
+- Legacy migrations: live_destinations, live_cameras, club_live, studio, director, camera_devices, scorer_owns_stream, drone, drone_states, live_hardening, live_website_choice, broadcast_parts, one_path, phone_score_screen (studio parts), end_stale_streams
 - Clients to read: app: lib/data/supabase_repository.dart (cameras, destinations, club_live, camera_devices); relay: relay/worker/relay.py, relay/studio/studio.js; web_public/cam.html; admin: supabase-backend.ts (streams)
 - Events: emits live.camera.stopped, live.destination.deleted (for facebook)
-- Scheduled jobs: studio-watch (end-stale-lives runs in facebook)
-- Legacy functions (33): `admin_stop_stream` `admin_streams` `camera_decide` `camera_direct` `camera_join` `camera_link_guard` `camera_pair` `camera_pair_code` `camera_remove` `camera_report` `camera_retry` `camera_self` `camera_studio` `camera_token` `camera_usable` `club_camera_report` `club_camera_token` `destination_in_club` `drone_address` `drone_check` `drone_key` `output_state` `relay_check` `require_live_stream` `studio_feed` `studio_links` `studio_report` `relay_private.camera_device` `relay_private.camera_payload` `relay_private.camera_report_any` `relay_private.scorer_name` `relay_private.secret_ok` `relay_private.studio_watch`
+- Scheduled jobs: studio-watch, end-stale-links (end-stale-lives runs in facebook)
+- Legacy functions (36): `admin_stop_stream` `admin_streams` `camera_decide` `camera_link_stopped` `camera_direct` `camera_join` `camera_link_guard` `camera_pair` `camera_pair_code` `camera_remove` `camera_report` `camera_retry` `camera_self` `camera_studio` `camera_token` `camera_usable` `club_camera_report` `club_camera_token` `destination_in_club` `drone_address` `drone_check` `drone_key` `output_state` `relay_check` `require_live_stream` `studio_feed` `studio_links` `studio_report` `relay_private.camera_device` `relay_private.camera_payload` `relay_private.camera_report_any` `relay_private.at_or_null` `relay_private.end_stale_links` `relay_private.scorer_name` `relay_private.secret_ok` `relay_private.studio_watch`
 
 ## facebook
 
@@ -113,6 +113,7 @@ Facebook connect (pages and profiles), lives, accounts service jobs, fans and co
 - Clients to read: app: lib/data/supabase_repository.dart (fb_*); relay: relay/accounts/accounts.js, relay/studio/studio.js; edge: supabase/functions/fb-oauth
 - Events: emits live.destination.deleted; listens to live.destination.deleted, live.camera.stopped, auth.user.deleted
 - Not ported: `fb_private.read_video` (nothing called it in the final schema)
+- `fb_private.link_ended` (end_stale_streams): the live.camera.stopped listener
 - Scheduled jobs: fb-login-watch, end-stale-lives
 - Legacy functions (70): `fb_private.accounts_on` `fb_private.after_cap` `fb_private.after_fans_read` `fb_private.after_first_comment` `fb_private.after_live_made` `fb_private.after_live_status` `fb_private.after_permalink` `fb_private.busy_text` `fb_private.busy_wait` `fb_private.call` `fb_private.end_live` `fb_private.end_phone_live` `fb_private.error_text` `fb_private.extra_note` `fb_private.extra_target` `fb_private.fans_compute` `fb_private.fans_fields` `fb_private.fans_latest` `fb_private.fans_touch` `fb_private.finish` `fb_private.forget_page` `fb_private.graph` `fb_private.is_busy` `fb_private.live_params` `fb_private.live_target` `fb_private.live_verdict` `fb_private.login_ends` `fb_private.login_watch` `fb_private.new_live` `fb_private.note` `fb_private.note_usage` `fb_private.on_air` `fb_private.place` `fb_private.post_text` `fb_private.profile_privacy` `fb_private.read_cap` `fb_private.read_video` `fb_private.record_check` `fb_private.refresh_fans` `fb_private.run_after` `fb_private.stand_in_of` `fb_private.sweep_lives` `fb_private.usage_pct` `accounts_claim` `accounts_done` `camera_fans` `fan_act` `fan_live_url` `fb_check_live` `fb_check_lives` `fb_connect_choose` `fb_connect_offer` `fb_connect_options` `fb_connect_result` `fb_connect_save` `fb_connect_start` `fb_phone_end` `fb_phone_live` `fb_phone_mode` `fb_phone_seen` `fb_stream_url` `live_accounts` `studio_comment_source` `studio_comments` `studio_fans` `relay_target` `relay_targets` `relay_report` `studio_stand_ins` `studio_stand_in_report`
 
@@ -123,7 +124,7 @@ In-app notifications, push tokens and sending (FCM, web push), preferences, live
 - Module: `src/modules/notifications/`, schema: `src/database/schema/notifications.ts` (notifications, pushTokens, notificationPrefs, notifySent, notifyLiveSent, notifyConfig, notifyMatchFollows)
 - Legacy migrations: notifications, live_follow, admin_alerts, live_catch_up
 - Clients to read: app: lib/services/notifications.dart, push.dart, push_tray.dart, live_follow.dart; edge: supabase/functions/push-send; web_public/ (web push)
-- Events: listens to the club.*, money.*, match.*, billing.*, platform.* events and notifications.created (push delivery); `NotifyService` (`src/infra/notify/`, used by every area) emits notifications.created
+- Events: listens to the club._, money._, match._, billing._, platform.* events and notifications.created (push delivery); `NotifyService` (`src/infra/notify/`, used by every area) emits notifications.created
 - Scheduled jobs: notify-sweep, live-follow-catch-up, live-follow-cleanup
 - Legacy functions (40): `notify_private.after_insert` `notify_private.ann_body` `notify_private.ann_link` `notify_private.ann_people` `notify_private.club` `notify_private.code_of` `notify_private.day` `notify_private.live_event` `notify_private.live_flush` `notify_private.live_send` `notify_private.on_announcement` `notify_private.on_billing` `notify_private.on_club_status` `notify_private.on_match` `notify_private.on_match_card` `notify_private.on_member` `notify_private.on_payment_decided` `notify_private.on_referred` `notify_private.on_reward` `notify_private.on_transaction` `notify_private.pk_time` `notify_private.rs` `notify_private.send` `notify_private.set_push` `notify_private.sweep` `notify_private.web_push_ok` `admin_announcement_reach` `admin_test_announcement` `follow_match` `live_drop_tokens` `mark_notifications_read` `match_following` `notify_club` `push_secret_ok` `push_vapid` `push_vapid_set` `register_push_token` `unfollow_match` `unregister_push_token` `web_push_key`
 

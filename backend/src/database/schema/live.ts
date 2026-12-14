@@ -197,6 +197,10 @@ export const liveCameras = pgTable(
       table.matchId.asc().nullsLast(),
       table.createdAt.desc().nullsFirst(),
     ),
+    // The stale-link sweep only looks at links still open (end_stale_streams).
+    index('live_cameras_open')
+      .using('btree', table.createdAt.asc().nullsLast())
+      .where(sql`(state <> 'ended'::text)`),
     foreignKey({
       columns: [table.clubId],
       foreignColumns: [clubs.id],
