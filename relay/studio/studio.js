@@ -9,7 +9,7 @@
  *   camera page ──WebRTC──▶ MediaMTX ──RTSP──▶ camera decoder (ffmpeg, restartable)
  *                                                    │ raw frames + sound
  *                                                    ▼
- *   Supabase studio_feed() ─ score, cards ─▶ compositor (30 fps, this file)
+ *   backend studio feed ─── score, cards ─▶ compositor (30 fps, this file)
  *                                                    │ raw frames + sound, never stops
  *                                                    ▼
  *                                             encoder (ffmpeg) ──RTMPS──▶ Facebook
@@ -42,7 +42,9 @@
  * Camera loss only changes layer 1. The encoder keeps getting frames and
  * silence, so Facebook keeps the same live video.
  *
- * Settings come from the environment (see relay/README.md).
+ * Settings come from the environment (see relay/README.md). RELAY_BACKEND
+ * picks the backend: supabase (the default: its RPCs) or api (the NestJS API
+ * at API_URL, /v1/relay/*, with RELAY_SECRET in x-relay-secret).
  */
 
 const { spawn } = require('child_process');
@@ -56,6 +58,8 @@ const Strip = require(process.env.STRIP_JS || path.join(__dirname, 'strip.js'));
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const SUPABASE_KEY = process.env.SUPABASE_KEY || '';
 const RELAY_SECRET = process.env.RELAY_SECRET || '';
+const RELAY_BACKEND = (process.env.RELAY_BACKEND || 'supabase').trim().toLowerCase();
+const API_URL = (process.env.API_URL || '').replace(/\/$/, '');
 const API = (process.env.MEDIAMTX_API || 'http://cricket-relay-mediamtx:9997').replace(/\/$/, '');
 const RTSP = (process.env.MEDIAMTX_RTSP || 'rtsp://cricket-relay-mediamtx:8554').replace(/\/$/, '');
 const FPS = +(process.env.FPS || 30);
@@ -120,7 +124,7 @@ function registerFonts() {
 }
 try { registerFonts(); } catch (e) { log('fonts:', e.message); }
 
-// ------------------------------------------------------------------ Supabase
+// ------------------------------------------------------------------ backend
 
 async function rpc(fn, args, timeoutMs = 8000) {
   const ctl = new AbortController();
@@ -136,6 +140,61 @@ async function rpc(fn, args, timeoutMs = 8000) {
     return body ? JSON.parse(body) : null;
   } finally { clearTimeout(t); }
 }
+
+/** The NestJS API: /v1/relay/<path>, with the shared secret. */
+async function api(method, path, body, timeoutMs = 8000) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const r = await fetch(`${API_URL}/v1/relay/${path}`, {
+      method, signal: ctl.signal,
+      headers: { 'x-relay-secret': RELAY_SECRET, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await r.text();
+    if (!r.ok) throw new Error(`${path} ${r.status} ${text.slice(0, 160)}`);
+    return text ? JSON.parse(text) : null;
+  } finally { clearTimeout(t); }
+}
+
+/** fooBar -> foo_bar, the top level only (overlay and fans are kept as stored). */
+function snakeTop(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return o;
+  const out = {};
+  for (const [k, v] of Object.entries(o)) out[k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)] = v;
+  return out;
+}
+
+/**
+ * What the studio asks the backend, with Supabase's answers from either one:
+ * the feed in snake_case, the comment source as {live_id, access_token}.
+ */
+const backend = RELAY_BACKEND === 'api'
+  ? {
+    links: async () => ((await api('GET', 'studio/links')) || {}).tokens || [],
+    feed: async (token) => snakeTop(await api('POST', 'studio/feed', { token })),
+    report: (token, state) => api('POST', 'studio/report', { token, state }),
+    output: (token, state, note) => api('POST', 'facebook/report', { token, state, note }),
+    targets: (token) => api('POST', 'facebook/targets', { token }, 40000),
+    target: async (token) => ((await api('POST', 'facebook/target', { token }, 25000)) || {}).url || null,
+    fans: (token) => api('POST', 'facebook/fans', { token }),
+    comments: (token, items) => api('POST', 'facebook/comments', { token, items }),
+    commentSource: async (token) => {
+      const s = ((await api('POST', 'facebook/comment-source', { token })) || {}).source;
+      return s ? { live_id: s.liveId, access_token: s.accessToken } : null;
+    },
+  }
+  : {
+    links: () => rpc('studio_links', { p_secret: RELAY_SECRET }),
+    feed: (token) => rpc('studio_feed', { p_token: token, p_secret: RELAY_SECRET }),
+    report: (token, state) => rpc('studio_report', { p_token: token, p_secret: RELAY_SECRET, p_state: state }),
+    output: (token, state, note) => rpc('relay_report', { p_token: token, p_secret: RELAY_SECRET, p_state: state, p_note: note }),
+    targets: (token) => rpc('relay_targets', { p_token: token, p_secret: RELAY_SECRET }, 40000),
+    target: (token) => rpc('relay_target', { p_token: token, p_secret: RELAY_SECRET }, 25000),
+    fans: (token) => rpc('studio_fans', { p_token: token, p_secret: RELAY_SECRET }),
+    comments: (token, items) => rpc('studio_comments', { p_token: token, p_secret: RELAY_SECRET, p_items: items }),
+    commentSource: (token) => rpc('studio_comment_source', { p_token: token, p_secret: RELAY_SECRET }),
+  };
 
 async function mediamtxReady() {
   const r = await fetch(`${API}/v3/paths/list?itemsPerPage=200`);
@@ -487,17 +546,17 @@ class FanFollower {
     if (st.ended || TARGET_OVERRIDE) return;
     if (now - this.fansAt > 20000) {
       this.fansAt = now;
-      rpc('studio_fans', { p_token: st.token, p_secret: RELAY_SECRET }).catch(() => {});
+      backend.fans(st.token).catch(() => {});
     }
     if (this.batch.length) {
       const items = this.batch.splice(0, 200);
-      rpc('studio_comments', { p_token: st.token, p_secret: RELAY_SECRET, p_items: items })
+      backend.comments(st.token, items)
         .catch((e) => log(short(st.token), 'studio_comments failed:', e.message));
     }
     if (this.abort || now < this.nextTry) return;
     if (!this.source || now - this.sourceAt > 60000) {
       this.sourceAt = now;
-      try { this.source = await rpc('studio_comment_source', { p_token: st.token, p_secret: RELAY_SECRET }); } catch (e) { this.source = null; }
+      try { this.source = await backend.commentSource(st.token); } catch (e) { this.source = null; }
     }
     if (this.source && this.source.live_id && !this.abort) this.follow(this.source);
   }
@@ -628,7 +687,7 @@ class Studio {
     this.output = { state, note: note || '' };
     log(short(this.token), 'output', state, note || '');
     if (!TARGET_OVERRIDE) {
-      rpc('relay_report', { p_token: this.token, p_secret: RELAY_SECRET, p_state: state, p_note: note || '' })
+      backend.output(this.token, state, note || '')
         .catch((e) => log(short(this.token), 'relay_report failed:', e.message));
     }
   }
@@ -694,16 +753,16 @@ class Studio {
     if (TARGET_OVERRIDE) return TARGET_OVERRIDE.split('|').map((url, i) => ({ dest: `t${i}`, url, main: i === 0 }));
     if (this.multi !== false) {
       try {
-        const r = await rpc('relay_targets', { p_token: this.token, p_secret: RELAY_SECRET }, 40000);
+        const r = await backend.targets(this.token);
         this.multi = true;
         return Array.isArray(r) ? r.filter((t) => t && typeof t.url === 'string' && t.url) : [];
       } catch (e) {
         // A database from before several places: the main one only.
-        if (!/relay_targets 404|PGRST202/.test(e.message)) throw e;
+        if (RELAY_BACKEND === 'api' || !/relay_targets 404|PGRST202/.test(e.message)) throw e;
         this.multi = false;
       }
     }
-    const url = await rpc('relay_target', { p_token: this.token, p_secret: RELAY_SECRET }, 25000);
+    const url = await backend.target(this.token);
     return url ? [{ dest: null, url, main: true }] : [];
   }
 
@@ -752,7 +811,7 @@ class Studio {
       return;
     }
     try {
-      const f = await rpc('studio_feed', { p_token: this.token, p_secret: RELAY_SECRET });
+      const f = await backend.feed(this.token);
       this.lastFeedAt = Date.now();
       this.applyFeed(f);
     } catch (e) {
@@ -1072,19 +1131,18 @@ class Studio {
     if (!force && state === this.reported && Date.now() - (this.reportedAt || 0) < 20000) return;
     this.reported = state;
     this.reportedAt = Date.now();
-    rpc('studio_report', {
-      p_token: this.token, p_secret: RELAY_SECRET,
+    backend.report(this.token, {
       // web: the club's live page (public_watch shows it while sending).
       // drone: whether the drone sends now; drone_view: off | full | corner.
       // drone_state: none | connecting | nopicture | ready | weak | lost | gone,
       // with the drone's fps, picture size and last picture; drone_cut_lost:
       // the cut (drone_cut_at) a drone loss ended.
-      p_state: { background, drone, drone_view: this.droneView, drone_state: this.droneState,
-        drone_fps: fps === null ? null : Math.round(fps), drone_size: d && d.size ? d.size : null,
-        drone_seen: d && d.frameAt ? new Date(d.frameAt).toISOString() : null,
-        drone_cut_lost: this.droneCutLost, mode: this.mode, output: this.output.state, note: this.output.note,
-        web: this.split ? this.web : this.output.state,
-        lost_at: this.lostAt ? new Date(this.lostAt).toISOString() : null, targets },
+      background, drone, drone_view: this.droneView, drone_state: this.droneState,
+      drone_fps: fps === null ? null : Math.round(fps), drone_size: d && d.size ? d.size : null,
+      drone_seen: d && d.frameAt ? new Date(d.frameAt).toISOString() : null,
+      drone_cut_lost: this.droneCutLost, mode: this.mode, output: this.output.state, note: this.output.note,
+      web: this.split ? this.web : this.output.state,
+      lost_at: this.lostAt ? new Date(this.lostAt).toISOString() : null, targets,
     }).catch((e) => log(short(this.token), 'studio_report failed:', e.message));
   }
 
@@ -1110,7 +1168,7 @@ let stopping = false;
 
 async function links() {
   if (ONLY_TOKEN) return [ONLY_TOKEN];
-  const r = await rpc('studio_links', { p_secret: RELAY_SECRET });
+  const r = await backend.links();
   return Array.isArray(r) ? r.map((x) => (typeof x === 'string' ? x : x.studio_links || x.token)).filter(Boolean) : [];
 }
 
@@ -1152,11 +1210,16 @@ function frameLoop() {
 }
 
 function main() {
+  if (!['supabase', 'api'].includes(RELAY_BACKEND)) { log(`RELAY_BACKEND must be supabase or api, not ${RELAY_BACKEND}`); process.exit(1); }
   const missing = [];
   if (!TARGET_OVERRIDE) {
-    for (const [k, v] of [['SUPABASE_URL', SUPABASE_URL], ['SUPABASE_KEY', SUPABASE_KEY], ['RELAY_SECRET', RELAY_SECRET]]) if (!v) missing.push(k);
+    const need = RELAY_BACKEND === 'api'
+      ? [['API_URL', API_URL], ['RELAY_SECRET', RELAY_SECRET]]
+      : [['SUPABASE_URL', SUPABASE_URL], ['SUPABASE_KEY', SUPABASE_KEY], ['RELAY_SECRET', RELAY_SECRET]];
+    for (const [k, v] of need) if (!v) missing.push(k);
   }
   if (missing.length) { log('missing settings:', missing.join(', ')); process.exit(1); }
+  log(`studio: backend ${RELAY_BACKEND === 'api' ? `API (${API_URL})` : 'Supabase'}`);
   log(`studio: ${W}x${H} ${FPS} fps, ${VIDEO_KBPS}k ${X264_PRESET}, keyframe ${KEYINT_S}s, hold ${HOLD_MS} ms`);
   frameLoop();
   const feeds = async () => {
@@ -1179,4 +1242,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { Studio, CameraIn, Encoder, Pusher };
+module.exports = { Studio, CameraIn, Encoder, Pusher, backend, snakeTop };
