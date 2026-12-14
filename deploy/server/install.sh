@@ -47,6 +47,8 @@ echo "at $(git -C "$src" log -1 --format='%h %s')"
 # --- app .env -----------------------------------------------------------
 cp "$src/deploy/server/app/docker-compose.yml" "$APP_DIR/"
 mkdir -p "$APP_DIR/data/storage" "$APP_DIR/data/postgres"
+# The API runs as the image's "node" user (uid 1000) and writes uploads here.
+sudo chown 1000:1000 "$APP_DIR/data/storage"
 cd "$APP_DIR"
 if [ ! -f .env ]; then
   say "Making $APP_DIR/.env with new secrets"
@@ -69,8 +71,12 @@ RELAY_SECRET=$(random_hex)
 APP_PUBLIC_URL=https://$API_DOMAIN
 CORS_ORIGINS=https://$API_DOMAIN
 STORAGE_DRIVER=local
+# "log" writes sign-in codes to the API log (docker logs cricket-api) instead
+# of sending them. Fill in SMTP_* and set MAIL_DRIVER=smtp to send real email.
+MAIL_DRIVER=log
 SMTP_HOST=
 SMTP_PORT=587
+SMTP_SECURE=false
 SMTP_USER=
 SMTP_PASS=
 MAIL_FROM=

@@ -47,7 +47,14 @@ services:
     logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
 
   api:
-    build: ./src/backend
+    build:
+      context: ./src/backend
+      # Room for the TypeScript build. Node sizes its heap from the RAM, which
+      # on a 1 GB server can be too small (the backend foundation alone needs
+      # over 256 MB). The build pages into swap there. Used when
+      # backend/Dockerfile declares ARG NODE_OPTIONS.
+      args:
+        NODE_OPTIONS: --max-old-space-size=${API_BUILD_HEAP_MB:-2048}
     image: cricket-api:latest
     container_name: cricket-api
     restart: unless-stopped
@@ -57,6 +64,10 @@ services:
       PORT: "3000"
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@cricket-postgres:5432/${POSTGRES_DB}
       STORAGE_DIR: /data/storage
+      # Caddy (another container) is the one proxy in front. Without this the
+      # API sees Caddy's address for every visitor, so the rate limit would
+      # count all users as one and sign-in history would show Caddy's address.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
     volumes:
       - ./data/storage:/data/storage
     depends_on:
@@ -68,7 +79,8 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 30s
+      start_period: 90s
+      start_interval: 5s
     logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
 
   # One-off: docker compose run --rm migrate (deploy.sh runs it every deploy).

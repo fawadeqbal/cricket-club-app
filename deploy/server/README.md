@@ -120,10 +120,17 @@ Options (environment variables):
 | `BRANCH` | `main` | branch to build from |
 | `WITH_RELAY` | `0` | also install the camera relay |
 
-Then fill in what only you know in `/opt/cricket-app/.env` (SMTP for login
-emails, `CORS_ORIGINS` for the admin panel and website) and apply it with
-`cd /opt/cricket-app && docker compose up -d api`. The full list of the
-API's settings is in `backend/.env.example`.
+Then fill in what only you know in `/opt/cricket-app/.env` and apply it with
+`cd /opt/cricket-app && docker compose up -d api`:
+
+- Email: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, then
+  `MAIL_DRIVER=smtp`. Until then the API writes sign-in codes to its log
+  (`docker logs cricket-api`) instead of sending them.
+- `CORS_ORIGINS`: the admin panel and website addresses, comma separated.
+
+The full list of the API's settings is in `backend/.env.example`. The compose
+file sets `TRUST_PROXY=1` (Caddy is the one proxy in front), so the API sees
+each visitor's real address for rate limits and sign-in history.
 
 ### The camera relay
 
@@ -150,6 +157,12 @@ WITH_RELAY=1 bash /opt/cricket-app/src/deploy/server/deploy.sh  # relay too
 
 It pulls, takes a database backup, builds the API, runs migrations, restarts
 the API (a few seconds of downtime) and waits until it is healthy.
+
+The API image is built on the server. Node sizes its heap from the RAM, which
+on a 1 GB machine can be too small for the TypeScript build, so the build gets
+a 2 GB heap (`API_BUILD_HEAP_MB=2048` in `.env` changes it). On the 1 GB
+server that comes from swap and the build takes several minutes; on the 12 GB
+Ampere server it takes about a minute.
 
 ## 5. Backups
 
