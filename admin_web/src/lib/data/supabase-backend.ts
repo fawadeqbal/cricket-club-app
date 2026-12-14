@@ -806,6 +806,8 @@ export function supabaseBackend(db: SupabaseClient): Backend {
       await del("announcements", id);
       await log("announcement.delete", { type: "announcement", id, name: s(r?.title) }, "");
     },
+    // Supabase keeps these in its dashboard and its Edge Functions' secrets.
+    integrations: null,
     siteSettings: async () => {
       const r = await q<Row | null>(db.from("app_settings").select("apk_url, play_url, app_version, apk_size, updated_at").eq("id", 1).maybeSingle());
       return { apkUrl: s(r?.apk_url), playUrl: s(r?.play_url), appVersion: s(r?.app_version), apkSize: s(r?.apk_size), updatedAt: r?.updated_at ?? null };

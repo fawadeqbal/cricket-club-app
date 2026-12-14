@@ -129,6 +129,8 @@ export const PlatformPermission = {
   StreamsManage: 'platform:streams:manage',
   /** Answer support tickets: owner, support. */
   SupportManage: 'platform:support:manage',
+  /** Keys of outside services (email, push, Facebook) on the Integrations page: owner. */
+  IntegrationsManage: 'platform:integrations:manage',
 } as const;
 export type PlatformPermission =
   (typeof PlatformPermission)[keyof typeof PlatformPermission];

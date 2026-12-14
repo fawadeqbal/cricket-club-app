@@ -7,8 +7,12 @@ import type {
   BillingEvent,
   Club,
   ClubDetail,
+  CheckResult,
   Dashboard,
+  EmailSettingsInput,
   FundGoal,
+  IntegrationKind,
+  Integrations,
   MarketingReport,
   MarketingVisitsPage,
   MarketingVisitsQuery,
@@ -50,6 +54,20 @@ export type PromoInput = Pick<PromoCode, "code" | "kind" | "value" | "appliesTo"
 export type AnnouncementInput = Pick<Announcement, "title" | "body" | "kind" | "audience" | "ownersOnly" | "action" | "url" | "promoCode" | "published"> & {
   id?: string;
 };
+
+/** The Integrations page: email, push and Facebook keys, kept (sealed) by the API. */
+export interface IntegrationsBackend {
+  get(): Promise<Integrations>;
+  saveEmail(x: EmailSettingsInput): Promise<Integrations>;
+  /** The Firebase service account key file's text. */
+  savePush(serviceAccount: string): Promise<Integrations>;
+  /** A left-out secret keeps the saved one (same app only). */
+  saveFacebook(x: { appId: string; appSecret?: string }): Promise<Integrations>;
+  /** Forgets this page's keys: the server's .env settings apply again. */
+  remove(kind: IntegrationKind): Promise<Integrations>;
+  /** Email: one test message (to the signed-in owner unless `to`); push: a Google sign-in; Facebook: the app's token. */
+  test(kind: IntegrationKind, to?: string): Promise<CheckResult>;
+}
 
 /**
  * Everything the panel reads and writes. Three implementations: Supabase (the
@@ -140,6 +158,12 @@ export interface Backend {
   supportUpload(ticket: Pick<SupportThread, "id" | "fileKey">, file: File): Promise<{ path: string; name: string }>;
   /** A short-lived link to a ticket's file. */
   supportFileUrl(path: string): Promise<string | null>;
+
+  /**
+   * The owner's keys for email, push notifications and the Facebook app. Only
+   * the NestJS API keeps them: null on Supabase, where they live in its dashboard.
+   */
+  integrations: IntegrationsBackend | null;
 
   team(): Promise<Admin[]>;
   addAdmin(email: string, role: AdminRole): Promise<void>;

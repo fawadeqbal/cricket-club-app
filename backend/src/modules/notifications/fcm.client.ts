@@ -20,7 +20,7 @@ export interface FcmMessage {
 export class FcmUnavailableError extends Error {}
 
 const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
-const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+export const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
 /** The signed RS256 assertion for Google's token endpoint (JWT bearer grant). */
 export function googleAssertion(
@@ -53,7 +53,8 @@ export function googleAssertion(
 @Injectable()
 export class FcmClient {
   private readonly logger = new Logger(FcmClient.name);
-  private cached: { token: string; until: number } | null = null;
+  /** Google's access token, for the service account it was made for. */
+  private cached: { email: string; token: string; until: number } | null = null;
 
   constructor(private readonly config: NotificationsConfig) {}
 
@@ -96,7 +97,11 @@ export class FcmClient {
   }
 
   private async accessToken(sa: FcmServiceAccount): Promise<string> {
-    if (this.cached && this.cached.until > Date.now() + 60_000)
+    if (
+      this.cached &&
+      this.cached.email === sa.client_email &&
+      this.cached.until > Date.now() + 60_000
+    )
       return this.cached.token;
     let r: Response;
     try {
@@ -121,6 +126,7 @@ export class FcmClient {
         `Google sign-in failed: ${r.status} ${JSON.stringify(j).slice(0, 300)}`,
       );
     this.cached = {
+      email: sa.client_email,
       token: j.access_token,
       until: Date.now() + (j.expires_in ?? 3600) * 1000,
     };

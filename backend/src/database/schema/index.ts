@@ -9,3 +9,4 @@ export * from './live.js';
 export * from './facebook.js';
 export * from './notifications.js';
 export * from './support.js';
+export * from './integrations.js';

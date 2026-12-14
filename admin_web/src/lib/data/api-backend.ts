@@ -9,9 +9,11 @@ import type {
   AppUser,
   Announcement,
   BillingEvent,
+  CheckResult,
   Club,
   Dashboard,
   FundGoal,
+  Integrations,
   MarketingReport,
   MarketingVisitsPage,
   Match,
@@ -794,6 +796,15 @@ export function apiBackend(api: ApiClient): Backend {
     saveSiteSettings: async (v) => {
       await api.patch("/admin/settings", { apkUrl: v.apkUrl.trim(), playUrl: v.playUrl.trim(), appVersion: v.appVersion.trim(), apkSize: v.apkSize.trim() });
       await log("settings.website", { type: "settings", id: "site", name: "Website and download" }, v.apkUrl);
+    },
+
+    integrations: {
+      get: () => api.get<Integrations>("/admin/integrations"),
+      saveEmail: (x) => api.put<Integrations>("/admin/integrations/email", x),
+      savePush: (serviceAccount) => api.put<Integrations>("/admin/integrations/push", { serviceAccount }),
+      saveFacebook: (x) => api.put<Integrations>("/admin/integrations/facebook", x),
+      remove: (kind) => api.del<Integrations>(`/admin/integrations/${id(kind)}`),
+      test: (kind, to) => api.post<CheckResult>(`/admin/integrations/${id(kind)}/test`, kind === "email" && to ? { to } : {}),
     },
 
     supportTickets: async () => (await api.all<Row>("/admin/support/tickets")).map(toTicket),

@@ -362,6 +362,32 @@ describe.skipIf(!URL_)("NestJS API backend against the real API", () => {
     expect(v).toMatchObject({ page: 1, pageSize: 10, total: 0 });
   });
 
+  it("integrations: owner only, and the secrets never come back", async () => {
+    await expect(billing.integrations!.get()).rejects.toMatchObject({ status: 403 });
+    await expect(support.integrations!.remove("email")).rejects.toMatchObject({ status: 403 });
+    const api = owner.integrations!;
+    expect((await api.get()).email.source).toBe("none");
+
+    const smtp = { host: "127.0.0.1", port: 9, secure: false, user: "mailer@test.local", from: "Club <mailer@test.local>" };
+    const saved = await api.saveEmail({ ...smtp, password: "smtp-secret" });
+    expect(saved.email).toMatchObject({ source: "panel", host: "127.0.0.1", port: 9, passwordSet: true });
+    expect(JSON.stringify(saved)).not.toContain("smtp-secret");
+    // Nothing listens on port 9: the test button says why.
+    const sent = await api.test("email", "someone@test.local");
+    expect(sent.ok).toBe(false);
+    expect(sent.error).toMatch(/ECONNREFUSED/);
+    // The same account keeps its password; a bad key file and a missing secret are refused.
+    expect((await api.saveEmail(smtp)).email.passwordSet).toBe(true);
+    await expect(api.savePush("not a key")).rejects.toMatchObject({ status: 400 });
+    await expect(api.saveFacebook({ appId: "123456" })).rejects.toMatchObject({ status: 422 });
+    const fb = await api.saveFacebook({ appId: "123456", appSecret: "fb-secret" });
+    expect(fb.facebook).toMatchObject({ source: "panel", appId: "123456", secretSet: true, redirectUrl: expect.stringMatching(/\/v1\/facebook\/oauth$/) });
+    expect(JSON.stringify(fb)).not.toContain("fb-secret");
+
+    expect((await api.remove("email")).email.source).toBe("none");
+    expect((await api.remove("facebook")).facebook).toMatchObject({ source: "none", secretSet: false });
+  });
+
   it("audit log: the changes above, with who did them", async () => {
     const log = await billing.auditLog();
     const actions = new Set(log.map((a) => a.action));

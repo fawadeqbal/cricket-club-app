@@ -26,6 +26,7 @@ the legacy function each one replaces, and what behaves differently); this page 
 | [facebook](../src/modules/facebook/)           | done              | Facebook connect (pages and profiles), lives, accounts service jobs, fans and comments, fan actions and commentary, phone lives    |
 | [notifications](../src/modules/notifications/) | done              | In-app notifications, push tokens and sending (FCM, web push), preferences, live match follow, admin alerts, announcement delivery |
 | [support](../src/modules/support/)             | done              | Support tickets (app, web, admin replies, files), website analytics (visits, events, reports)                                      |
+| [integrations](../src/modules/integrations/)   | new               | The owner's keys for email (SMTP), push (Firebase) and the Facebook app, set in the admin panel instead of `.env`                  |
 
 ## auth
 

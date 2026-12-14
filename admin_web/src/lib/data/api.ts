@@ -60,6 +60,7 @@ export const keys = {
   goals: ["goals"] as const,
   announcements: ["announcements"] as const,
   site: ["site"] as const,
+  integrations: ["integrations"] as const,
   team: ["team"] as const,
   audit: ["audit"] as const,
   devices: ["devices"] as const,

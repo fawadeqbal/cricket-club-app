@@ -11,6 +11,7 @@ export default defineConfig({
     'fb_private',
     'notify_private',
     'relay_private',
+    'integrations_private',
   ],
   dbCredentials: {
     url:

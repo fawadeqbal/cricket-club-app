@@ -6,7 +6,7 @@ import * as D from "./demo";
 import * as S from "./demo-site";
 import { demoSupportFiles, demoTickets, ticketRow, type DemoTicket } from "./demo-support";
 import { promoSummary } from "./promo";
-import type { AdminAction, SupportFile, SupportThread, TicketStatus, UserDevices } from "./types";
+import type { AdminAction, Integrations, SupportFile, SupportThread, TicketStatus, UserDevices } from "./types";
 
 /** A little latency so loading states are real in the demo. */
 const later = <T>(v: T, ms = 180) => new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), ms));
@@ -58,6 +58,16 @@ function move(t: DemoTicket, to: TicketStatus) {
   if (to === "open") t.resolvedAt = t.closedAt = null;
   t.messages.push({ id: newId("msg"), fromAdmin: true, kind: "event", body: to, files: [], at: now(), author: ADMIN });
 }
+
+const FB_REDIRECT = "https://api.cricket.fawadiqbal.dev/v1/facebook/oauth";
+/** The Integrations page's keys in the demo: secrets kept here only to say whether one is saved. */
+const integrations: Integrations = {
+  email: { source: "none", host: "", port: 587, secure: false, user: "", from: "", passwordSet: false, updatedAt: null },
+  push: { source: "none", projectId: "", clientEmail: "", updatedAt: null },
+  facebook: { source: "none", appId: "1834097141073592", secretSet: false, redirectUrl: FB_REDIRECT, updatedAt: null },
+};
+const integrationSecrets = { email: "", facebook: "" };
+const refused = (message: string, status = 422) => Object.assign(new Error(message), { status });
 
 /** Sample data in memory: every action works until the page is reloaded. */
 export const demoBackend: Backend = {
@@ -346,6 +356,63 @@ export const demoBackend: Backend = {
     Object.assign(D.demoSite, s, { updatedAt: now() });
     log("settings.website", "settings", "site", "Website and download", s.apkUrl);
     return done();
+  },
+
+  integrations: {
+    get: () => later(integrations),
+    saveEmail: async (x) => {
+      const same = integrations.email.source === "panel" && integrations.email.host === x.host && integrations.email.user === x.user;
+      const password = x.password || (same ? integrationSecrets.email : "");
+      if (x.user && !password) throw refused("Give the email password.");
+      integrationSecrets.email = x.user ? password : "";
+      integrations.email = {
+        source: "panel",
+        host: x.host,
+        port: x.port,
+        secure: x.secure,
+        user: x.user,
+        from: x.from,
+        passwordSet: !!integrationSecrets.email,
+        updatedAt: now(),
+      };
+      log("integrations.save", "integration", "email", "Email", `${x.host}:${x.port}, sender ${x.from}`);
+      return later(integrations);
+    },
+    savePush: async (text) => {
+      let sa: { project_id?: unknown; client_email?: unknown; private_key?: unknown };
+      try {
+        sa = JSON.parse(text.trim().startsWith("{") ? text : atob(text.trim()));
+      } catch {
+        throw refused("That isn't a Firebase service account key (not a service account JSON).", 400);
+      }
+      if (typeof sa.project_id !== "string" || typeof sa.client_email !== "string" || typeof sa.private_key !== "string")
+        throw refused("That isn't a Firebase service account key (needs project_id, client_email and private_key).", 400);
+      integrations.push = { source: "panel", projectId: sa.project_id, clientEmail: sa.client_email, updatedAt: now() };
+      log("integrations.save", "integration", "push", "Push notifications", `Firebase project ${sa.project_id}`);
+      return later(integrations);
+    },
+    saveFacebook: async (x) => {
+      const same = integrations.facebook.source === "panel" && integrations.facebook.appId === x.appId;
+      const secret = x.appSecret || (same ? integrationSecrets.facebook : "");
+      if (!secret) throw refused("Give the app secret.");
+      integrationSecrets.facebook = secret;
+      integrations.facebook = { source: "panel", appId: x.appId, secretSet: true, redirectUrl: FB_REDIRECT, updatedAt: now() };
+      log("integrations.save", "integration", "facebook", "Facebook", `Meta app ${x.appId}`);
+      return later(integrations);
+    },
+    remove: async (kind) => {
+      if (integrations[kind].source === "panel") log("integrations.clear", "integration", kind, kind, "Back to the server's settings");
+      if (kind === "email")
+        integrations.email = { source: "none", host: "", port: 587, secure: false, user: "", from: "", passwordSet: false, updatedAt: null };
+      if (kind === "push") integrations.push = { source: "none", projectId: "", clientEmail: "", updatedAt: null };
+      if (kind === "facebook")
+        integrations.facebook = { source: "none", appId: "1834097141073592", secretSet: false, redirectUrl: FB_REDIRECT, updatedAt: null };
+      return later(integrations);
+    },
+    test: async (kind) => {
+      if (integrations[kind].source === "none") throw refused("Not set up yet: save the settings first.");
+      return later({ ok: false, error: "This is sample data: nothing was sent." }, 600);
+    },
   },
 
   supportTickets: () => later(demoTickets.map(ticketRow).sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt))),

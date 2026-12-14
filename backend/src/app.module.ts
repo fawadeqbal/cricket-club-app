@@ -23,6 +23,7 @@ import { CricketModule } from './modules/cricket/cricket.module.js';
 import { EntitlementsModule } from './modules/entitlements/entitlements.module.js';
 import { FacebookModule } from './modules/facebook/facebook.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { IntegrationsModule } from './modules/integrations/integrations.module.js';
 import { LiveModule } from './modules/live/live.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { PlatformModule } from './modules/platform/platform.module.js';
@@ -101,6 +102,7 @@ const jobsEnabled = !['false', '0', 'no'].includes(
     TournamentsModule,
     BillingModule,
     PlatformModule,
+    IntegrationsModule,
     LiveModule,
     FacebookModule,
     NotificationsModule,

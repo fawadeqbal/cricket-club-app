@@ -51,6 +51,6 @@ import { WebPushClient } from './web-push.client.js';
     DeliveryListener,
     NotificationsJobs,
   ],
-  exports: [PushService, LiveFollowService],
+  exports: [PushService, LiveFollowService, NotificationsConfig, FcmClient],
 })
 export class NotificationsModule {}

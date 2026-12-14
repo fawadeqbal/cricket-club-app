@@ -382,6 +382,46 @@ export interface SiteSettings {
   updatedAt: string | null;
 }
 
+/** Where a service's keys come from: this panel's Integrations page, the server's .env, or nowhere. */
+export type IntegrationSource = "panel" | "server" | "none";
+export type IntegrationKind = "email" | "push" | "facebook";
+
+/**
+ * The owner's keys for the outside services (Integrations page). Secrets are
+ * never sent back: only whether one is saved.
+ */
+export interface Integrations {
+  email: {
+    source: IntegrationSource;
+    host: string;
+    port: number;
+    secure: boolean;
+    user: string;
+    from: string;
+    passwordSet: boolean;
+    updatedAt: string | null;
+  };
+  push: { source: IntegrationSource; projectId: string; clientEmail: string; updatedAt: string | null };
+  /** `redirectUrl` goes in the Meta app's Valid OAuth Redirect URIs. */
+  facebook: { source: IntegrationSource; appId: string; secretSet: boolean; redirectUrl: string; updatedAt: string | null };
+}
+
+/** The SMTP server. A left-out password keeps the saved one (same server and user only). */
+export interface EmailSettingsInput {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  password?: string;
+  from: string;
+}
+
+/** A test button's answer: it works, or the service's reason. */
+export interface CheckResult {
+  ok: boolean;
+  error?: string;
+}
+
 export interface PayMethod {
   kind: string;
   title: string;

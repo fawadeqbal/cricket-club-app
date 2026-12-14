@@ -81,7 +81,8 @@ LOG_LEVEL=info
 SWAGGER_ENABLED=false
 
 # Sign-in codes: "log" only prints them in the API's log (docker logs cricket-api).
-# To email them, set MAIL_DRIVER=smtp and fill in the SMTP lines.
+# To email them, set email on the admin panel's Integrations page (owner), or
+# set MAIL_DRIVER=smtp here and fill in the SMTP lines.
 MAIL_DRIVER=log
 MAIL_FROM=Cricket Club Manager <no-reply@cricket.fawadiqbal.dev>
 #SMTP_HOST=
@@ -97,6 +98,8 @@ JOBS_ENABLED=true
 # Before the switch (README.md, "Moving off Supabase"), uncomment and fill in:
 #RELAY_SECRET=              the camera relay's secret (the relay server's /opt/cricket-relay/.env)
 #RELAY_URL=                 the relay's https address, for the switch's --fresh (like https://cam.example.com)
+# Email, push and Facebook keys: easier on the admin panel's Integrations page;
+# these .env lines are the alternative (the page wins).
 #FB_APP_SECRET=             the Meta app's secret, for connecting Facebook pages
 #FCM_SERVICE_ACCOUNT=       the Firebase service account JSON on one line, for phone notifications
 #SUPABASE_URL=              https://<project-ref>.supabase.co

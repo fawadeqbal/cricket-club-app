@@ -736,7 +736,7 @@ describe('facebook connect (start, OAuth callback, offer, options, choose, save,
     ).toBe('Facebook said: Invalid verification code');
     // No server-side secret.
     const cfg = t.get(FacebookConfig);
-    Object.assign(cfg, { appSecret: '' });
+    cfg.useApp({ appId: cfg.appId, appSecret: '' });
     try {
       expect(toApp(await oauth({ state: `${s3.state}.x` }).expect(302))).toBe(
         "Facebook isn't set up on the server yet.",
@@ -744,7 +744,7 @@ describe('facebook connect (start, OAuth callback, offer, options, choose, save,
       const page = await oauth({ state: s3.state }).expect(500);
       expect(page.text).toContain('Facebook isn&#39;t set up yet');
     } finally {
-      Object.assign(cfg, { appSecret: 'app-secret' });
+      cfg.useApp(null);
     }
   });
 
