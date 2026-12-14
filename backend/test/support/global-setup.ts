@@ -8,7 +8,14 @@ import {
   MIGRATIONS_FOLDER,
 } from '../../src/database/migrate.js';
 
-export const TEMPLATE_DB = 'cricket_test_template';
+/**
+ * The migrated template every test file copies. Its name carries a hash of the
+ * migrations, so worktrees with different migrations never share (or drop)
+ * each other's template.
+ */
+export function templateDb(): string {
+  return `cricket_tpl_${migrationsHash()}`;
+}
 
 export function adminUrl(): string {
   return (
@@ -34,7 +41,9 @@ async function canConnect(): Promise<boolean> {
   }
 }
 
+let cachedHash: string | undefined;
 function migrationsHash(): string {
+  if (cachedHash) return cachedHash;
   const h = createHash('sha256');
   for (const f of readdirSync(MIGRATIONS_FOLDER, { recursive: true })
     .map(String)
@@ -42,7 +51,8 @@ function migrationsHash(): string {
     if (f.endsWith('.sql') || f.endsWith('.json'))
       h.update(f).update(readFileSync(path.join(MIGRATIONS_FOLDER, f)));
   }
-  return h.digest('hex').slice(0, 16);
+  cachedHash = h.digest('hex').slice(0, 16);
+  return cachedHash;
 }
 
 /**
@@ -58,19 +68,21 @@ export default async function setup(): Promise<void> {
       { stdio: 'inherit' },
     );
   }
-  const hash = migrationsHash();
+  const name = templateDb();
   const admin = new pg.Client({ connectionString: adminUrl() });
   await admin.connect();
   try {
+    // Parallel runs (other worktrees) wait here instead of racing.
+    await admin.query(`select pg_advisory_lock(hashtext($1))`, [name]);
     const { rows } = await admin.query<{ description: string | null }>(
       `select shobj_description(oid, 'pg_database') as description from pg_database where datname = $1`,
-      [TEMPLATE_DB],
+      [name],
     );
-    if (rows[0]?.description === hash) return;
-    await admin.query(`drop database if exists ${TEMPLATE_DB} with (force)`);
-    await admin.query(`create database ${TEMPLATE_DB}`);
-    await runMigrations(databaseUrl(TEMPLATE_DB));
-    await admin.query(`comment on database ${TEMPLATE_DB} is '${hash}'`);
+    if (rows[0]?.description === 'ready') return;
+    await admin.query(`drop database if exists ${name} with (force)`);
+    await admin.query(`create database ${name}`);
+    await runMigrations(databaseUrl(name));
+    await admin.query(`comment on database ${name} is 'ready'`);
   } finally {
     await admin.end();
   }

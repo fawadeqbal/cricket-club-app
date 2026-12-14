@@ -24,7 +24,7 @@ if [ ! -f "$DIR/data/PG_VERSION" ]; then
   [ "$(id -u)" = 0 ] && chown postgres "$DIR"
   as_pg "$PGBIN/initdb -D $DIR/data -U postgres -A trust" >/dev/null
 fi
-as_pg "$PGBIN/pg_ctl -D $DIR/data -o '-p $PORT -k $DIR -c listen_addresses=localhost -c fsync=off -c max_connections=300' -l $DIR/pg.log start" >/dev/null
+as_pg "$PGBIN/pg_ctl -D $DIR/data -o '-p $PORT -k $DIR -c listen_addresses=localhost -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=1000' -l $DIR/pg.log start" >/dev/null
 for _ in $(seq 50); do "$PGBIN/pg_isready" -q -h localhost -p "$PORT" && break; sleep 0.2; done
 "$PGBIN/psql" -h localhost -p "$PORT" -U postgres -X -q -tc "select 1 from pg_database where datname = 'cricket'" | grep -q 1 ||
   "$PGBIN/psql" -h localhost -p "$PORT" -U postgres -X -q -c 'create database cricket'

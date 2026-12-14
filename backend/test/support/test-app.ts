@@ -11,7 +11,7 @@ import request from 'supertest';
 import type TestAgent from 'supertest/lib/agent.js';
 import * as schema from '../../src/database/schema/index.js';
 import type { Db } from '../../src/database/database.types.js';
-import { adminUrl, databaseUrl, TEMPLATE_DB } from './global-setup.js';
+import { adminUrl, databaseUrl, templateDb } from './global-setup.js';
 
 export const TEST_RELAY_SECRET = 'test-relay-secret-0123456789';
 
@@ -46,7 +46,7 @@ export async function createTestApp(
   const name = `cricket_t_${randomBytes(6).toString('hex')}`;
   const admin = new pg.Client({ connectionString: adminUrl() });
   await admin.connect();
-  await admin.query(`create database ${name} template ${TEMPLATE_DB}`);
+  await admin.query(`create database ${name} template ${templateDb()}`);
   await admin.end();
 
   Object.assign(process.env, {
