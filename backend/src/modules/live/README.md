@@ -23,7 +23,7 @@ facebook area's.
 | `*.repository.ts`                           | SQL for live_destinations, club_live, live_cameras, camera_devices, relay_private.config (and two other areas') |
 | `live.rules.ts`                             | pure rules: camera_usable's time checks, `output_state`, relay host, tokens and keys                            |
 | `live.views.ts`, `broadcast.view.ts`        | response shapes (`broadcast.view.ts` = the legacy broadcast views)                                              |
-| `live.events.ts`                            | `live.camera.stopped`                                                                                           |
+| `live.events.ts`                            | `CameraStopReason` (the event itself is in the shared `domain-events.ts`)                                       |
 
 ## Endpoints
 
@@ -144,7 +144,7 @@ key) is the permission. Relay routes are `@ServiceOnly()`: `RELAY_SECRET` in `x-
 
 Emitted after the change commits:
 
-- `live.camera.stopped { cameraId, clubId, reason }` (declared in `live.events.ts`), for the facebook
+- `live.camera.stopped { cameraId, clubId, reason }` (in the shared `src/infra/events/domain-events.ts`), for the facebook
   area to end the link's Facebook lives (`fb_private.end_live`) at once. The legacy had no trigger for
   this: the `end-stale-lives` sweep (facebook area) found unusable links within a minute. May fire
   more than once for one camera. Reasons:

@@ -5,7 +5,6 @@ import type { DomainEventMap } from '../../infra/events/domain-events.js';
 import { JobRunner } from '../../infra/jobs/job-runner.service.js';
 import { NotifyService } from '../../infra/notify/notify.service.js';
 import type { ClubRole } from '../access/permissions.js';
-import './facebook.events.js';
 import { FbConnect } from './fb-connect.service.js';
 import { FbLives } from './fb-lives.service.js';
 import { FbPhoneRepository } from './fb-phone.repository.js';

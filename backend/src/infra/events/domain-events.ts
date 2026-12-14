@@ -97,6 +97,18 @@ export interface DomainEventMap {
   /** A club earned a referral reward. Legacy on_reward. */
   'billing.referral.rewarded': { rewardId: string; clubId: string };
 
+  /**
+   * A camera link stopped for good: the scorer stopped it (or ended it before any
+   * camera came), an admin stopped it, its camera page reported it ended, or it was
+   * deleted. The facebook area ends the link's Facebook lives (legacy
+   * fb_private.end_live, also run by the end-stale-lives sweep). May fire more than
+   * once for one camera: listeners must not mind.
+   */
+  'live.camera.stopped': {
+    cameraId: string;
+    clubId: string;
+    reason: 'stopped' | 'ended' | 'admin' | 'deleted' | (string & {});
+  };
   /** A stream destination was deleted. Legacy trigger t_forget_fb_page (facebook forgets the page). */
   'live.destination.deleted': {
     destinationId: string;

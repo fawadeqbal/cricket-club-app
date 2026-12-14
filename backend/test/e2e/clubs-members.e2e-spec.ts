@@ -441,6 +441,47 @@ describe('club members (legacy club_members policies, enforce_member_limit, guar
         );
     });
 
+    it("lets only the owner make someone an owner or change the owner's role", async () => {
+      const a = await staffedClub();
+      const [ownerRow] = await t.db
+        .select({ id: clubMembers.id })
+        .from(clubMembers)
+        .where(
+          and(eq(clubMembers.clubId, a.club.id), eq(clubMembers.role, 'owner')),
+        );
+      for (const who of ['admin', 'treasurer'] as const) {
+        const self = await t.http
+          .patch(`/v1/members/${a.rows[who]}`)
+          .set(a.people[who]!.auth)
+          .send({ role: 'owner' })
+          .expect(403);
+        expect(self.body.code).toBe('OWNER_ONLY');
+        await t.http
+          .patch(`/v1/members/${ownerRow!.id}`)
+          .set(a.people[who]!.auth)
+          .send({ role: 'member' })
+          .expect(403);
+      }
+      const added = await t.http
+        .post(`/v1/clubs/${a.club.id}/members`)
+        .set(a.people.admin!.auth)
+        .send({ name: 'New boss', role: 'owner' })
+        .expect(403);
+      expect(added.body.code).toBe('OWNER_ONLY');
+      // Edits that keep the owner's role, and the owner's own changes, still work.
+      await t.http
+        .patch(`/v1/members/${ownerRow!.id}`)
+        .set(a.people.admin!.auth)
+        .send({ name: 'Owner renamed', role: 'owner' })
+        .expect(200);
+      await t.http
+        .patch(`/v1/members/${a.rows.member}`)
+        .set(a.owner.auth)
+        .send({ role: 'owner' })
+        .expect(200)
+        .expect((r) => expect(r.body.role).toBe('owner'));
+    });
+
     it('does not announce a link for edits that leave the sign-in alone', async () => {
       const { rows, people } = await staffedClub();
       const before = linked.length;

@@ -20,6 +20,8 @@ const ROOM = /^([a-z][a-zA-Z]{1,30}):([A-Za-z0-9-]{1,64})$/;
 
 interface SocketData {
   user?: AuthUser;
+  /** Settles once the handshake token is checked; messages wait for it. */
+  ready?: Promise<void>;
 }
 
 /**
@@ -42,7 +44,18 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     this.realtime.attach(server);
   }
 
+  /**
+   * Socket.IO doesn't wait for this before delivering the socket's first
+   * messages, so they wait on `ready`: otherwise a signed-in socket's first
+   * subscribe could be checked as anonymous.
+   */
   async handleConnection(socket: Socket): Promise<void> {
+    const ready = this.authenticate(socket);
+    (socket.data as SocketData).ready = ready.catch(() => undefined);
+    await ready;
+  }
+
+  private async authenticate(socket: Socket): Promise<void> {
     const token = (socket.handshake.auth as { token?: unknown } | undefined)
       ?.token;
     if (typeof token !== 'string' || !token) return;
@@ -70,6 +83,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     @ConnectedSocket() socket: Socket,
     @MessageBody() body: { room?: unknown },
   ): Promise<{ ok: boolean; error?: string }> {
+    await (socket.data as SocketData).ready;
     const room = typeof body?.room === 'string' ? body.room : '';
     const m = ROOM.exec(room);
     if (!m) return { ok: false, error: 'INVALID_ROOM' };

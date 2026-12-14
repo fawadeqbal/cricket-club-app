@@ -24,7 +24,6 @@ import { DestinationsRepository } from './destinations.repository.js';
 import { DestinationsService } from './destinations.service.js';
 import { DevicesRepository } from './devices.repository.js';
 import { LiveCommon } from './live-common.service.js';
-import './live.events.js';
 import { RelayConfigRepository } from './relay-config.repository.js';
 import { RelayController } from './relay.controller.js';
 import { RelayService } from './relay.service.js';

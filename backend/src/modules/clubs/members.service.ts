@@ -133,6 +133,7 @@ export class MembersService {
     dto: CreateMemberDto,
   ): Promise<MemberView> {
     if (dto.id) return this.upsert(user, club, dto.id, dto);
+    this.guardOwnerRole(user, club, null, this.fieldsOf(dto));
     const row = await this.db.transaction(async (tx) => {
       const inserted = await this.insertMember(tx, user.id, {
         ...this.fieldsOf(dto),
@@ -165,6 +166,12 @@ export class MembersService {
       const existing = await this.members.findById(tx, memberId);
       if (existing && existing.clubId !== club.clubId)
         throw Errors.conflict('This id belongs to another record', 'ID_TAKEN');
+      this.guardOwnerRole(
+        user,
+        club,
+        existing?.role ?? null,
+        this.fieldsOf(dto),
+      );
       if (!existing) {
         const inserted = await this.insertMember(tx, user.id, {
           ...this.fieldsOf(dto),
@@ -195,6 +202,7 @@ export class MembersService {
       const existing = await this.members.findInClub(tx, club.clubId, memberId);
       if (!existing)
         throw Errors.notFound('Member not found', 'MEMBER_NOT_FOUND');
+      this.guardOwnerRole(user, club, existing.role, this.fieldsOf(dto));
       const { row } = await this.updateMember(
         tx,
         user.id,
@@ -258,6 +266,27 @@ export class MembersService {
     const kept = { ...set };
     for (const f of FEE_FIELDS) delete kept[f];
     return kept;
+  }
+
+  /**
+   * Only the club's owner (or a platform admin) may make someone an owner or
+   * change an owner's role. The legacy RLS let any manager (admin,
+   * treasurer) do it, so they could make themselves owner or demote the
+   * owner: closed here on purpose.
+   */
+  private guardOwnerRole(
+    user: AuthUser,
+    club: ClubAccess,
+    currentRole: string | null,
+    set: MemberChanges,
+  ): void {
+    if (club.role === 'owner' || user.platformRole !== null) return;
+    if (set.role === undefined || set.role === currentRole) return;
+    if (set.role === 'owner' || currentRole === 'owner')
+      throw Errors.forbidden(
+        "Only the club's owner can change who owns the club",
+        'OWNER_ONLY',
+      );
   }
 
   private fieldsOf(dto: UpdateMemberDto): MemberChanges {

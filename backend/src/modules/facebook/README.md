@@ -29,7 +29,6 @@ watch), and the `fb-oauth` Edge Function.
 | `fb.repository.ts`, `fb-*.repository.ts` | SQL for `fb_private.*` and the live area's rows these functions wrote (see "Writes to other areas")                                   |
 | `fb-text.ts`                             | pure helpers: `error_text`, `is_busy`, `busy_wait`, `busy_text`, `live_verdict`, `profile_privacy`, `fans_fields`, text casts         |
 | `facebook.config.ts`                     | the area's settings (env, below)                                                                                                      |
-| `facebook.events.ts`                     | declares `live.camera.stopped` (also declared by the live area; identical, so they merge)                                             |
 
 ## How Facebook is called now
 

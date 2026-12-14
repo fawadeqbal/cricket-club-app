@@ -89,6 +89,10 @@ where the route allows. Plan limits and Pro features are a separate check
 
 - Domain events (in-process, `@nestjs/event-emitter`) replace the notify triggers: an area emits
   `match.changed` after its transaction commits; notifications, admin alerts and realtime listen.
+  Every event and its payload is declared in `src/infra/events/domain-events.ts`.
+- In-app notifications: any area calls `NotifyService` (`src/infra/notify/`, the old
+  `notify_private.send` and `notify_club`) after its commit; it writes the rows once per key and emits
+  `notifications.created`, which the notifications area turns into pushes (FCM, web push).
 - Realtime: Socket.IO at `/realtime` replaces Supabase Realtime. Clients join rooms like
   `match:<id>`; who may join is decided per room kind (public matches for anyone, club rooms for members).
   Sockets close when their session ends.
@@ -122,7 +126,7 @@ logs and answers; authorization headers redacted from logs; non-root container.
 
 ## Moving off Supabase (phases)
 
-1. **Build** (now): every area ported with tests; the API runs beside Supabase, unused.
+1. **Build** (done): every area ported with tests; the API runs beside Supabase, unused.
 2. **Data**: script to copy the data from Supabase (public and private schemas as they are; auth
    users with their ids, emails and password hashes). Rehearse on a copy, compare row counts.
 3. **Clients**: admin panel gets a NestJS backend next to its Supabase one (it already has a

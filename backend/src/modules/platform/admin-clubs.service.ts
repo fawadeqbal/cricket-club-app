@@ -10,7 +10,7 @@ import { AdminLogRepository } from './admin-log.repository.js';
 import type {
   SetClubNotesDto,
   SetClubStatusDto,
-  UpdateClubDto,
+  AdminUpdateClubDto,
 } from './dto/admin-clubs.dto.js';
 import { readKeyset, toPage, UUID_ID } from './paging.js';
 
@@ -110,7 +110,7 @@ export class AdminClubsService {
   /** The panel's "Edit club" (name and city). */
   async update(
     clubId: string,
-    dto: UpdateClubDto,
+    dto: AdminUpdateClubDto,
   ): Promise<{ id: string; name: string; city: string }> {
     const set = {
       ...(dto.name !== undefined ? { name: dto.name } : {}),

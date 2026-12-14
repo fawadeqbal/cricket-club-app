@@ -11,7 +11,7 @@ import {
 import { present, trim } from './transforms.js';
 
 /** The panel's "Edit club": name and city (plan and status have their own actions). */
-export class UpdateClubDto {
+export class AdminUpdateClubDto {
   @ApiPropertyOptional({
     example: 'Lahore Lions CC',
     minLength: 2,

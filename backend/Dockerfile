@@ -5,6 +5,9 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
 FROM deps AS build
+# Small servers: pass e.g. --build-arg NODE_OPTIONS=--max-old-space-size=2048
+# (Node sizes its default heap from the RAM, and the build needs ~400 MB).
+ARG NODE_OPTIONS
 COPY tsconfig.json tsconfig.build.json nest-cli.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev

@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import './facebook.events.js';
 import { FacebookConfig } from './facebook.config.js';
 import { FacebookPublicController } from './facebook-public.controller.js';
 import { FacebookRelayController } from './facebook-relay.controller.js';

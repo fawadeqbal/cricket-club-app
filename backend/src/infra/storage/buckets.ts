@@ -10,7 +10,7 @@ export const BUCKETS = {
   'payment-receipts': {
     public: false,
     maxBytes: 5_242_880,
-    types: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+    types: ['image/jpeg', 'image/png', 'image/webp', 'image/heic'],
   },
   /** Files on support tickets: the ticket's owner and platform admins. */
   'support-files': {
@@ -20,6 +20,7 @@ export const BUCKETS = {
       'image/jpeg',
       'image/png',
       'image/webp',
+      'image/heic',
       'image/gif',
       'application/pdf',
       'text/plain',

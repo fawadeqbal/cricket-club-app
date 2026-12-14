@@ -3,7 +3,7 @@ import { Transform } from 'class-transformer';
 import { IsBoolean, IsString, IsUUID, MaxLength } from 'class-validator';
 import { lowerId, NotNull } from './common.js';
 
-class TeamFieldsDto {
+class TournamentTeamFieldsDto {
   @ApiPropertyOptional({ default: 'A', maxLength: 50 })
   @NotNull()
   @IsString()
@@ -17,7 +17,7 @@ class TeamFieldsDto {
 }
 
 /** A team added to a tournament. */
-export class CreateTeamDto extends TeamFieldsDto {
+export class CreateTeamDto extends TournamentTeamFieldsDto {
   @ApiPropertyOptional({
     format: 'uuid',
     description: 'Made on the phone (works offline); a new one when left out',
@@ -34,7 +34,7 @@ export class CreateTeamDto extends TeamFieldsDto {
 }
 
 /** Change a team's name, group or entry fee paid. */
-export class UpdateTeamDto extends TeamFieldsDto {
+export class UpdateTeamDto extends TournamentTeamFieldsDto {
   @ApiPropertyOptional({ maxLength: 200 })
   @NotNull()
   @IsString()
@@ -43,7 +43,7 @@ export class UpdateTeamDto extends TeamFieldsDto {
 }
 
 /** A team in a whole-tournament save: the whole row (fields left out take their defaults). */
-export class SaveTeamDto extends TeamFieldsDto {
+export class SaveTeamDto extends TournamentTeamFieldsDto {
   @ApiProperty({ format: 'uuid' })
   @Transform(lowerId)
   @IsUUID('loose')

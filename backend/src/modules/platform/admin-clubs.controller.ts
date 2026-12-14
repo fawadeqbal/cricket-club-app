@@ -25,7 +25,7 @@ import {
   DeleteClubQuery,
   SetClubNotesDto,
   SetClubStatusDto,
-  UpdateClubDto,
+  AdminUpdateClubDto,
 } from './dto/admin-clubs.dto.js';
 
 /** Every club, as the panel's Clubs pages show them. Plans and trials are billing's. */
@@ -60,7 +60,7 @@ export class AdminClubsController {
   @ApiOperation({ summary: "Change a club's name or city" })
   update(
     @Param('clubId', ParseUUIDPipe) clubId: string,
-    @Body() dto: UpdateClubDto,
+    @Body() dto: AdminUpdateClubDto,
   ): Promise<{ id: string; name: string; city: string }> {
     return this.clubs.update(clubId, dto);
   }
