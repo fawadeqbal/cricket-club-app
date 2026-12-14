@@ -40,7 +40,7 @@ The panel runs on Supabase by default. It also has a backend for the new NestJS 
 NEXT_PUBLIC_BACKEND=api NEXT_PUBLIC_API_URL=https://<api host> npm run build   # the API's address, without /v1
 ```
 
-and add the panel's address to the API's `CORS_ORIGINS`. On the website this is one switch: set the repository variable `BACKEND` to `nestjs` and `API_URL` to the API's address, then rerun the *Website* workflow. Unset `BACKEND` (or set it to `supabase`) to go back. When a build has both, `?backend=api` or `?backend=supabase` in the address (or the button under Settings → Database) switches just this browser, to try the API on the live panel before everyone moves.
+and add the panel's address to the API's `CORS_ORIGINS`. On the website this is one switch: `backend/scripts/switch-backend.sh api https://<api host>` sets the repository variables `BACKEND=api` and `API_URL` and reruns the *Website* workflow (`switch-backend.sh supabase` goes back). Setting those two variables by hand and rerunning *Website* does the same for the panel alone. When a build has both, `?backend=api` or `?backend=supabase` in the address (or the button under Settings → Database) switches just this browser, to try the API on the live panel before everyone moves.
 
 `src/lib/data/api-backend.ts` maps the API's camelCase JSON (`amountPkr`, paged lists) to the panel's types; `api-client.ts` keeps the tokens, refreshes them, and reads paged lists up to the newest 1,000 rows. `./scripts/api-test.sh` starts the API on a throwaway database and runs every screen's reads and writes through it as each admin role.
 

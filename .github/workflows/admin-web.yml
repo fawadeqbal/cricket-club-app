@@ -35,10 +35,10 @@ env:
   # <owner>.github.io/<repo>/ links redirect here (GitHub does that).
   # Override with the PAGES_DOMAIN repository variable.
   PAGES_DOMAIN: ${{ vars.PAGES_DOMAIN || 'cricket.fawadiqbal.dev' }}
-  # The switch to our own backend: repository variable BACKEND=nestjs (with API_URL,
-  # the NestJS API's address without /v1) moves the admin panel to the new API.
-  # Unset or anything else keeps Supabase. Rerun this workflow after changing it.
-  ADMIN_BACKEND: ${{ vars.BACKEND == 'nestjs' && 'api' || 'supabase' }}
+  # The one switch (backend/scripts/switch-backend.sh sets these repository variables):
+  #   BACKEND  api = our NestJS API; anything else = Supabase (the default)
+  #   API_URL  the API's address without /v1
+  BACKEND: ${{ vars.BACKEND == 'api' && 'api' || 'supabase' }}
   API_URL: ${{ vars.API_URL }}
 
 jobs:
@@ -64,7 +64,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: admin_web/out
-          key: admin-next-${{ env.PAGES_DOMAIN }}-${{ env.ADMIN_BACKEND }}-${{ env.API_URL }}-${{ hashFiles('admin_web/src/**', 'admin_web/public/**', 'admin_web/package-lock.json', 'admin_web/next.config.ts', 'admin_web/postcss.config.mjs', 'admin_web/tsconfig.json') }}
+          key: admin-next-${{ env.PAGES_DOMAIN }}-${{ env.BACKEND }}-${{ env.API_URL }}-${{ hashFiles('admin_web/src/**', 'admin_web/public/**', 'admin_web/package-lock.json', 'admin_web/next.config.ts', 'admin_web/postcss.config.mjs', 'admin_web/tsconfig.json') }}
 
       # The publishable key is meant to ship in clients (row-level security
       # protects the data). Override with SUPABASE_URL / SUPABASE_ANON_KEY
@@ -77,7 +77,7 @@ jobs:
           NEXT_PUBLIC_SITE_URL: https://${{ env.PAGES_DOMAIN }}/
           NEXT_PUBLIC_SUPABASE_URL: ${{ env.SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ env.SUPABASE_KEY }}
-          NEXT_PUBLIC_BACKEND: ${{ env.ADMIN_BACKEND }}
+          NEXT_PUBLIC_BACKEND: ${{ env.BACKEND }}
           NEXT_PUBLIC_API_URL: ${{ env.API_URL }}
           NEXT_TELEMETRY_DISABLED: 1
         run: |
