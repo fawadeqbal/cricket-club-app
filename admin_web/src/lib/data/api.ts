@@ -2,16 +2,30 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
-import { hasSupabase, supabase } from "../supabase";
+import { apiUrl, backendKind } from "../config";
+import { supabase } from "../supabase";
+import { apiBackend } from "./api-backend";
+import { type ApiClient, browserDevice, createApiClient } from "./api-client";
 import type { Backend } from "./backend";
 import { demoBackend } from "./demo-backend";
 import { supabaseBackend } from "./supabase-backend";
 import type { Club, ClubAccess, MarketingVisitsQuery } from "./types";
 
+let client: ApiClient | null = null;
+/** The NestJS API client (tokens kept in this browser). Only used when the panel runs on the API. */
+export function apiClient(): ApiClient {
+  client ??= createApiClient({
+    baseUrl: apiUrl,
+    storage: typeof window === "undefined" ? null : window.localStorage,
+    device: browserDevice,
+  });
+  return client;
+}
+
 let current: Backend | null = null;
-/** Supabase when the build has a project, otherwise the in-memory sample data. */
+/** Supabase (the default), the NestJS API, or the in-memory sample data: see config.ts. */
 export function backend(): Backend {
-  if (!current) current = hasSupabase ? supabaseBackend(supabase()) : demoBackend;
+  if (!current) current = backendKind === "api" ? apiBackend(apiClient()) : backendKind === "supabase" ? supabaseBackend(supabase()) : demoBackend;
   return current;
 }
 

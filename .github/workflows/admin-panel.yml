@@ -11,6 +11,7 @@ on:
     paths:
       - 'admin_web/**'
       - 'supabase/**'
+      - 'backend/**'
       - '.github/workflows/admin-panel.yml'
   push:
     branches: [main]
@@ -65,3 +66,6 @@ jobs:
         run: ../supabase/tests/run_local.sh
       - name: The panel's Supabase code against that database
         run: ./scripts/db-test.sh
+      # The same screens on the new NestJS API (backend/), on its own database.
+      - name: The panel's NestJS API code against the real API
+        run: ./scripts/api-test.sh

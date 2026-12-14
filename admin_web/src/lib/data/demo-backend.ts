@@ -394,7 +394,7 @@ export const demoBackend: Backend = {
     }
     return later(thread(t), 250);
   },
-  supportUpload: async (fileKey, file) => {
+  supportUpload: async ({ fileKey }, file) => {
     const path = supportFilePath(fileKey, file.name, Math.random().toString(16).slice(2, 12));
     uploads[path] = { path, name: file.name, size: file.size, type: file.type, blob: file };
     return later({ path, name: file.name }, 150);

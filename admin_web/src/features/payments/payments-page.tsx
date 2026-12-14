@@ -112,8 +112,9 @@ export function PaymentsPage() {
   );
 }
 
-function Receipt({ path }: { path: string }) {
-  const url = useQuery({ queryKey: ["receipt", path], queryFn: () => backend().receiptUrl(path), staleTime: 5 * 60_000 });
+function Receipt({ payment }: { payment: Payment }) {
+  const path = payment.receiptPath;
+  const url = useQuery({ queryKey: ["receipt", payment.id, path], queryFn: () => backend().receiptUrl(payment), staleTime: 5 * 60_000 });
   if (url.isLoading) return <Skeleton className="aspect-[3/4] max-h-96 w-full rounded-xl" />;
   if (!url.data)
     return (
@@ -195,7 +196,7 @@ export function PaymentSheet({ payment: p, onClose }: { payment: Payment | null;
                 </ul>
               </div>
             )}
-            <Receipt path={p.receiptPath} />
+            <Receipt payment={p} />
             <DescriptionList
               items={[
                 { label: "Payment id", value: <IdChip id={p.id} /> },
