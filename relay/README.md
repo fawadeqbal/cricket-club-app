@@ -175,18 +175,22 @@ Each call has the same answer from either backend (see
 READMEs for the mapping), so nothing else changes. The API must have the
 same `RELAY_SECRET` in its own environment, or every call gets 401.
 
-To switch a server to the API, add to `/opt/cricket-relay/.env`:
+To switch a server, one command on the server (install.sh copies it to
+`/opt/cricket-relay`):
 
 ```
-RELAY_BACKEND=api
-API_URL=https://api.example.com   # the API's address, without /v1
+bash /opt/cricket-relay/switch-backend.sh api https://api.example.com   # to the API (address without /v1)
+bash /opt/cricket-relay/switch-backend.sh supabase                      # back to Supabase
+bash /opt/cricket-relay/switch-backend.sh status                        # which one is in use
 ```
 
-then `docker compose -f /opt/cricket-relay/docker-compose.yml up -d` to
-restart the three containers. Each logs the backend it uses when it starts
-(`backend: API (...)`). To switch back, set `RELAY_BACKEND=supabase` (or
-remove the line) and restart again. The Supabase settings can stay in
-`.env` while the API is in use.
+It sets `RELAY_BACKEND` (and `API_URL`) in `.env` and restarts the worker,
+studio and accounts service. Before switching to the API it checks that the
+API answers `/v1/relay/studio/links` with this relay's secret, and refuses
+to switch if not, so a wrong address or secret can't take the relay off the
+air. Each container logs the backend it uses when it starts
+(`backend: API (...)`). The Supabase settings stay in `.env`, so switching
+back needs nothing else.
 
 ## Install or update (on the server)
 
