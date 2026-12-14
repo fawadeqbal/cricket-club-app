@@ -41,10 +41,11 @@ if [ ! -d "$APP_DIR" ]; then
 fi
 cd "$APP_DIR"
 
-# 2. The code: only backend/ and deploy/ of the repository
+# 2. The code: only what the server runs (the API, these scripts, the camera relay)
 if [ -d src/.git ]; then
   BRANCH=${BRANCH:-$(git -C src rev-parse --abbrev-ref HEAD)}
   say "Updating the code ($BRANCH)"
+  git -C src sparse-checkout set backend deploy relay web_public/pub
   git -C src fetch -q --depth 1 origin "$BRANCH"
   # The checkout is the server's copy only: local edits are dropped.
   git -C src checkout -q -f -B "$BRANCH" FETCH_HEAD
@@ -52,7 +53,7 @@ else
   BRANCH=${BRANCH:-main}
   say "Getting the code ($BRANCH)"
   git clone -q --depth 1 --filter=blob:none --sparse --branch "$BRANCH" "$REPO" src
-  git -C src sparse-checkout set backend deploy
+  git -C src sparse-checkout set backend deploy relay web_public/pub
 fi
 echo "At $(git -C src log -1 --format='%h %s')"
 cp src/deploy/behind-nginx/docker-compose.yml docker-compose.yml

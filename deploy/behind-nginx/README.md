@@ -25,7 +25,7 @@ internet ──443──▶ chat-nest-nginx ──(network chat-nest-backend_def
 |---|---|
 | `/opt/cricket-app/.env` | settings and secrets (mode 600, made by install.sh) |
 | `/opt/cricket-app/docker-compose.yml` | copied from here by install.sh |
-| `/opt/cricket-app/src/` | the repository (only `backend/` and `deploy/`) |
+| `/opt/cricket-app/src/` | the repository (only `backend/`, `deploy/`, `relay/` and `web_public/pub/`) |
 | `/var/backups/cricket/` | nightly backups, 14 days |
 
 ## First install

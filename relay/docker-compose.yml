@@ -87,6 +87,10 @@ services:
     logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
 
 networks:
+  # The web proxy's network: Caddy's global-proxy, or on a server whose front
+  # door is nginx, that container's network (PROXY_NETWORK in .env, e.g.
+  # chat-nest-backend_default on pingcrood-server).
   global-proxy:
     external: true
+    name: ${PROXY_NETWORK:-global-proxy}
   relay: {}
