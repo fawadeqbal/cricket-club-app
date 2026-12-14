@@ -6,7 +6,10 @@ import {
   type PushOutcome,
 } from './fcm.client.js';
 import type { LiveEvent } from './live-event.js';
-import { type Follower, LiveFollowRepository } from './live-follow.repository.js';
+import {
+  type Follower,
+  LiveFollowRepository,
+} from './live-follow.repository.js';
 import {
   type NotificationRow,
   NotificationsRepository,
@@ -180,7 +183,9 @@ export class PushService {
     live: LivePush,
     to: readonly Follower[],
   ): Promise<{ sent: number; removed: number }> {
-    const phones = to.filter((x) => x.platform === 'android').map((x) => x.token);
+    const phones = to
+      .filter((x) => x.platform === 'android')
+      .map((x) => x.token);
     const webs = to.filter((x) => x.platform === 'web').map((x) => x.token);
     const gone: string[] = [];
     let sent = 0;
@@ -206,7 +211,9 @@ export class PushService {
       }
     }
 
-    const topic = `live${live.code}`.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+    const topic = `live${live.code}`
+      .replace(/[^A-Za-z0-9_-]/g, '')
+      .slice(0, 32);
     await eachLimited(webs, 20, async (endpoint) => {
       try {
         count(

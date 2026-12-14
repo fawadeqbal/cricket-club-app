@@ -42,7 +42,9 @@ describe('notifications: alerts from club events, and the sweep', () => {
     // No Firebase: alerts are written, nothing is pushed.
     t = await createTestApp({
       configure: (b) =>
-        b.overrideProvider(FcmClient).useValue({ configured: false, send: vi.fn() }),
+        b
+          .overrideProvider(FcmClient)
+          .useValue({ configured: false, send: vi.fn() }),
     });
   });
   afterAll(() => t.close());
@@ -69,7 +71,10 @@ describe('notifications: alerts from club events, and the sweep', () => {
   }
 
   async function urdu(user: TestUser) {
-    await t.db.update(profiles).set({ language: 'ur' }).where(eq(profiles.id, user.id));
+    await t.db
+      .update(profiles)
+      .set({ language: 'ur' })
+      .where(eq(profiles.id, user.id));
   }
 
   /**
@@ -180,7 +185,10 @@ describe('notifications: alerts from club events, and the sweep', () => {
       const { club, owner, admin, treasurer, ali, aliMember } = await lions();
       const plain = await createUser(t);
       await addMember(t, club.id, 'member', plain, 'Plain');
-      const tx = await moneyIn(club.id, { memberId: aliMember.id, createdBy: owner.id });
+      const tx = await moneyIn(club.id, {
+        memberId: aliMember.id,
+        createdBy: owner.id,
+      });
 
       expect(await inbox(owner, 'payment')).toHaveLength(0);
       expect(await inbox(plain)).toHaveLength(0);
@@ -238,10 +246,19 @@ describe('notifications: alerts from club events, and the sweep', () => {
   });
 
   describe('matches', () => {
-    async function match(clubId: string, over: Partial<typeof matches.$inferInsert> = {}) {
+    async function match(
+      clubId: string,
+      over: Partial<typeof matches.$inferInsert> = {},
+    ) {
       const [m] = await t.db
         .insert(matches)
-        .values({ clubId, teamA: 'Lions', teamB: 'Tigers', status: 'upcoming', ...over })
+        .values({
+          clubId,
+          teamA: 'Lions',
+          teamB: 'Tigers',
+          status: 'upcoming',
+          ...over,
+        })
         .returning();
       return m!;
     }
@@ -261,8 +278,14 @@ describe('notifications: alerts from club events, and the sweep', () => {
 
     it('a match goes live, then finishes: the club hears once each, not the scorer', async () => {
       const { club, owner, treasurer, ali } = await lions();
-      const m = await match(club.id, { scorerId: ali.id, startsAt: new Date() });
-      await t.db.update(matches).set({ status: 'live' }).where(eq(matches.id, m.id));
+      const m = await match(club.id, {
+        scorerId: ali.id,
+        startsAt: new Date(),
+      });
+      await t.db
+        .update(matches)
+        .set({ status: 'live' })
+        .where(eq(matches.id, m.id));
       await emit('match.changed', changed(m, {}));
       await emit('match.changed', changed(m, { previousStatus: 'live' }));
       const live = await inbox(owner, 'match_live');
@@ -273,7 +296,9 @@ describe('notifications: alerts from club events, and the sweep', () => {
         link: `match:${m.id}`,
       });
       expect(await inbox(ali, 'match_live')).toHaveLength(0);
-      expect((await inbox(treasurer, 'match_live'))[0]!.title).toBe('Lions vs Tigers لائیو ہے');
+      expect((await inbox(treasurer, 'match_live'))[0]!.title).toBe(
+        'Lions vs Tigers لائیو ہے',
+      );
 
       await t.db
         .update(matches)
@@ -314,7 +339,10 @@ describe('notifications: alerts from club events, and the sweep', () => {
     it('a result filled in later on a completed match goes out', async () => {
       const { club, owner } = await lions();
       const m = await match(club.id, { status: 'completed' });
-      await emit('match.changed', changed(m, { status: 'completed', previousStatus: 'completed' }));
+      await emit(
+        'match.changed',
+        changed(m, { status: 'completed', previousStatus: 'completed' }),
+      );
       expect(await inbox(owner)).toHaveLength(0);
       await emit(
         'match.changed',
@@ -325,20 +353,32 @@ describe('notifications: alerts from club events, and the sweep', () => {
           previousResult: '',
         }),
       );
-      expect((await inbox(owner, 'match_result'))[0]!.title).toBe('Tigers won by 4 wickets');
+      expect((await inbox(owner, 'match_result'))[0]!.title).toBe(
+        'Tigers won by 4 wickets',
+      );
     });
 
     it('no live alert for a match scored elsewhere, and nothing for a match over two days old', async () => {
       const { club, owner } = await lions();
-      const elsewhere = await match(club.id, { scoredByUs: false, status: 'live' });
-      await emit('match.changed', changed(elsewhere, { created: true, previousStatus: null }));
+      const elsewhere = await match(club.id, {
+        scoredByUs: false,
+        status: 'live',
+      });
+      await emit(
+        'match.changed',
+        changed(elsewhere, { created: true, previousStatus: null }),
+      );
       const old = await match(club.id, {
         startsAt: new Date(Date.now() - 3 * DAY),
         status: 'completed',
       });
       await emit(
         'match.changed',
-        changed(old, { status: 'completed', previousStatus: 'live', result: 'Lions won' }),
+        changed(old, {
+          status: 'completed',
+          previousStatus: 'live',
+          result: 'Lions won',
+        }),
       );
       expect(await inbox(owner)).toHaveLength(0);
     });
@@ -364,7 +404,9 @@ describe('notifications: alerts from club events, and the sweep', () => {
         clubId: club.id,
         data: { plan: 'free' },
       });
-      expect((await inbox(treasurer, 'plan_changed'))[0]!.title).toBe('آپ کا کلب Free پلان پر ہے');
+      expect((await inbox(treasurer, 'plan_changed'))[0]!.title).toBe(
+        'آپ کا کلب Free پلان پر ہے',
+      );
       expect(await inbox(ali)).toHaveLength(0);
       expect(await inbox(outsider)).toHaveLength(0);
 
@@ -385,25 +427,45 @@ describe('notifications: alerts from club events, and the sweep', () => {
         .select()
         .from(notifications)
         .where(
-          and(eq(notifications.userId, owner.id), eq(notifications.title, 'Your club is on Pro')),
+          and(
+            eq(notifications.userId, owner.id),
+            eq(notifications.title, 'Your club is on Pro'),
+          ),
         );
-      expect(pro!.body).toBe('Pro until 8 Jan 2027. Live streaming, reports and stats are on.');
+      expect(pro!.body).toBe(
+        'Pro until 8 Jan 2027. Live streaming, reports and stats are on.',
+      );
       expect(pro!.data).toEqual({ plan: 'pro' });
     });
 
     it('more trial days are announced with the new end date; other billing events say nothing', async () => {
       const owner = await createUser(t);
       const ends = new Date(Date.now() + 17 * DAY);
-      const club = await createClub(t, owner, { name: 'Faisalabad Falcons', trialEndsAt: ends });
+      const club = await createClub(t, owner, {
+        name: 'Faisalabad Falcons',
+        trialEndsAt: ends,
+      });
       const e = {
         clubId: club.id,
         amountPkr: 0,
         note: '',
         actor: null,
       };
-      await emit('billing.event.created', { ...e, billingEventId: randomUUID(), kind: 'trial_extended' });
-      await emit('billing.event.created', { ...e, billingEventId: randomUUID(), kind: 'payment' });
-      await emit('billing.event.created', { ...e, billingEventId: randomUUID(), kind: 'manual_grant' });
+      await emit('billing.event.created', {
+        ...e,
+        billingEventId: randomUUID(),
+        kind: 'trial_extended',
+      });
+      await emit('billing.event.created', {
+        ...e,
+        billingEventId: randomUUID(),
+        kind: 'payment',
+      });
+      await emit('billing.event.created', {
+        ...e,
+        billingEventId: randomUUID(),
+        kind: 'manual_grant',
+      });
       const got = await inbox(owner);
       expect(got).toHaveLength(1);
       expect(got[0]).toMatchObject({
@@ -520,7 +582,10 @@ describe('notifications: alerts from club events, and the sweep', () => {
         'Karachi Kings is paused | Unpaid dues. Contact support to turn it back on.',
         'Karachi Kings is active again | Everything is back on.',
       ]);
-      expect(got.map((n) => n.data)).toEqual([{ status: 'suspended' }, { status: 'active' }]);
+      expect(got.map((n) => n.data)).toEqual([
+        { status: 'suspended' },
+        { status: 'active' },
+      ]);
       expect(await inbox(plain)).toHaveLength(0);
     });
 
@@ -539,7 +604,10 @@ describe('notifications: alerts from club events, and the sweep', () => {
       };
       await emit('club.referred', referred);
       await emit('club.referred', referred);
-      await emit('club.referred', { ...referred, previousReferredBy: lionsClub.id });
+      await emit('club.referred', {
+        ...referred,
+        previousReferredBy: lionsClub.id,
+      });
       const used = await inbox(owner, 'invite_used');
       expect(used).toHaveLength(1);
       expect(used[0]).toMatchObject({
@@ -561,8 +629,14 @@ describe('notifications: alerts from club events, and the sweep', () => {
           proUntil: new Date(Date.now() + 60 * DAY),
         })
         .returning();
-      await emit('billing.referral.rewarded', { rewardId: reward!.id, clubId: lionsClub.id });
-      await emit('billing.referral.rewarded', { rewardId: reward!.id, clubId: lionsClub.id });
+      await emit('billing.referral.rewarded', {
+        rewardId: reward!.id,
+        clubId: lionsClub.id,
+      });
+      await emit('billing.referral.rewarded', {
+        rewardId: reward!.id,
+        clubId: lionsClub.id,
+      });
       const got = await inbox(owner, 'pro_reward');
       expect(got).toHaveLength(1);
       expect(got[0]).toMatchObject({
@@ -570,7 +644,9 @@ describe('notifications: alerts from club events, and the sweep', () => {
         body: 'Multan Sultans joined Pro with your invite code.',
         link: 'invite',
       });
-      expect((await inbox(treasurer, 'pro_reward'))[0]!.title).toBe('30 دن کا مفت Pro شامل');
+      expect((await inbox(treasurer, 'pro_reward'))[0]!.title).toBe(
+        '30 دن کا مفت Pro شامل',
+      );
     });
   });
 
@@ -588,12 +664,32 @@ describe('notifications: alerts from club events, and the sweep', () => {
           .values({ clubId: club.id, teamA: 'Lions', teamB: 'Eagles', ...over })
           .returning()
           .then((r) => r[0]!);
-      const soon = await add({ startsAt: new Date(now.getTime() + 58 * MINUTE), venue: 'Model Town' });
-      const tomorrow = await add({ teamB: 'Hawks', startsAt: new Date(now.getTime() + 24 * HOUR) });
-      await add({ teamB: 'Later', startsAt: new Date(now.getTime() + 26 * HOUR) });
-      await add({ teamB: 'Between', startsAt: new Date(now.getTime() + 3 * HOUR) });
-      await add({ teamB: 'Undated', startsAt: new Date(now.getTime() + 58 * MINUTE), details: { no_date: '1' } });
-      await add({ teamB: 'Started', status: 'live', startsAt: new Date(now.getTime() + 58 * MINUTE) });
+      const soon = await add({
+        startsAt: new Date(now.getTime() + 58 * MINUTE),
+        venue: 'Model Town',
+      });
+      const tomorrow = await add({
+        teamB: 'Hawks',
+        startsAt: new Date(now.getTime() + 24 * HOUR),
+      });
+      await add({
+        teamB: 'Later',
+        startsAt: new Date(now.getTime() + 26 * HOUR),
+      });
+      await add({
+        teamB: 'Between',
+        startsAt: new Date(now.getTime() + 3 * HOUR),
+      });
+      await add({
+        teamB: 'Undated',
+        startsAt: new Date(now.getTime() + 58 * MINUTE),
+        details: { no_date: '1' },
+      });
+      await add({
+        teamB: 'Started',
+        status: 'live',
+        startsAt: new Date(now.getTime() + 58 * MINUTE),
+      });
 
       await sweep(now);
       await sweep(new Date(now.getTime() + 5 * MINUTE));
@@ -610,9 +706,9 @@ describe('notifications: alerts from club events, and the sweep', () => {
         link: `match:${soon.id}`,
         data: {},
       });
-      expect(
-        reminders.find((n) => n.title.includes('tomorrow'))!.body,
-      ).toBe('Are you playing? Tap to say yes or no.');
+      expect(reminders.find((n) => n.title.includes('tomorrow'))!.body).toBe(
+        'Are you playing? Tap to say yes or no.',
+      );
       const toAli = await inbox(ali, 'match_reminder');
       expect(toAli.map((n) => n.title).sort()).toEqual([
         'Lions vs Eagles ایک گھنٹے میں شروع',
@@ -668,26 +764,46 @@ describe('notifications: alerts from club events, and the sweep', () => {
 
       // 23:00 in Pakistan: nothing about billing at night.
       await sweep(new Date('2031-05-10T18:00:00Z'));
-      for (const c of [day7, day1, ended, trial]) expect(await inbox(c.owner)).toHaveLength(0);
+      for (const c of [day7, day1, ended, trial])
+        expect(await inbox(c.owner)).toHaveLength(0);
 
       const noon = new Date('2031-05-10T07:00:00Z'); // 12:00 in Pakistan
       await sweep(noon);
       await sweep(new Date(noon.getTime() + 5 * MINUTE));
       await t.settle();
-      expect((await inbox(day7.owner)).map((n) => [n.kind, n.title, n.link])).toEqual([
-        ['pro_ending', 'Pro ends in 7 days', 'pro'],
+      expect(
+        (await inbox(day7.owner)).map((n) => [n.kind, n.title, n.link]),
+      ).toEqual([['pro_ending', 'Pro ends in 7 days', 'pro']]);
+      expect(
+        (await inbox(day1.owner)).map((n) => [n.kind, n.title, n.body]),
+      ).toEqual([
+        [
+          'pro_ending',
+          'Pro ends tomorrow',
+          'Renew now and keep every day you have left.',
+        ],
       ]);
-      expect((await inbox(day1.owner)).map((n) => [n.kind, n.title, n.body])).toEqual([
-        ['pro_ending', 'Pro ends tomorrow', 'Renew now and keep every day you have left.'],
+      expect(
+        (await inbox(ended.owner)).map((n) => [n.kind, n.title, n.body]),
+      ).toEqual([
+        [
+          'pro_expired',
+          'Pro has ended',
+          'Your data is safe. Renew to turn Pro features back on.',
+        ],
       ]);
-      expect((await inbox(ended.owner)).map((n) => [n.kind, n.title, n.body])).toEqual([
-        ['pro_expired', 'Pro has ended', 'Your data is safe. Renew to turn Pro features back on.'],
-      ]);
-      expect((await inbox(trial.owner)).map((n) => [n.kind, n.title, n.body])).toEqual([
-        ['trial_ending', 'Your Pro trial ends in 2 days', 'Keep live streaming, reports and stats.'],
+      expect(
+        (await inbox(trial.owner)).map((n) => [n.kind, n.title, n.body]),
+      ).toEqual([
+        [
+          'trial_ending',
+          'Your Pro trial ends in 2 days',
+          'Keep live streaming, reports and stats.',
+        ],
       ]);
       expect(await inbox(proOnTrial.owner)).toHaveLength(0);
-      for (const c of [day7, day1, ended, trial]) expect(await inbox(c.plain)).toHaveLength(0);
+      for (const c of [day7, day1, ended, trial])
+        expect(await inbox(c.plain)).toHaveLength(0);
 
       const keys = await t.db
         .select()
@@ -711,9 +827,9 @@ describe('notifications: alerts from club events, and the sweep', () => {
         .returning();
       await expect(t.get(NotificationsJobs).sweep()).resolves.toBe(true);
       await t.settle();
-      expect((await inbox(owner, 'match_reminder')).map((n) => n.link)).toEqual([
-        `match:${m!.id}`,
-      ]);
+      expect((await inbox(owner, 'match_reminder')).map((n) => n.link)).toEqual(
+        [`match:${m!.id}`],
+      );
 
       await t.db.insert(notifySent).values([
         { key: 'old-key', at: new Date(Date.now() - 121 * DAY) },

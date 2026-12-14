@@ -46,10 +46,18 @@ describe('notifications: inbox, settings, phones, push (legacy notifications mig
   });
 
   /** A row straight into the table, without the event (no push run). */
-  async function row(user: TestUser, over: Partial<typeof notifications.$inferInsert> = {}) {
+  async function row(
+    user: TestUser,
+    over: Partial<typeof notifications.$inferInsert> = {},
+  ) {
     const [r] = await t.db
       .insert(notifications)
-      .values({ userId: user.id, kind: 'payment', title: 'Ali paid Rs 1,000', ...over })
+      .values({
+        userId: user.id,
+        kind: 'payment',
+        title: 'Ali paid Rs 1,000',
+        ...over,
+      })
       .returning();
     return r!;
   }
@@ -66,7 +74,8 @@ describe('notifications: inbox, settings, phones, push (legacy notifications mig
     it('a person sees only their own alerts, newest first, page by page', async () => {
       const ali = await createUser(t);
       const other = await createUser(t);
-      for (let i = 0; i < 5; i++) await row(ali, { title: `n${i}`, link: `entry:${i}` });
+      for (let i = 0; i < 5; i++)
+        await row(ali, { title: `n${i}`, link: `entry:${i}` });
       await row(other, { title: 'not yours' });
 
       const first = await t.http
@@ -149,8 +158,13 @@ describe('notifications: inbox, settings, phones, push (legacy notifications mig
         .set(u.auth)
         .send({ ids: [b.id, theirs.id] })
         .expect(200, { marked: 1 });
-      const list = await t.http.get('/v1/notifications').set(u.auth).expect(200);
-      const unread = list.body.items.filter((n: { readAt: unknown }) => !n.readAt);
+      const list = await t.http
+        .get('/v1/notifications')
+        .set(u.auth)
+        .expect(200);
+      const unread = list.body.items.filter(
+        (n: { readAt: unknown }) => !n.readAt,
+      );
       expect(unread.map((n: { id: string }) => n.id)).toEqual([b.id]);
 
       await t.http
@@ -169,8 +183,14 @@ describe('notifications: inbox, settings, phones, push (legacy notifications mig
         .delete(`/v1/notifications/${theirs.id}`)
         .set(u.auth)
         .expect(404);
-      await t.http.delete(`/v1/notifications/${mine.id}`).set(u.auth).expect(204);
-      await t.http.delete(`/v1/notifications/${mine.id}`).set(u.auth).expect(404);
+      await t.http
+        .delete(`/v1/notifications/${mine.id}`)
+        .set(u.auth)
+        .expect(204);
+      await t.http
+        .delete(`/v1/notifications/${mine.id}`)
+        .set(u.auth)
+        .expect(404);
       const left = await t.db
         .select()
         .from(notifications)
@@ -207,7 +227,10 @@ describe('notifications: inbox, settings, phones, push (legacy notifications mig
         .set(u.auth)
         .send({ muted: ['news', 'money'] })
         .expect(200);
-      const now = await t.http.get('/v1/notification-prefs').set(u.auth).expect(200);
+      const now = await t.http
+        .get('/v1/notification-prefs')
+        .set(u.auth)
+        .expect(200);
       expect(now.body).toMatchObject({
         muted: ['news', 'money'],
         quiet: false,
@@ -277,7 +300,7 @@ describe('notifications: inbox, settings, phones, push (legacy notifications mig
         .expect((r) => expect(r.body).toEqual([]));
     });
 
-    it("unregisters only your own token (sign-out), and refuses an empty token", async () => {
+    it('unregisters only your own token (sign-out), and refuses an empty token', async () => {
       const a = await createUser(t);
       const b = await createUser(t);
       await t.http
@@ -360,8 +383,17 @@ describe('notifications: inbox, settings, phones, push (legacy notifications mig
       });
       const old = fcm.sent.find((m) => m.token === `${u.id}-old`)!;
       expect(old).toMatchObject({
-        notification: { title: 'Lions vs Tigers is live', body: 'Follow it ball by ball.' },
-        data: { id, kind: 'match_live', link: 'match:abc', club: '', group: 'live' },
+        notification: {
+          title: 'Lions vs Tigers is live',
+          body: 'Follow it ball by ball.',
+        },
+        data: {
+          id,
+          kind: 'match_live',
+          link: 'match:abc',
+          club: '',
+          group: 'live',
+        },
         android: {
           priority: 'HIGH',
           collapse_key: 'match:abc',
@@ -374,7 +406,10 @@ describe('notifications: inbox, settings, phones, push (legacy notifications mig
           },
         },
       });
-      const [r] = await t.db.select().from(notifications).where(eq(notifications.id, id!));
+      const [r] = await t.db
+        .select()
+        .from(notifications)
+        .where(eq(notifications.id, id!));
       expect(r!.pushedAt).not.toBeNull();
       publish.mockRestore();
     });
@@ -388,17 +423,33 @@ describe('notifications: inbox, settings, phones, push (legacy notifications mig
       await phone(u, `${u.id}-b`);
       fcm.outcomes.set(`${u.id}-b`, 'gone');
       const notify = t.get(NotifyService);
-      const news = await notify.send({ userId: u.id, kind: 'announcement', title: 'News' });
-      const money = await notify.send({ userId: u.id, kind: 'payment', title: 'Paid' });
+      const news = await notify.send({
+        userId: u.id,
+        kind: 'announcement',
+        title: 'News',
+      });
+      const money = await notify.send({
+        userId: u.id,
+        kind: 'payment',
+        title: 'Paid',
+      });
       await t.settle();
       expect(fcm.sent.filter((m) => m.data?.id === news)).toHaveLength(0);
-      expect(fcm.sent.filter((m) => m.data?.id === money).map((m) => m.token).sort()).toEqual([
-        `${u.id}-a`,
-        `${u.id}-b`,
-      ]);
-      const left = await t.db.select().from(pushTokens).where(eq(pushTokens.userId, u.id));
+      expect(
+        fcm.sent
+          .filter((m) => m.data?.id === money)
+          .map((m) => m.token)
+          .sort(),
+      ).toEqual([`${u.id}-a`, `${u.id}-b`]);
+      const left = await t.db
+        .select()
+        .from(pushTokens)
+        .where(eq(pushTokens.userId, u.id));
       expect(left.map((x) => x.token)).toEqual([`${u.id}-a`]);
-      const rows = await t.db.select().from(notifications).where(inArray(notifications.id, [news!, money!]));
+      const rows = await t.db
+        .select()
+        .from(notifications)
+        .where(inArray(notifications.id, [news!, money!]));
       expect(rows.every((x) => x.pushedAt !== null)).toBe(true);
     });
 
@@ -409,14 +460,20 @@ describe('notifications: inbox, settings, phones, push (legacy notifications mig
       const push = t.get(PushService);
       // 01:00 in Pakistan, default quiet hours 23:00-07:00.
       await push.pushNotifications([n.id], new Date('2027-01-08T20:00:00Z'));
-      expect(fcm.sent.at(-1)!.data).toMatchObject({ channel: 'quiet', group: 'money' });
+      expect(fcm.sent.at(-1)!.data).toMatchObject({
+        channel: 'quiet',
+        group: 'money',
+      });
       await push.pushNotifications([n.id], new Date('2027-01-08T20:00:00Z'));
       expect(fcm.sent).toHaveLength(1);
 
       const m = await row(u, { kind: 'member_joined' });
       // 15:00 in Pakistan.
       await push.pushNotifications([m.id], new Date('2027-01-08T10:00:00Z'));
-      expect(fcm.sent.at(-1)!.data).toMatchObject({ channel: 'club', group: 'club' });
+      expect(fcm.sent.at(-1)!.data).toMatchObject({
+        channel: 'club',
+        group: 'club',
+      });
     });
 
     it('without Firebase set up nothing is pushed and the row stays unpushed, but the app still hears', async () => {
@@ -428,9 +485,18 @@ describe('notifications: inbox, settings, phones, push (legacy notifications mig
         notificationIds: [(await row(u)).id],
       });
       await t.settle();
-      expect(fcm.send).not.toHaveBeenCalledWith(expect.objectContaining({ token: `${u.id}-x` }));
-      expect(publish).toHaveBeenCalledWith(`user:${u.id}`, 'notification.created', expect.anything());
-      const [r] = await t.db.select().from(notifications).where(eq(notifications.userId, u.id));
+      expect(fcm.send).not.toHaveBeenCalledWith(
+        expect.objectContaining({ token: `${u.id}-x` }),
+      );
+      expect(publish).toHaveBeenCalledWith(
+        `user:${u.id}`,
+        'notification.created',
+        expect.anything(),
+      );
+      const [r] = await t.db
+        .select()
+        .from(notifications)
+        .where(eq(notifications.userId, u.id));
       expect(r!.pushedAt).toBeNull();
       publish.mockRestore();
     });

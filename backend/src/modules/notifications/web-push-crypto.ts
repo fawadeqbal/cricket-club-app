@@ -25,10 +25,7 @@ const hmac = (key: Buffer, data: Buffer): Buffer =>
 /** HKDF-SHA-256 for one block of output (all Web Push needs). */
 function hkdf(salt: Buffer, ikm: Buffer, info: Buffer, length: number): Buffer {
   const prk = hmac(salt, ikm);
-  return hmac(prk, Buffer.concat([info, Buffer.from([1])])).subarray(
-    0,
-    length,
-  );
+  return hmac(prk, Buffer.concat([info, Buffer.from([1])])).subarray(0, length);
 }
 
 /** A VAPID key pair as the database keeps it (notify_private.config). */
@@ -116,7 +113,8 @@ export function encryptPushPayload(
   auth: string,
   opts: EncryptOptions = {},
 ): Buffer {
-  const data = typeof plaintext === 'string' ? Buffer.from(plaintext) : plaintext;
+  const data =
+    typeof plaintext === 'string' ? Buffer.from(plaintext) : plaintext;
   const uaPublic = Buffer.from(p256dh, 'base64url');
   const authSecret = Buffer.from(auth, 'base64url');
   const salt = opts.salt ?? randomBytes(16);
@@ -142,12 +140,7 @@ export function encryptPushPayload(
   ]);
   const ikm = hkdf(authSecret, ecdhSecret, keyInfo, 32);
   // RFC 8188: content key and nonce.
-  const cek = hkdf(
-    salt,
-    ikm,
-    Buffer.from('Content-Encoding: aes128gcm\0'),
-    16,
-  );
+  const cek = hkdf(salt, ikm, Buffer.from('Content-Encoding: aes128gcm\0'), 16);
   const nonce = hkdf(salt, ikm, Buffer.from('Content-Encoding: nonce\0'), 12);
 
   const cipher = createCipheriv('aes-128-gcm', cek, nonce);

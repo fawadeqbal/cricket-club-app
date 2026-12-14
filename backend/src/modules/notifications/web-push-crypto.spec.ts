@@ -26,8 +26,7 @@ const RFC = {
     'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',
   salt: 'DGv6ra1nlYgDCS1FRnbzlw',
   auth: 'BTBZMqHH6r4Tts7J_aSIgg',
-  body:
-    'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN',
+  body: 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN',
 };
 
 const hmac = (k: Buffer, d: Buffer) =>
@@ -57,7 +56,10 @@ function decrypt(body: Buffer, uaPrivate: Buffer, auth: Buffer): string {
   const nonce = hkdf(salt, ikm, 'Content-Encoding: nonce\0', 12);
   const d = createDecipheriv('aes-128-gcm', cek, nonce);
   d.setAuthTag(ct.subarray(ct.length - 16));
-  const plain = Buffer.concat([d.update(ct.subarray(0, ct.length - 16)), d.final()]);
+  const plain = Buffer.concat([
+    d.update(ct.subarray(0, ct.length - 16)),
+    d.final(),
+  ]);
   const end = plain.lastIndexOf(2);
   return plain.subarray(0, end).toString();
 }
@@ -91,9 +93,7 @@ describe('web push encryption (RFC 8291)', () => {
 
   it('refuses bad subscription keys and messages too long for one record', () => {
     expect(() => encryptPushPayload('x', 'AAAA', RFC.auth)).toThrow(/p256dh/);
-    expect(() => encryptPushPayload('x', RFC.uaPublic, 'AAAA')).toThrow(
-      /auth/,
-    );
+    expect(() => encryptPushPayload('x', RFC.uaPublic, 'AAAA')).toThrow(/auth/);
     expect(() =>
       encryptPushPayload('x'.repeat(5000), RFC.uaPublic, RFC.auth),
     ).toThrow(/too long/);
@@ -104,7 +104,10 @@ describe('VAPID (RFC 8292)', () => {
   it('makes a key pair in the stored format and signs an ES256 token the push service can check', () => {
     const pair = generateVapidPair();
     expect(b(pair.publicKey)).toHaveLength(65);
-    expect(JSON.parse(pair.privateJwk)).toMatchObject({ kty: 'EC', crv: 'P-256' });
+    expect(JSON.parse(pair.privateJwk)).toMatchObject({
+      kty: 'EC',
+      crv: 'P-256',
+    });
     const key = vapidPrivateKey(pair.privateJwk);
     expect(publicKeyOf(key)).toBe(pair.publicKey);
 
@@ -117,7 +120,10 @@ describe('VAPID (RFC 8292)', () => {
     );
     const m = /^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=(.+)$/.exec(header)!;
     expect(m[4]).toBe(pair.publicKey);
-    expect(JSON.parse(b(m[1]!).toString())).toEqual({ typ: 'JWT', alg: 'ES256' });
+    expect(JSON.parse(b(m[1]!).toString())).toEqual({
+      typ: 'JWT',
+      alg: 'ES256',
+    });
     expect(JSON.parse(b(m[2]!).toString())).toEqual({
       aud: 'https://fcm.googleapis.com',
       exp: 1_800_000_000 + 12 * 3600,

@@ -122,7 +122,7 @@ export class FollowMatchDto {
   @IsOptional()
   @IsString()
   @MaxLength(20)
-  platform?: string;
+  platform?: string | null;
 }
 
 export class UnfollowMatchDto {

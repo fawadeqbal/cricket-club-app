@@ -24,7 +24,11 @@ describe('WebPushClient (ported from push-send)', () => {
     const web = new WebPushClient(vapid, config);
     const endpoint = 'https://fcm.googleapis.com/fcm/send/abc123:xyz';
     expect(
-      await web.send(endpoint, { ttl: 300, urgency: 'high', topic: 'livea1b2c3d4' }),
+      await web.send(endpoint, {
+        ttl: 300,
+        urgency: 'high',
+        topic: 'livea1b2c3d4',
+      }),
     ).toBe('ok');
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(endpoint);
@@ -72,7 +76,9 @@ describe('WebPushClient (ported from push-send)', () => {
     expect(await web.send(ep, { ttl: 1 })).toBe('gone');
     expect(await web.send(ep, { ttl: 1 })).toBe('gone');
     expect(await web.send(ep, { ttl: 1 })).toBe('error');
-    expect(await web.send('https://evil.example/hook', { ttl: 1 })).toBe('gone');
+    expect(await web.send('https://evil.example/hook', { ttl: 1 })).toBe(
+      'gone',
+    );
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 });

@@ -18,15 +18,9 @@ describe('alert text helpers (legacy notify_private)', () => {
 
   it('pk_time: Pakistan clock time, marked left-to-right', () => {
     expect(pkTime(new Date('2027-01-08T10:00:00Z'))).toBe('‎3:00 PM‎');
-    expect(pkTime(new Date('2027-01-07T19:05:00Z'))).toBe(
-      '‎12:05 AM‎',
-    );
-    expect(pkTime(new Date('2027-01-08T07:30:00Z'))).toBe(
-      '‎12:30 PM‎',
-    );
-    expect(pkTime(new Date('2027-01-08T05:09:00Z'))).toBe(
-      '‎10:09 AM‎',
-    );
+    expect(pkTime(new Date('2027-01-07T19:05:00Z'))).toBe('‎12:05 AM‎');
+    expect(pkTime(new Date('2027-01-08T07:30:00Z'))).toBe('‎12:30 PM‎');
+    expect(pkTime(new Date('2027-01-08T05:09:00Z'))).toBe('‎10:09 AM‎');
   });
 
   it('day: the date in Pakistan', () => {
@@ -42,10 +36,12 @@ describe('alert text helpers (legacy notify_private)', () => {
   });
 
   it('web_push_ok: browsers push services only', () => {
-    expect(webPushOk('https://fcm.googleapis.com/fcm/send/abc123:xyz')).toBe(true);
-    expect(webPushOk('https://updates.push.services.mozilla.com/wpush/v2/x')).toBe(
+    expect(webPushOk('https://fcm.googleapis.com/fcm/send/abc123:xyz')).toBe(
       true,
     );
+    expect(
+      webPushOk('https://updates.push.services.mozilla.com/wpush/v2/x'),
+    ).toBe(true);
     expect(webPushOk('https://web.push.apple.com/QK0b')).toBe(true);
     expect(webPushOk('https://wns2-par02p.notify.windows.com/w/?token=1')).toBe(
       true,
@@ -58,9 +54,9 @@ describe('alert text helpers (legacy notify_private)', () => {
   });
 
   it('phone tokens: Firebase-looking, 20 characters or more', () => {
-    expect(androidTokenOk('fcmTokenAAAAAAAAAAAAAAAAAAAAAAAAAAA:APA91b-x_y')).toBe(
-      true,
-    );
+    expect(
+      androidTokenOk('fcmTokenAAAAAAAAAAAAAAAAAAAAAAAAAAA:APA91b-x_y'),
+    ).toBe(true);
     expect(androidTokenOk('short')).toBe(false);
     expect(androidTokenOk('has spaces in it, not a token at all')).toBe(false);
   });

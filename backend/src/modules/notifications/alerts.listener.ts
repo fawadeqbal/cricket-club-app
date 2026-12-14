@@ -298,7 +298,9 @@ export class AlertsListener {
 
   /** An invite reward landed: the club that invited (legacy on_reward). */
   @OnEvent('billing.referral.rewarded')
-  async onReward(e: DomainEventMap['billing.referral.rewarded']): Promise<void> {
+  async onReward(
+    e: DomainEventMap['billing.referral.rewarded'],
+  ): Promise<void> {
     const r = await this.repo.reward(e.rewardId);
     if (!r) return;
     await this.notify.toClub(

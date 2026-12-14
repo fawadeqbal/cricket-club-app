@@ -1,5 +1,9 @@
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { FcmClient, FcmUnavailableError, googleAssertion } from './fcm.client.js';
+import {
+  FcmClient,
+  FcmUnavailableError,
+  googleAssertion,
+} from './fcm.client.js';
 import type { NotificationsConfig } from './notifications.config.js';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', {

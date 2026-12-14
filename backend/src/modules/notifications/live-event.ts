@@ -16,12 +16,7 @@
  */
 
 export type LiveKind =
-  | 'start'
-  | 'ball'
-  | 'wicket'
-  | 'milestone'
-  | 'innings'
-  | 'result';
+  'start' | 'ball' | 'wicket' | 'milestone' | 'innings' | 'result';
 
 export interface LiveEvent {
   kind: LiveKind;
@@ -188,7 +183,8 @@ export function liveEvent(c: Json, o: Json): LiveEvent | null {
   } else if (cur !== undefined && (int(txt(get(cur, 'max_overs'))) ?? 0) > 0) {
     prog = int(txt(get(cur, 'balls'))) ?? 0;
     const bpo = int(txt(get(c, 'bpo')));
-    mx = int(txt(get(cur, 'max_overs')))! * (bpo === null || bpo === 0 ? 6 : bpo);
+    mx =
+      int(txt(get(cur, 'max_overs')))! * (bpo === null || bpo === 0 ? 6 : bpo);
   }
 
   let kind: LiveKind;

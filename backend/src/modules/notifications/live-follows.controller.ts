@@ -50,7 +50,8 @@ export class LiveFollowsController {
   @Public()
   @HttpCode(200)
   @ApiOperation({
-    summary: 'The matches this phone or browser follows (short codes, newest first)',
+    summary:
+      'The matches this phone or browser follows (short codes, newest first)',
   })
   async following(@Body() dto: FollowingDto): Promise<{ codes: string[] }> {
     return { codes: await this.follows.following(dto.token) };

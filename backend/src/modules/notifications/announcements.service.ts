@@ -33,9 +33,7 @@ export function annLink(a: Pick<AnnouncementRow, 'id' | 'action' | 'url'>) {
 
 /** The text, with the promo code under it (legacy notify_private.ann_body). */
 export function annBody(a: Pick<AnnouncementRow, 'body' | 'promoCode'>) {
-  return a.promoCode
-    ? `${a.body}\nCode: ${a.promoCode.toUpperCase()}`
-    : a.body;
+  return a.promoCode ? `${a.body}\nCode: ${a.promoCode.toUpperCase()}` : a.body;
 }
 
 const kindOf = (a: Pick<AnnouncementRow, 'kind'>) =>

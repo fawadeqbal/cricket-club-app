@@ -85,7 +85,8 @@ export class SweepService {
                 title: 'Pro has ended',
                 body: 'Your data is safe. Renew to turn Pro features back on.',
                 titleUr: 'Pro ختم ہو گیا',
-                bodyUr: 'آپ کا ڈیٹا محفوظ ہے۔ Pro دوبارہ چلانے کے لیے تجدید کریں۔',
+                bodyUr:
+                  'آپ کا ڈیٹا محفوظ ہے۔ Pro دوبارہ چلانے کے لیے تجدید کریں۔',
                 link: 'pro',
                 key: `proexp:${c.id}:${c.proDate}`,
               },

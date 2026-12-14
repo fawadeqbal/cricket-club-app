@@ -1,11 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import {
-  AppException,
-  Errors,
-} from '../../common/errors/app.exception.js';
+import { AppException, Errors } from '../../common/errors/app.exception.js';
 import type { DomainEventMap } from '../../infra/events/domain-events.js';
-import { androidTokenOk, codeOf, shortIdOf, webPushOk } from './format.js';
+import {
+  androidTokenOk,
+  codeOf,
+  shortIdOf,
+  sqlTrim,
+  webPushOk,
+} from './format.js';
 import { jsonEq, type LiveEvent, liveEvent } from './live-event.js';
 import { LiveFollowRepository } from './live-follow.repository.js';
 import { PushService } from './push.service.js';
@@ -44,11 +47,12 @@ export class LiveFollowService {
    * most 10 matches at once; the oldest goes. Following again refreshes it.
    */
   async follow(
-    input: { code: string; token: string; platform?: string },
+    input: { code: string; token: string; platform?: string | null },
     userId: string | null,
   ): Promise<FollowResult> {
-    const platform = input.platform ?? 'android';
-    const token = input.token.trim();
+    // Left out means the app; an explicit null is no platform (as in SQL).
+    const platform = input.platform === undefined ? 'android' : input.platform;
+    const token = sqlTrim(input.token);
     if (platform !== 'android' && platform !== 'web')
       throw Errors.badRequest(
         'Only the app or a web browser can follow a match',
@@ -77,17 +81,21 @@ export class LiveFollowService {
         { why: 'full' },
       );
     await this.repo.follow(m.id, token, platform, userId);
-    return { matchId: m.id, code: m.shortId ?? shortIdOf(m.id), status: m.status };
+    return {
+      matchId: m.id,
+      code: m.shortId ?? shortIdOf(m.id),
+      status: m.status,
+    };
   }
 
   /** Legacy unfollow_match. */
   unfollow(code: string, token: string): Promise<number> {
-    return this.repo.unfollow(codeOf(code), token.trim());
+    return this.repo.unfollow(codeOf(code), sqlTrim(token));
   }
 
   /** The matches this phone or browser follows (short codes, newest first). */
   following(token: string): Promise<string[]> {
-    return this.repo.following(token.trim());
+    return this.repo.following(sqlTrim(token));
   }
 
   /**
@@ -146,7 +154,12 @@ export class LiveFollowService {
             await this.repo.clearPending(matchId);
             return;
           }
-          await this.send(matchId, r.shortId ?? shortIdOf(matchId), r.publicCard, ev);
+          await this.send(
+            matchId,
+            r.shortId ?? shortIdOf(matchId),
+            r.publicCard,
+            ev,
+          );
           n++;
         } catch (err) {
           this.logger.warn({ err, matchId }, 'Live catch-up failed');

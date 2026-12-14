@@ -14,8 +14,7 @@ import {
  */
 @Injectable()
 export class VapidKeys {
-  private cached: Promise<{ publicKey: string; key: KeyObject }> | null =
-    null;
+  private cached: Promise<{ publicKey: string; key: KeyObject }> | null = null;
 
   constructor(private readonly repo: NotificationsRepository) {}
 

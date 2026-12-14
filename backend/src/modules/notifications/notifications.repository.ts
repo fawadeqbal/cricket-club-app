@@ -74,7 +74,9 @@ export class NotificationsRepository {
     const [r] = await this.db
       .select({ n: sql<number>`count(*)::int` })
       .from(notifications)
-      .where(and(eq(notifications.userId, userId), isNull(notifications.readAt)));
+      .where(
+        and(eq(notifications.userId, userId), isNull(notifications.readAt)),
+      );
     return r?.n ?? 0;
   }
 
