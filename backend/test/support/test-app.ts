@@ -11,6 +11,7 @@ import request from 'supertest';
 import type TestAgent from 'supertest/lib/agent.js';
 import * as schema from '../../src/database/schema/index.js';
 import type { Db } from '../../src/database/database.types.js';
+import { DomainEvents } from '../../src/infra/events/domain-events.service.js';
 import { adminUrl, databaseUrl, templateDb } from './global-setup.js';
 
 export const TEST_RELAY_SECRET = 'test-relay-secret-0123456789';
@@ -21,6 +22,8 @@ export interface TestApp {
   http: TestAgent;
   /** Direct database access for arranging data and checking results. */
   db: Db;
+  /** Waits until every domain-event listener has finished (notifications, pushes, ...). */
+  settle(): Promise<void>;
   /** Resolve any provider: `t.get(MailService)`. */
   get<T>(token: (new (...args: never[]) => T) | string | symbol): T;
   close(): Promise<void>;
@@ -90,6 +93,7 @@ export async function createTestApp(
     db,
     get: <T>(token: (new (...args: never[]) => T) | string | symbol): T =>
       app.get<T>(token as never),
+    settle: () => app.get(DomainEvents).idle(),
     async close() {
       await app.close();
       await pool.end();

@@ -10,6 +10,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { EventsModule } from './infra/events/events.module.js';
 import { JobsModule } from './infra/jobs/jobs.module.js';
 import { MailModule } from './infra/mail/mail.module.js';
+import { NotifyModule } from './infra/notify/notify.module.js';
 import { RealtimeModule } from './infra/realtime/realtime.module.js';
 import { StorageModule } from './infra/storage/storage.module.js';
 import { AccessGuard } from './modules/access/access.guard.js';
@@ -83,6 +84,7 @@ const jobsEnabled = !['false', '0', 'no'].includes(
     DatabaseModule,
     EventsModule,
     MailModule,
+    NotifyModule,
     StorageModule,
     JobsModule.forRoot(jobsEnabled),
     RealtimeModule,

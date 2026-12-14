@@ -21,7 +21,7 @@ src/
   config/            env.ts (every setting, validated with zod), AppConfig
   common/            errors (AppException, Errors), filters, decorators, utils, pagination
   database/          DatabaseModule (@InjectDb), schema/<area>.ts (Drizzle tables), migrate.ts
-  infra/             events (DomainEvents), mail, storage, realtime (Socket.IO), jobs (crons)
+  infra/             events (DomainEvents), notify (NotifyService), mail, storage, realtime (Socket.IO), jobs (crons)
   modules/
     access/          roles -> permissions, AccessGuard, @RequireClub/@RequirePlatform/@Public...
     auth/            sign-in (emailed code, password), sessions, refresh tokens, /me
@@ -96,6 +96,9 @@ Unique/FK/check violations from Postgres map to 409/422 automatically; still pre
 
 - `DomainEvents.emit(name, payload)` after the transaction commits; names and payloads are in
   `infra/events/domain-events.ts` (they replace the database's notify triggers). Listen with `@OnEvent(name)`.
+- In-app notifications from any area: `NotifyService.send()/toClub()/toPlatformAdmins()` (legacy
+  `notify_private.send/club`, with the once-per-key rule). Call it after your transaction commits; it fires
+  `notifications.created`, and the notifications area pushes to devices.
 - `RealtimeService.publish('match:<id>', 'ball.added', data)`; rooms `match`, `club`, `user` exist; add
   more with `registerRoom(kind, authorizer)`.
 - Crons (replacing pg_cron): `@Cron(...)` methods that call `JobRunner.exclusive(name, fn)`. Tests call the method directly.
@@ -119,7 +122,10 @@ npm test                # unit tests (src/**/*.spec.ts)
 npm run typecheck && npm run lint
 ```
 
-- e2e: `const t = await createTestApp()` in `beforeAll`, `t.close()` in `afterAll`; factories in
+- e2e: `const t = await createTestApp()` in `beforeAll`, `t.close()` in `afterAll`. `await t.settle()` waits for
+  event listeners before you check what they did. Replace outbound clients with
+  `createTestApp({ configure: (b) => b.overrideProvider(GraphClient).useValue(fake) })`; extra settings with
+  `createTestApp({ env: { ... } })`. Factories in
   `test/support/factories.ts` (`createUser`, `createClub`, `addMember`). One file per area or feature:
   `test/e2e/<area>.e2e-spec.ts` (or `<area>-<feature>.e2e-spec.ts`).
 - Port the behaviour, not the SQL: each legacy function gets tests for its rules (roles, plan limits,

@@ -9,6 +9,11 @@
  * - Payloads carry ids and the fields that changed; a listener loads anything
  *   else it needs.
  * - Add new events here; listeners use @OnEvent('<name>').
+ * - An area that needs an event only it emits and listens to can declare it
+ *   in its own `<area>.events.ts` with module augmentation:
+ *     declare module '../../infra/events/domain-events.js' {
+ *       interface DomainEventMap { 'live.studio.down': { since: string | null } }
+ *     }
  */
 export interface DomainEventMap {
   /** A person signed up (first sign-in). */
@@ -60,8 +65,18 @@ export interface DomainEventMap {
     result: string;
     previousResult: string | null;
   };
-  /** The match's public score card changed (live push to followers). Legacy on_match_card. */
-  'match.card.changed': { matchId: string; clubId: string };
+  /**
+   * The match's public score card changed (live push to followers). Legacy on_match_card:
+   * listeners diff `card` against `previousCard` to find wickets, boundaries, results.
+   */
+  'match.card.changed': {
+    matchId: string;
+    clubId: string;
+    shortId: string | null;
+    isPublic: boolean;
+    card: unknown;
+    previousCard: unknown;
+  };
 
   /** A billing event was recorded (payment, refund, grant, plan change). Legacy on_billing + admin_actions_from_billing. */
   'billing.event.created': {
@@ -81,6 +96,13 @@ export interface DomainEventMap {
   };
   /** A club earned a referral reward. Legacy on_reward. */
   'billing.referral.rewarded': { rewardId: string; clubId: string };
+
+  /** A stream destination was deleted. Legacy trigger t_forget_fb_page (facebook forgets the page). */
+  'live.destination.deleted': {
+    destinationId: string;
+    clubId: string;
+    fbPageId: string | null;
+  };
 
   /** An announcement was published. Legacy on_announcement. */
   'platform.announcement.published': { announcementId: string };
