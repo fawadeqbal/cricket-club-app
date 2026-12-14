@@ -160,6 +160,34 @@ only calls Facebook refused:
 
     docker logs --tail 50 cricket-relay-accounts
 
+## Backend: Supabase or the new API
+
+The worker, studio and accounts service talk to one backend, picked in
+`.env` by `RELAY_BACKEND`:
+
+| `RELAY_BACKEND` | What they call | Settings it needs |
+| --- | --- | --- |
+| `supabase` (the default, also when unset) | the Supabase RPCs (`relay_check`, `studio_feed`, `accounts_claim` ...) | `SUPABASE_URL`, `SUPABASE_KEY`, `RELAY_SECRET` |
+| `api` | the NestJS backend (`backend/`) at `API_URL`, under `/v1/relay/*`, with `RELAY_SECRET` sent as `x-relay-secret` | `API_URL`, `RELAY_SECRET` |
+
+Each call has the same answer from either backend (see
+`backend/docs/legacy-api-surface.md` and the `live` and `facebook` module
+READMEs for the mapping), so nothing else changes. The API must have the
+same `RELAY_SECRET` in its own environment, or every call gets 401.
+
+To switch a server to the API, add to `/opt/cricket-relay/.env`:
+
+```
+RELAY_BACKEND=api
+API_URL=https://api.example.com   # the API's address, without /v1
+```
+
+then `docker compose -f /opt/cricket-relay/docker-compose.yml up -d` to
+restart the three containers. Each logs the backend it uses when it starts
+(`backend: API (...)`). To switch back, set `RELAY_BACKEND=supabase` (or
+remove the line) and restart again. The Supabase settings can stay in
+`.env` while the API is in use.
+
 ## Install or update (on the server)
 
 ```
