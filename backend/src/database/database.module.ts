@@ -1,5 +1,6 @@
 import {
   Global,
+  Logger,
   Inject,
   Injectable,
   Module,
@@ -34,12 +35,21 @@ class PoolCloser implements OnApplicationShutdown {
     {
       provide: PG_POOL,
       inject: [AppConfig],
-      useFactory: (config: AppConfig) =>
-        new pg.Pool({
+      useFactory: (config: AppConfig) => {
+        const pool = new pg.Pool({
           connectionString: config.get('DATABASE_URL'),
           max: config.get('DATABASE_POOL_MAX'),
           application_name: 'cricket-api',
-        }),
+        });
+        // An idle connection the server drops (restart, failover) must not
+        // take the API down: the pool opens a new one when it's needed.
+        pool.on('error', (err) =>
+          new Logger('Database').warn(
+            `Idle database connection lost: ${err.message}`,
+          ),
+        );
+        return pool;
+      },
     },
     {
       provide: DB,

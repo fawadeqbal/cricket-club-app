@@ -85,6 +85,7 @@ export async function createTestApp(
   await app.init();
 
   const pool = new pg.Pool({ connectionString: databaseUrl(name), max: 3 });
+  pool.on('error', () => undefined);
   const db = drizzle(pool, { schema });
 
   return {
@@ -99,6 +100,17 @@ export async function createTestApp(
       await pool.end();
       const c = new pg.Client({ connectionString: adminUrl() });
       await c.connect();
+      // pool.end() resolves before every connection has finished closing:
+      // wait for them, so dropping the database doesn't cut one off on its
+      // way out (an unhandled "terminating connection" error in the run).
+      for (let i = 0; i < 100; i++) {
+        const { rows } = await c.query<{ n: number }>(
+          'select count(*)::int as n from pg_stat_activity where datname = $1',
+          [name],
+        );
+        if (!rows[0]!.n) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
       await c.query(`drop database if exists ${name} with (force)`);
       await c.end();
     },
