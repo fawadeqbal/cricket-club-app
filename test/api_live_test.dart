@@ -265,4 +265,22 @@ void main() {
     expect(await c.fileBytes(path), isNotEmpty);
     expect((await c.close(r)).closed, isTrue);
   }, skip: skip);
+
+  test('the switch and the sign-in exchange', () async {
+    final sb = Platform.environment['API_TEST_SUPABASE_TOKEN'] ?? '';
+    final settings = Keys.snake(await ApiClient.instance.get('/settings', auth: false));
+    expect(settings['backend'], isNotNull);
+    await Env.saveRemote('moving', 'https://api.example.com');
+    expect(await Env.remoteApiUrl(), isNull, reason: 'moving keeps Supabase');
+    await Env.saveRemote('api', 'https://api.example.com');
+    expect(await Env.remoteApiUrl(), 'https://api.example.com');
+    await Env.saveRemote('', '');
+    expect(await Env.remoteApiUrl(), 'https://api.example.com', reason: 'a server without the switch changes nothing');
+    if (sb.isEmpty) return;
+    final before = ApiClient.instance.current;
+    expect(await ApiAuth.exchangeSupabase('not-a-token'), isFalse);
+    expect(await ApiAuth.exchangeSupabase(sb), isTrue);
+    expect(ApiClient.instance.current!.sessionId, isNot(before?.sessionId));
+    expect((await ApiClient.instance.get('/me') as Map)['id'], ApiClient.instance.current!.userId);
+  }, skip: skip);
 }
