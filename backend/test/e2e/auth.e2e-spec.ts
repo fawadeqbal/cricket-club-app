@@ -243,4 +243,34 @@ describe('auth', () => {
     const [u] = await t.db.select().from(users).where(eq(users.id, user.id));
     expect(u?.passwordHash?.startsWith('$argon2id$')).toBe(true);
   });
+  it('takes no Supabase sign-ins unless SUPABASE_URL is set', async () => {
+    const res = await t.http
+      .post('/v1/auth/exchange-supabase')
+      .send({ accessToken: 'x'.repeat(40) })
+      .expect(404);
+    expect(res.body.code).toBe('SUPABASE_EXCHANGE_OFF');
+  });
+
+  it('a check-in fills in the platform a sign-in left out', async () => {
+    const u = await createUser(t);
+    await t.db
+      .update(accountSessions)
+      .set({ platform: '' })
+      .where(eq(accountSessions.sessionId, u.sessionId));
+    await t.http
+      .post('/v1/auth/sessions/touch')
+      .set(u.auth)
+      .send({ device: { platform: 'ios', os: 'iOS 18' } })
+      .expect(200);
+    const list = await t.http.get('/v1/auth/sessions').set(u.auth).expect(200);
+    expect(list.body[0]).toMatchObject({ platform: 'ios', os: 'iOS 18' });
+    // Once known, a check-in doesn't change it.
+    await t.http
+      .post('/v1/auth/sessions/touch')
+      .set(u.auth)
+      .send({ device: { platform: 'web' } })
+      .expect(200);
+    const again = await t.http.get('/v1/auth/sessions').set(u.auth).expect(200);
+    expect(again.body[0].platform).toBe('ios');
+  });
 });

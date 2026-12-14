@@ -31,6 +31,14 @@ export interface AppSettingsView {
   referralRewardDays: number;
   referralDiscountPct: number;
   referralMaxPerYear: number;
+  /**
+   * Where clients get their data: supabase, moving (Supabase is read-only for
+   * the minute the final copy runs) or api (use apiUrl). Set by the switch
+   * command only (backend/scripts/switch-backend.sh).
+   */
+  backend: 'supabase' | 'moving' | 'api';
+  /** This API's address without /v1; '' until the switch. */
+  apiUrl: string;
   updatedAt: Date;
 }
 
@@ -100,8 +108,13 @@ const publicView = (r: AppSettingsRow): AppSettingsView => ({
   referralRewardDays: r.referralRewardDays,
   referralDiscountPct: r.referralDiscountPct,
   referralMaxPerYear: r.referralMaxPerYear,
+  backend: backendOf(r.backend),
+  apiUrl: r.apiUrl,
   updatedAt: r.updatedAt,
 });
+
+const backendOf = (v: string): AppSettingsView['backend'] =>
+  v === 'api' || v === 'moving' ? v : 'supabase';
 
 const SITE = ['apkUrl', 'playUrl', 'appVersion', 'apkSize'] as const;
 const PAY = ['payMethods', 'payNote', 'payWhatsapp'] as const;

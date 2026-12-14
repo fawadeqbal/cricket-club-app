@@ -26,12 +26,12 @@ boundaries, so an area can be split out later if it ever needs to scale alone.
 
 ## Layers inside a module
 
-| Layer | Does | Doesn't |
-|---|---|---|
-| Controller | route, access rule, validate DTO, call one service method, shape the answer | queries, rules |
-| Service | business rules ported from SQL functions and RLS; transactions; emits events | HTTP details |
-| Repository | Drizzle queries for the module's tables; takes `db` or a transaction | decide anything |
-| DTO / view | request validation (class-validator) and documented response shapes | logic |
+| Layer      | Does                                                                         | Doesn't         |
+| ---------- | ---------------------------------------------------------------------------- | --------------- |
+| Controller | route, access rule, validate DTO, call one service method, shape the answer  | queries, rules  |
+| Service    | business rules ported from SQL functions and RLS; transactions; emits events | HTTP details    |
+| Repository | Drizzle queries for the module's tables; takes `db` or a transaction         | decide anything |
+| DTO / view | request validation (class-validator) and documented response shapes          | logic           |
 
 ## The request pipeline
 
@@ -127,10 +127,13 @@ logs and answers; authorization headers redacted from logs; non-root container.
 ## Moving off Supabase (phases)
 
 1. **Build** (done): every area ported with tests; the API runs beside Supabase, unused.
-2. **Data**: script to copy the data from Supabase (public and private schemas as they are; auth
-   users with their ids, emails and password hashes). Rehearse on a copy, compare row counts.
+2. **Data** (done): `src/database/copy-from-supabase.ts` copies the public and private schemas as
+   they are and the auth users with their ids, emails and password hashes, in one transaction with
+   row counts compared, plus the three buckets' files. Rehearsed on a Supabase-shaped copy.
 3. **Clients**: admin panel gets a NestJS backend next to its Supabase one (it already has a
    backend interface); the relay switches its RPC calls to `/v1/relay/*`; the Flutter app
    swaps `SupabaseRepository` for an API repository. Ship behind a setting, test with one club.
-4. **Switch**: freeze writes, final data copy, point everything at the API, keep Supabase read-only
-   for a few weeks as a fallback.
+4. **Switch** (built): one command, `scripts/switch-backend.sh api <url>` (README, "Moving off
+   Supabase"): Supabase read-only and its crons paused, final data copy, `app_settings.backend`
+   = api on both sides (every client reads it), GitHub variables for the websites, the relay's own
+   switch. `scripts/switch-backend.sh supabase` goes back; Supabase stays as the fallback.

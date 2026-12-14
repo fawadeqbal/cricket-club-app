@@ -75,6 +75,22 @@ export const envSchema = z.object({
   /** Shared with the camera relay (worker, studio, accounts service). */
   RELAY_SECRET: z.string().min(16).optional(),
 
+  /**
+   * Moving off Supabase: with SUPABASE_URL set, POST /v1/auth/exchange-supabase
+   * swaps a phone's Supabase sign-in for one here (same account), checked with
+   * the project's signing keys (JWKS) or, for the legacy shared secret,
+   * SUPABASE_JWT_SECRET. Leave both unset once every phone has moved.
+   */
+  SUPABASE_URL: z
+    .string()
+    .optional()
+    .transform((v) => v?.trim().replace(/\/+$/, '') || undefined)
+    .pipe(z.string().url().optional()),
+  SUPABASE_JWT_SECRET: z
+    .string()
+    .optional()
+    .transform((v) => v?.trim() || undefined),
+
   /** Town lookups for sign-in history: ipinfo.io with this token, else ipwho.is. */
   IPINFO_TOKEN: z.string().optional(),
   IP_LOOKUP_ENABLED: bool(true),

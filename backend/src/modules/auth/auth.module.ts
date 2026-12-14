@@ -11,6 +11,10 @@ import { MeController } from './me.controller.js';
 import { OtpService } from './otp.service.js';
 import { PasswordService } from './password.service.js';
 import { SessionService } from './session.service.js';
+import {
+  SupabaseExchangeService,
+  SupabaseKeysClient,
+} from './supabase-exchange.service.js';
 import { TokenService } from './token.service.js';
 
 @Injectable()
@@ -36,6 +40,8 @@ class AuthJobs {
     SessionService,
     TokenService,
     IpPlaceService,
+    SupabaseExchangeService,
+    SupabaseKeysClient,
     AuthGuard,
     AuthJobs,
   ],

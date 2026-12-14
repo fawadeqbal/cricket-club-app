@@ -400,6 +400,7 @@ export class SessionService {
     const [current] = await this.db
       .select({
         deviceName: accountSessions.deviceName,
+        platform: accountSessions.platform,
         os: accountSessions.os,
         appVersion: accountSessions.appVersion,
         deviceKey: accountSessions.deviceKey,
@@ -414,6 +415,9 @@ export class SessionService {
           lastSeenAt: new Date(),
           ip: ip ?? undefined,
           deviceName: device.name || current.deviceName,
+          // Legacy touch_session wrote the platform with the session's first
+          // check-in; here the row starts at sign-in, so fill it if unknown.
+          platform: current.platform || device.platform,
           os: device.os || current.os,
           appVersion: device.appVersion || current.appVersion,
           deviceKey: current.deviceKey || device.key,

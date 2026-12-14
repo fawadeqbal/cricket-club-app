@@ -57,6 +57,9 @@ describe('platform: app settings, site config and announcements', () => {
         referralRewardDays: 30,
         referralDiscountPct: 10,
         referralMaxPerYear: 12,
+        // The one switch every client reads: Supabase until the move.
+        backend: 'supabase',
+        apiUrl: '',
         updatedAt: expect.any(String),
       });
     });

@@ -82,6 +82,23 @@ export class PasswordSignInDto {
   device?: DeviceDto;
 }
 
+/** A phone moving from Supabase: its Supabase sign-in for one here. */
+export class ExchangeSupabaseDto {
+  @ApiProperty({
+    description:
+      "The phone's Supabase access token. They last an hour: refresh the Supabase session first.",
+  })
+  @IsString()
+  @Length(20, 8192)
+  accessToken: string;
+
+  @ApiPropertyOptional({ type: DeviceDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => DeviceDto)
+  device?: DeviceDto;
+}
+
 export class RefreshDto {
   @ApiProperty()
   @IsString()

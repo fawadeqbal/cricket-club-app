@@ -8,7 +8,8 @@ legacy-to-new mapping in `src/modules/<area>/README.md`.
 
 Done means: every legacy function, RLS rule, trigger and cron of the area has a NestJS equivalent
 (endpoint, service rule, event listener or job) with e2e tests, and every client call in the API
-surface list has an endpoint. Client switching (app, admin panel, relay) is a later phase.
+surface list has an endpoint. Client switching (app, admin panel, relay) is a later phase; the data
+copy and the one switch are in the README ("Moving off Supabase").
 
 Every area below is ported. Each area's README is the detailed record (endpoints, who may call them,
 the legacy function each one replaces, and what behaves differently); this page is the index.
@@ -35,6 +36,7 @@ Sign-in, sessions, profile, account deletion.
 - Clients to read: app: lib/data/supabase_repository.dart (SupabaseAuth), lib/data/account_security.dart; admin: src/lib/auth.ts, src/features/auth; edge: ip-place
 - Events: -
 - Scheduled jobs: auth-code-cleanup (new)
+- Moving off Supabase (new): `POST /v1/auth/exchange-supabase` takes a phone's Supabase access token (checked with the project's signing keys, or `SUPABASE_JWT_SECRET`) and signs it in here on the same account, so phones keep their sign-in through the switch. Off unless `SUPABASE_URL` is set.
 - Legacy functions (20): `_clean` `_end_session` `_jwt_session` `_my_device_name` `_request_ip` `_session_json` `admin_end_user_sessions` `admin_user_sessions` `confirm_my_session` `delete_my_account` `end_my_other_sessions` `end_my_session` `handle_new_user` `ip_place_get` `ip_place_save` `my_sessions` `my_sign_in_history` `note_code_event` `note_sign_out` `touch_session`
 
 ## clubs
