@@ -1,0 +1,32 @@
+# Shared HTTPS front door for everything on this server (installed to
+# /opt/global-proxy). Caddy gets and renews Let's Encrypt certificates by
+# itself. Apps join the external "global-proxy" network and Caddy reaches
+# them by container name, so no app port is published to the internet.
+# The relay (relay/docker-compose.yml) already expects this network and the
+# container name global-caddy.
+name: global-proxy
+
+services:
+  caddy:
+    image: caddy:2
+    container_name: global-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+      - "443:443/udp"   # HTTP/3
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [global-proxy]
+    mem_limit: 256m
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}
+
+networks:
+  global-proxy:
+    external: true

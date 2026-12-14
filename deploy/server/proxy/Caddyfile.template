@@ -1,0 +1,27 @@
+# Made by deploy/server/install.sh from Caddyfile.template. Edit the
+# template and run install.sh again instead of editing this file by hand.
+{
+	email __ACME_EMAIL__
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
+
+# NestJS API (backend/). WebSockets pass through as they are.
+__API_DOMAIN__ {
+	import security_headers
+	encode zstd gzip
+	request_body {
+		max_size 25MB
+	}
+	reverse_proxy cricket-api:3000 {
+		health_uri /health
+		health_interval 30s
+	}
+}

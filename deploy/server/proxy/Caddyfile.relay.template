@@ -1,0 +1,6 @@
+
+# Cricket camera relay: WHIP/WHEP signalling. Video itself goes straight to
+# UDP/TCP 8189, and RTMP (drones, scorer's phone) to 1935.
+__CAM_DOMAIN__ {
+	reverse_proxy cricket-relay-mediamtx:8889
+}
