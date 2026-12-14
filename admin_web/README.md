@@ -12,7 +12,7 @@ The back office for Cricket Club Manager, built on the same design system as the
 | Clubs | Clubs (search, filters, CSV, bulk trial), a page per club (owner, plan, members, matches, tournaments, teams, payments, billing, notes; Give Pro, trial, record a payment, edit, suspend, delete), Users (every account that signed up, with the clubs each one is in and their role, sign-up and last sign-in, devices; `admin_users()`), Members (with their signed-in devices: sign out one or all, recent sign-ins), Players, Teams |
 | Cricket | Matches, Tournaments, Streams and cameras (Facebook viewers, stop a stream) |
 | Money | Payments to check (receipt, approve, reject), Billing history, Plans and prices, Payment accounts, Club fees and funds (void an entry) |
-| Operations | Announcements, Website and download link, Settings |
+| Operations | Announcements, Website and download link, Integrations (owner: email, push and Facebook keys, on the API only), Settings |
 | Team | Admins (roles), Audit log |
 
 Every list is searchable, and every record can be added, changed or deleted. Roles: `owner` does everything; `billing` handles Pro, trials, payments and voiding money entries; `support` handles clubs, people, cricket, streams and announcements. Every admin sees everything. The database enforces the roles (row-level security and the `admin_*` functions in [`20261231000000_admin_panel.sql`](../supabase/migrations/20261231000000_admin_panel.sql)), and the panel shows read-only forms where a role can't change something.

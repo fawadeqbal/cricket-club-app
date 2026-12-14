@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   LifeBuoy,
   Megaphone,
+  Plug,
   Radio,
   Receipt,
   Settings,
@@ -90,6 +91,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/announcements", label: "Announcements", icon: Megaphone },
       { href: "/website", label: "Website and download", icon: Download },
+      { href: "/integrations", label: "Integrations", icon: Plug },
       { href: "/settings", label: "Settings", icon: Settings },
     ],
   },

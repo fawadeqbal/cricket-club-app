@@ -60,6 +60,8 @@ export interface IntegrationsView {
     source: IntegrationSource;
     appId: string;
     secretSet: boolean;
+    /** Goes in the Meta app's Valid OAuth Redirect URIs. */
+    redirectUrl: string;
     updatedAt: string | null;
   };
 }
@@ -189,6 +191,7 @@ export class IntegrationsService implements OnApplicationBootstrap {
         source: facebook ? 'panel' : envApp.appSecret ? 'server' : 'none',
         appId: app.appId,
         secretSet: !!app.appSecret,
+        redirectUrl: this.facebook.redirectUrl,
         updatedAt: at(facebook),
       },
     };
@@ -229,7 +232,7 @@ export class IntegrationsService implements OnApplicationBootstrap {
       account = parseServiceAccount(dto.serviceAccount);
     } catch (err) {
       throw Errors.badRequest(
-        `That isn't a Firebase service account key file: it ${(err as Error).message}.`,
+        `That isn't a Firebase service account key (${(err as Error).message}). Download one in Firebase: Project settings, Service accounts, Generate new private key.`,
         'BAD_SERVICE_ACCOUNT',
       );
     }

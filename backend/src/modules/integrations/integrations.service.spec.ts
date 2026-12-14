@@ -34,6 +34,7 @@ function make(env: Record<string, unknown>) {
   };
   const facebook = {
     envApp: { appId: '42424242', appSecret: 'env-fb-secret' },
+    redirectUrl: 'https://api.example.com/v1/facebook/oauth',
     useApp: vi.fn(),
   };
   const checks = { email: vi.fn().mockResolvedValue({ ok: true }) };
@@ -81,6 +82,7 @@ describe('IntegrationsService with only the server .env', () => {
         source: 'server',
         appId: '42424242',
         secretSet: true,
+        redirectUrl: 'https://api.example.com/v1/facebook/oauth',
         updatedAt: null,
       },
     });

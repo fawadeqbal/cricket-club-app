@@ -279,6 +279,7 @@ describe('integrations: email, push and Facebook keys from the admin panel', () 
         source: 'none',
         appId: '1834097141073592',
         secretSet: false,
+        redirectUrl: 'http://localhost:3000/v1/facebook/oauth',
         updatedAt: null,
       },
     });
@@ -498,6 +499,7 @@ describe('integrations: email, push and Facebook keys from the admin panel', () 
       source: 'panel',
       appId: '123456789',
       secretSet: true,
+      redirectUrl: 'http://localhost:3000/v1/facebook/oauth',
       updatedAt: expect.any(String),
     });
     expect(JSON.stringify(res.body)).not.toContain('fb-good-secret');
