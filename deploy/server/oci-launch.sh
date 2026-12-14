@@ -11,6 +11,10 @@
 set -euo pipefail
 OCPUS=${OCPUS:-2}
 MEMORY_GB=${MEMORY_GB:-12}
+# Every other try asks for this smaller size, which Oracle has more often.
+# Grow it later: instance → Edit → Shape (a reboot).
+SMALL_OCPUS=${SMALL_OCPUS:-1}
+SMALL_MEMORY_GB=${SMALL_MEMORY_GB:-6}
 BOOT_GB=${BOOT_GB:-200}
 NAME=${NAME:-cricket-server}
 BRANCH=${BRANCH:-main}
@@ -76,21 +80,22 @@ JSON
   try=0
   while :; do
     try=$((try + 1))
+    if [ $((try % 2)) = 1 ] || [ "$SMALL_OCPUS" = 0 ]; then o=$OCPUS; m=$MEMORY_GB; else o=$SMALL_OCPUS; m=$SMALL_MEMORY_GB; fi
     # --no-retry: the CLI would otherwise retry "out of capacity" (a 500) for minutes per try.
     if out=$(oci --no-retry compute instance launch --availability-domain "$AD" --compartment-id "$T" \
-        --shape VM.Standard.A1.Flex --shape-config "{\"ocpus\":$OCPUS,\"memoryInGBs\":$MEMORY_GB}" \
+        --shape VM.Standard.A1.Flex --shape-config "{\"ocpus\":$o,\"memoryInGBs\":$m}" \
         --image-id "$IMAGE" --subnet-id "$SUBNET" --assign-public-ip true \
         --display-name "$NAME" --hostname-label cricket --boot-volume-size-in-gbs "$BOOT_GB" \
         --ssh-authorized-keys-file "$work/key.pub" --user-data-file "$work/user-data.sh" \
         --query 'data.id' --raw-output 2>"$work/err"); then
       INSTANCE=$out
-      say "try $try: created $INSTANCE"
+      say "try $try: created $INSTANCE ($o OCPU, $m GB)"
       break
     fi
     msg=$(grep -oE '"message": "[^"]*"' "$work/err" | head -1 | cut -d'"' -f4)
     code=$(grep -oE '"code": "[^"]*"' "$work/err" | head -1 | cut -d'"' -f4)
     if grep -qiE 'out of (host )?capacity' "$work/err"; then
-      say "try $try: Oracle is out of free Ampere capacity, trying again in ${RETRY_S}s"
+      say "try $try ($o OCPU/$m GB): Oracle is out of free Ampere capacity, trying again in ${RETRY_S}s"
     elif [ "$code" = TooManyRequests ] || grep -q '"status": 429' "$work/err"; then
       say "try $try: Oracle says too many requests, waiting longer"; sleep "$RETRY_S"
     elif [ "$code" = InternalError ] || grep -q '"status": 50[0-9]' "$work/err"; then
