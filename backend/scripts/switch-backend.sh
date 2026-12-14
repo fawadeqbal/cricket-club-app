@@ -87,6 +87,18 @@ relay() {
   fi
 }
 
+# After a restart the API takes a few seconds to answer again (the proxy says
+# 502 meanwhile): wait for it before the relay checks it.
+wait_ready() {
+  local i
+  for i in $(seq 1 "${READY_TRIES:-60}"); do
+    curl -fsS -o /dev/null -m 5 "$1/health/ready" 2>/dev/null && return 0
+    sleep "${READY_PAUSE:-2}"
+  done
+  echo "The API at $1 didn't come back after its restart: look at docker compose logs ${API_SERVICE:-api}, then run this command again." >&2
+  return 1
+}
+
 confirm() {
   [ -n "$yes" ] && return 0
   if [ ! -t 0 ]; then echo "$1 Add --yes to go ahead without a terminal." >&2; exit 1; fi
@@ -124,6 +136,7 @@ case "$cmd" in
     # again so nothing it keeps in memory (web push keys) is from before.
     if [ "${SWITCH_RUN:-docker}" = docker ]; then
       docker compose restart "${API_SERVICE:-api}" >/dev/null && echo "The API restarted."
+      wait_ready "$url" || exit 1
     else
       echo "Restart the API now, so it starts on what the switch changed."
     fi
