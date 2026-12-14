@@ -5,7 +5,7 @@ import 'package:provider/provider.dart';
 import '../links.dart' show showPlayerPeek;
 import '../../data/app_state.dart';
 import '../../data/seed.dart' show newId;
-import '../../data/supabase_repository.dart' show SupabaseAuth;
+import '../../data/backend.dart' show Auth;
 import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../services/app_links.dart';
@@ -292,7 +292,7 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> with SingleTi
         await showAppSheet(context, EditPlayerSheet(player: cp));
       case 'invite':
         // The club's join code too, when the club is on the server.
-        final code = s.connected ? await SupabaseAuth.inviteCode(s.club.id).catchError((_) => null) : null;
+        final code = s.connected ? await Auth.inviteCode(s.club.id).catchError((_) => null) : null;
         if (!mounted) return;
         final msg = context.trr('invite_msg', {
           'name': cp.name,
