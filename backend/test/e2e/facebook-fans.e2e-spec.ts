@@ -617,7 +617,9 @@ describe('facebook fans and comments (camera_fans, studio fans/comments/source, 
       .expect(204);
     const rows = await comments(s.camera.id);
     expect(
-      rows.map((r) => [r.id, r.name, r.fromId, r.message.length]).sort(),
+      rows
+        .map((r) => [r.id, r.name, r.fromId, r.message.length])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     ).toEqual([
       ['s1', 'Umar', 'u1', 14],
       ['s2', '', null, 500],

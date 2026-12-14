@@ -897,6 +897,66 @@ describe('facebook lives (relay targets, report, queue, accounts service, jobs)'
     });
   });
 
+  it("doesn't end the video on a busy answer to the queued status check: the relay carries on and the app waits; a service unheard for 30 s counts as down", async () => {
+    const { club } = await proClub();
+    const p = await connect(club.id);
+    const c = await camera(club.id, p.dest);
+    fb.on('POST', `${p.pageId}/live_videos`, made('bz1'));
+    await relay('/facebook/target').send({ token: c.token }).expect(200);
+    await t.db
+      .update(fbLives)
+      .set({ checkedAt: ago(2 * 60_000) })
+      .where(eq(fbLives.cameraId, c.id));
+    await t.db
+      .update(relayConfig)
+      .set({ accountsSeenAt: new Date() })
+      .where(eq(relayConfig.id, 1));
+
+    // The check is queued; meanwhile the relay keeps sending where it was.
+    await relay('/facebook/target')
+      .send({ token: c.token })
+      .expect(200, { url: 'rtmps://fb.test/bz1' });
+    const claim = await relay('/accounts/claim').send({ max: 50 }).expect(200);
+    const job = claim.body.jobs.find((j: { path: string }) => j.path === 'bz1');
+    expect(job.params).toEqual({
+      fields: 'status,secure_stream_url',
+      access_token: p.token,
+    });
+    await relay(`/accounts/jobs/${job.id}/done`)
+      .send({ status: 400, body: { error: { code: 4, message: 'busy' } } })
+      .expect(204);
+    const l = await live(c.id);
+    expect(l?.endedAt).toBeNull();
+    expect(l!.checkedAt!.getTime()).toBeGreaterThan(Date.now() - 5_000);
+    await relay('/facebook/target')
+      .send({ token: c.token })
+      .expect(200, { url: 'rtmps://fb.test/bz1' });
+    const [cfg] = await t.db.select().from(fbConfig);
+    expect(cfg!.busyUntil!.getTime()).toBeGreaterThan(Date.now());
+
+    // Not heard from for a minute: calls are made straight away again.
+    await t.db
+      .update(fbConfig)
+      .set({ busyUntil: null })
+      .where(eq(fbConfig.id, 1));
+    await t.db
+      .update(relayConfig)
+      .set({ accountsSeenAt: ago(60_000) })
+      .where(eq(relayConfig.id, 1));
+    await t.db
+      .update(fbLives)
+      .set({ checkedAt: ago(2 * 60_000) })
+      .where(eq(fbLives.cameraId, c.id));
+    fb.on('GET', 'bz1', { body: { status: 'LIVE' } });
+    const before = fb.calls.length;
+    await relay('/facebook/target')
+      .send({ token: c.token })
+      .expect(200, { url: 'rtmps://fb.test/bz1' });
+    expect(fb.calls.slice(before).map((x) => [x.method, x.path])).toEqual([
+      ['GET', 'bz1'],
+    ]);
+  });
+
   it("keeps Facebook's usage and holds back past three quarters (legacy note_usage / usage_pct)", async () => {
     const { club } = await proClub();
     const p = await connect(club.id);
