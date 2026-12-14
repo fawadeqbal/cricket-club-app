@@ -440,7 +440,7 @@ describe('moving off Supabase', () => {
       ).toEqual(
         expect.arrayContaining([expect.stringMatching(/phones need https/)]),
       );
-      expect((await readState(env())).supabase.backend).toBe('supabase');
+      expect((await readState(env())).supabase!.backend).toBe('supabase');
     });
 
     it('notices an address that answers from another database', async () => {
@@ -461,7 +461,7 @@ describe('moving off Supabase', () => {
 
       const s = await readState(env());
       expect(s.supabase).toMatchObject({ backend: 'api', apiUrl: API });
-      expect(s.supabase.guardedTables).toBeGreaterThan(50);
+      expect(s.supabase!.guardedTables).toBeGreaterThan(50);
       expect(s.api).toEqual({ backend: 'api', apiUrl: API });
       expect(s.github).toEqual({ backend: 'api', apiUrl: API });
       expect(github.filter((g) => g.route.endsWith('/dispatches'))).toEqual([

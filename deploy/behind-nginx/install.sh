@@ -96,6 +96,7 @@ JOBS_ENABLED=true
 
 # Before the switch (README.md, "Moving off Supabase"), uncomment and fill in:
 #RELAY_SECRET=              the camera relay's secret (the relay server's /opt/cricket-relay/.env)
+#RELAY_URL=                 the relay's https address, for the switch's --fresh (like https://cam.example.com)
 #FB_APP_SECRET=             the Meta app's secret, for connecting Facebook pages
 #FCM_SERVICE_ACCOUNT=       the Firebase service account JSON on one line, for phone notifications
 #SUPABASE_URL=              https://<project-ref>.supabase.co

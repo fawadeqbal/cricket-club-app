@@ -78,6 +78,13 @@ without copying again over newer data.
 `supabase` flips the same switches back. What was written on the API since the switch stays there
 (it lists the tables that differ) and is not copied back.
 
+A fresh start, `api https://api.example.com --fresh`, copies nothing: for when Supabase holds
+nothing worth keeping. The API keeps the database it has (a new one: no accounts or clubs yet) and
+needs no Supabase settings. It sets the camera relay's address here from `RELAY_URL` (a new
+database has none; `RELAY_STUDIO=0` leaves the relay's studio off), says `api` here (its jobs
+start), then does step 6. Supabase is only made read-only and told to send phones over when
+`SUPABASE_DB_URL` is set; otherwise it is left running as it is. People sign up again on the API.
+
 Before the first switch:
 
 - Apply [`supabase/migrations/20270120000000_backend_switch.sql`](../supabase/migrations/20270120000000_backend_switch.sql)

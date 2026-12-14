@@ -5,6 +5,7 @@
 #
 #   scripts/switch-backend.sh check https://api.example.com   every check, changes nothing
 #   scripts/switch-backend.sh api https://api.example.com     everything to the API
+#   scripts/switch-backend.sh api https://api.example.com --fresh   the same, copying nothing
 #   scripts/switch-backend.sh supabase                        everything back to Supabase
 #   scripts/switch-backend.sh status                          where everything points
 #
@@ -15,8 +16,14 @@
 # variables BACKEND and API_URL, then the Website workflow); switches the
 # relay. Running it again after a half-done switch finishes it.
 #
+# --fresh starts the API on its own data instead (nothing copied from
+# Supabase, for when Supabase holds nothing worth keeping): it needs no
+# Supabase settings, only RELAY_URL (the relay's https address) in the API's
+# .env. Supabase is only told (read-only, phones move) if SUPABASE_DB_URL is
+# set.
+#
 # Flags: --yes (don't ask), --force (switch while matches are live),
-# --skip-github, --skip-files, --skip-relay.
+# --fresh, --skip-github, --skip-files, --skip-relay.
 #
 # Settings, in the API's .env: SUPABASE_DB_URL, SUPABASE_URL,
 # SUPABASE_SERVICE_ROLE_KEY, GH_TOKEN (see the README, "Moving off Supabase").
@@ -38,14 +45,15 @@ case "$cmd" in
   api | nestjs) cmd=api; url=${1:-}; [ $# -gt 0 ] && shift ;;
   check) url=${1:-}; [ $# -gt 0 ] && shift ;;
   supabase | status) ;;
-  *) echo "Use: $0 check <API URL> | api <API URL> | supabase | status [--yes --force --skip-github --skip-files --skip-relay]" >&2; exit 2 ;;
+  *) echo "Use: $0 check <API URL> | api <API URL> | supabase | status [--yes --force --fresh --skip-github --skip-files --skip-relay]" >&2; exit 2 ;;
 esac
 
-yes="" skip_relay="" pass=()
+yes="" skip_relay="" fresh="" pass=()
 for a in "$@"; do
   case "$a" in
     --yes) yes=1 ;;
     --skip-relay) skip_relay=1 ;;
+    --fresh) fresh=1; pass+=("$a") ;;
     --force | --skip-github | --skip-files) pass+=("$a") ;;
     *) echo "Unknown option: $a" >&2; exit 2 ;;
   esac
@@ -106,14 +114,18 @@ case "$cmd" in
     echo "Checking everything first..."
     db check api "$url" || exit 1
     if [ -z "$skip_relay" ]; then relay check "$url" || exit 1; fi
-    confirm "This moves the app, the admin panel, the websites and the relay to $url, and makes Supabase read-only."
-    db api "$url"
-    # The data under the API was replaced: start it again so nothing it keeps
-    # in memory (web push keys) is from before.
-    if [ "${SWITCH_RUN:-docker}" = docker ]; then
-      docker compose restart "${API_SERVICE:-api}" >/dev/null && echo "The API restarted on the copied data."
+    if [ -n "$fresh" ]; then
+      confirm "This moves the app, the admin panel, the websites and the relay to $url, starting on that server's own data: nothing is copied from Supabase."
     else
-      echo "Restart the API now, so it starts on the copied data."
+      confirm "This moves the app, the admin panel, the websites and the relay to $url, and makes Supabase read-only."
+    fi
+    db api "$url"
+    # The data under the API was replaced (or its relay address set): start it
+    # again so nothing it keeps in memory (web push keys) is from before.
+    if [ "${SWITCH_RUN:-docker}" = docker ]; then
+      docker compose restart "${API_SERVICE:-api}" >/dev/null && echo "The API restarted."
+    else
+      echo "Restart the API now, so it starts on what the switch changed."
     fi
     if [ -z "$skip_relay" ]; then
       relay api "$url" || { echo "The relay didn't switch: run this command again to finish (the data is not copied twice)." >&2; exit 1; }

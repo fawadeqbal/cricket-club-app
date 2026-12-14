@@ -127,9 +127,35 @@ one switch from this folder (see `backend/README.md`, "Moving off Supabase"):
 /opt/cricket-app/src/deploy/behind-nginx/switch.sh api https://api.cricket.fawadiqbal.dev
 ```
 
-The camera relay runs on its own server (its video encoding needs more CPU
-than a shared server has free): give `RELAY_SSH=user@relay-host`, or add
-`--skip-relay` and run `/opt/cricket-relay/switch-backend.sh` there.
+A fresh start, when Supabase holds nothing worth keeping (no real users yet):
+add `--fresh`. Nothing is copied: the API starts on its own database as it is,
+and no Supabase settings are needed. Set `RELAY_URL` in `.env` to the camera
+relay's address (a new database has none; `RELAY_STUDIO=0` leaves the
+relay's studio off). Supabase is left running as it is unless
+`SUPABASE_DB_URL` is set, in which case it is also made read-only and tells
+phones to move.
+
+```sh
+/opt/cricket-app/src/deploy/behind-nginx/switch.sh check https://api.cricket.fawadiqbal.dev --fresh
+/opt/cricket-app/src/deploy/behind-nginx/switch.sh api https://api.cricket.fawadiqbal.dev --fresh
+```
+
+People then sign up again on the API (the emailed code needs SMTP in `.env`).
+Once you have signed in, make yourself the admin panel's owner:
+
+```sh
+cd /opt/cricket-app
+docker compose exec -T cricket-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+insert into platform_admins (user_id, role)
+select id, 'owner' from auth.users where email = lower('you@example.com')
+on conflict (user_id) do update set role = excluded.role;
+SQL
+```
+
+The camera relay on this server switches with its own
+`/opt/cricket-relay/switch-backend.sh`, which the switch runs; the API's
+`.env` needs the relay's `RELAY_SECRET`. For a relay on another server, give
+`RELAY_SSH=user@relay-host`, or add `--skip-relay` and switch it there.
 
 ## Taking it away
 

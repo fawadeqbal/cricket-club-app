@@ -5,6 +5,7 @@
  *   node dist/database/switch-backend.js status
  *   node dist/database/switch-backend.js check api https://api.example.com
  *   node dist/database/switch-backend.js api https://api.example.com [--force]
+ *   node dist/database/switch-backend.js api https://api.example.com --fresh
  *   node dist/database/switch-backend.js check supabase
  *   node dist/database/switch-backend.js supabase --yes
  *
@@ -23,13 +24,22 @@
  * Running it again after a half-done switch skips the copy (Supabase already
  * says api) and redoes the rest.
  *
+ * A fresh start (api <URL> --fresh) copies nothing: this API keeps the data it
+ * has (a new database: no clubs or accounts yet), for when Supabase holds
+ * nothing worth keeping. It needs no Supabase settings. It sets the relay's
+ * address here (RELAY_URL; a new database has none), then steps 5 and 6.
+ * Supabase is only told (read-only, cron paused, phones move) when
+ * SUPABASE_DB_URL is set; otherwise it is left as it is.
+ *
  * Going back (supabase --yes) flips the same switches the other way. What was
  * written on this API in between stays here: it lists the tables that differ.
  *
  * Settings (the API's .env): DATABASE_URL, SUPABASE_DB_URL, SUPABASE_URL,
  * SUPABASE_SERVICE_ROLE_KEY, APP_PUBLIC_URL, storage settings, GH_TOKEN
  * (fine-grained, this repository: Variables and Actions read/write), and
- * optionally GH_REPO, GH_WORKFLOW, GH_REF, SITE_ORIGIN.
+ * optionally GH_REPO, GH_WORKFLOW, GH_REF, SITE_ORIGIN. A fresh start needs
+ * only DATABASE_URL, APP_PUBLIC_URL, RELAY_URL (RELAY_STUDIO=0 leaves the
+ * relay's studio off) and GH_TOKEN.
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -56,8 +66,12 @@ export interface GitHubSettings {
 export interface SwitchEnv {
   /** This API's database (DATABASE_URL). */
   apiDbUrl: string;
-  /** Supabase's Postgres (SUPABASE_DB_URL). */
-  supabaseDbUrl: string;
+  /** Supabase's Postgres (SUPABASE_DB_URL). Only a fresh start goes without. */
+  supabaseDbUrl?: string;
+  /** The camera relay's https address (RELAY_URL), for a fresh start. */
+  relayUrl?: string;
+  /** Whether a fresh start turns the relay's studio on (RELAY_STUDIO, default on). */
+  relayStudio?: boolean;
   /** https://<ref>.supabase.co, for files and logo links. */
   supabaseUrl?: string;
   serviceRoleKey?: string;
@@ -80,9 +94,12 @@ export interface SwitchOptions {
   skipFiles?: boolean;
   /** Going back to Supabase loses what was written here: confirm it. */
   yes?: boolean;
+  /** Start on this database as it is: copy nothing from Supabase. */
+  fresh?: boolean;
 }
 
 export interface SwitchState {
+  /** null without SUPABASE_DB_URL. */
   supabase: {
     backend: string;
     apiUrl: string;
@@ -91,7 +108,7 @@ export interface SwitchState {
     guardedTables: number;
     pausedJobs: number;
     liveMatches: number;
-  };
+  } | null;
   api: { backend: string; apiUrl: string };
   github?: { backend: string | null; apiUrl: string | null; error?: string };
 }
@@ -114,7 +131,7 @@ async function withClient<T>(
 
 async function supabaseState(
   c: pg.ClientBase,
-): Promise<SwitchState['supabase']> {
+): Promise<NonNullable<SwitchState['supabase']>> {
   const cols = await c.query<{ n: number }>(
     `select count(*)::int as n from information_schema.columns
       where table_schema = 'public' and table_name = 'app_settings'
@@ -240,9 +257,11 @@ class GitHub {
 
 /** Where everything points now. */
 export async function readState(env: SwitchEnv): Promise<SwitchState> {
-  const supabase = await withClient(env.supabaseDbUrl, 'cricket-switch', (c) =>
-    supabaseState(c),
-  );
+  const supabase = env.supabaseDbUrl
+    ? await withClient(env.supabaseDbUrl, 'cricket-switch', (c) =>
+        supabaseState(c),
+      )
+    : null;
   const api = await withClient(env.apiDbUrl, 'cricket-switch', (c) =>
     apiState(c),
   );
@@ -273,15 +292,21 @@ export async function check(
   opts: SwitchOptions = {},
 ): Promise<string[]> {
   const problems: string[] = [];
+  const fresh = target === 'api' && !!opts.fresh;
+  if (target === 'api' && !fresh && !env.supabaseDbUrl)
+    problems.push(
+      "SUPABASE_DB_URL isn't set, so nothing can be copied from Supabase: set it, or add --fresh to start on this API's own data (nothing copied).",
+    );
   let st: SwitchState;
   try {
     st = await readState({ ...env, github: undefined });
   } catch (err) {
     return [
-      `Can't read both databases: ${err instanceof Error ? err.message : String(err)}`,
+      `Can't read the databases: ${err instanceof Error ? err.message : String(err)}`,
     ];
   }
-  if (!st.supabase.ready)
+  const sb = st.supabase;
+  if (sb && !sb.ready)
     problems.push(
       'Supabase has no switch yet: apply supabase/migrations/20270120000000_backend_switch.sql there first.',
     );
@@ -310,26 +335,27 @@ export async function check(
         );
       problems.push(...(await apiProblems(env, url)));
     }
-    if (st.supabase.backend === 'api' && st.api.backend !== 'api')
+    if (!fresh && sb?.backend === 'api' && st.api.backend !== 'api')
       problems.push(
         "Supabase says everything moved, but this database doesn't: it won't copy again over what was written here. If this database is a fresh or test copy, run `supabase --yes` first, then switch again.",
       );
-    if (
-      st.supabase.backend !== 'api' &&
-      st.supabase.liveMatches > 0 &&
-      !opts.force
-    )
+    if (sb && sb.backend !== 'api' && sb.liveMatches > 0 && !opts.force)
       problems.push(
-        `${st.supabase.liveMatches} match${st.supabase.liveMatches === 1 ? ' is' : 'es are'} live on Supabase: switch when ${st.supabase.liveMatches === 1 ? 'it ends' : 'they end'}, or add --force.`,
+        `${sb.liveMatches} match${sb.liveMatches === 1 ? ' is' : 'es are'} live on Supabase: switch when ${sb.liveMatches === 1 ? 'it ends' : 'they end'}, or add --force.`,
       );
-    if (
+    if (fresh) problems.push(...(await relayProblems(env)));
+    else if (
+      env.supabaseDbUrl &&
       !opts.skipFiles &&
       !(env.supabaseUrl && env.serviceRoleKey && env.storage)
     )
       problems.push(
         'Files: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to copy logos, receipts and support files (or add --skip-files).',
       );
-  } else if (st.supabase.backend === 'api' && !opts.yes) {
+  } else if (
+    (sb ? sb.backend === 'api' : st.api.backend === 'api') &&
+    !opts.yes
+  ) {
     problems.push(
       'Going back leaves what was written on the new server since the switch there (add --yes once you have read that).',
     );
@@ -407,6 +433,38 @@ async function apiProblems(env: SwitchEnv, url: string): Promise<string[]> {
   return out;
 }
 
+/** The relay's address that this database already has ('' when none). */
+async function relayUrlHere(env: SwitchEnv): Promise<string> {
+  return withClient(env.apiDbUrl, 'cricket-switch', async (c) => {
+    const r = await c.query<{ url: string }>(
+      'select url from relay_private.config where id = 1',
+    );
+    return r.rows[0]?.url ?? '';
+  });
+}
+
+/** A fresh start sets the relay's address here, so it must know it. */
+async function relayProblems(env: SwitchEnv): Promise<string[]> {
+  if (env.relayUrl) {
+    return /^https:\/\/[^/]+$/.test(trimUrl(env.relayUrl))
+      ? []
+      : [
+          `RELAY_URL is ${env.relayUrl}: give the camera relay's https address, like https://cam.example.com.`,
+        ];
+  }
+  return (await relayUrlHere(env))
+    ? []
+    : [
+        "RELAY_URL isn't set and this database has no relay address: set it to the camera relay's address (like https://cam.example.com), so camera pages know where to send video.",
+      ];
+}
+
+/** SUPABASE_DB_URL, which check() made sure of before anything uses it. */
+function supabaseDb(env: SwitchEnv): string {
+  if (!env.supabaseDbUrl) throw new Error('SUPABASE_DB_URL is not set.');
+  return env.supabaseDbUrl;
+}
+
 async function setApiSwitch(
   env: SwitchEnv,
   backend: string,
@@ -425,7 +483,7 @@ async function setSupabaseSwitch(
   backend: string,
   url: string | null,
 ): Promise<Record<string, unknown>> {
-  return withClient(env.supabaseDbUrl, 'cricket-switch', async (c) => {
+  return withClient(supabaseDb(env), 'cricket-switch', async (c) => {
     const r = await c.query<{ r: Record<string, unknown> }>(
       'select public.switch_backend($1, $2) as r',
       [backend, url],
@@ -437,7 +495,7 @@ async function setSupabaseSwitch(
 async function copyAllFiles(env: SwitchEnv, when: string): Promise<void> {
   if (!env.supabaseUrl || !env.serviceRoleKey || !env.storage) return;
   const r = await copyFiles({
-    sourceUrl: env.supabaseDbUrl,
+    sourceUrl: supabaseDb(env),
     supabaseUrl: env.supabaseUrl,
     serviceRoleKey: env.serviceRoleKey,
     storage: env.storage,
@@ -471,7 +529,7 @@ async function tablesThatDiffer(env: SwitchEnv): Promise<string[]> {
       return out;
     });
   const here = await counts(env.apiDbUrl);
-  const there = await counts(env.supabaseDbUrl);
+  const there = await counts(supabaseDb(env));
   return [...here]
     .filter(([k, n]) => there.has(k) && there.get(k) !== n)
     .map(([k, n]) => `${k} ${n} here, ${there.get(k)} on Supabase`);
@@ -495,9 +553,11 @@ export async function switchTo(
 
   if (target === 'api') {
     const url = trimUrl(apiUrl!);
-    if (st.supabase.backend === 'api' && st.api.backend === 'api') {
+    if (opts.fresh) {
+      await startFresh(env, st, url);
+    } else if (st.supabase!.backend === 'api' && st.api.backend === 'api') {
       env.log('Supabase and this API already say api: no copy, only the rest.');
-      if (st.supabase.apiUrl !== url || st.api.apiUrl !== url) {
+      if (st.supabase!.apiUrl !== url || st.api.apiUrl !== url) {
         await setApiSwitch(env, 'api', url);
         await setSupabaseSwitch(env, 'api', url);
         env.log(`The address phones use is now ${url}.`);
@@ -510,7 +570,7 @@ export async function switchTo(
       );
       try {
         const report = await copyDatabase({
-          sourceUrl: env.supabaseDbUrl,
+          sourceUrl: supabaseDb(env),
           targetUrl: env.apiDbUrl,
           replace: true,
           supabaseUrl: env.supabaseUrl,
@@ -547,7 +607,7 @@ export async function switchTo(
     return;
   }
 
-  if (st.supabase.backend === 'api') {
+  if (st.supabase?.backend === 'api') {
     const differ = await tablesThatDiffer(env);
     if (differ.length) {
       env.log('These stay on the new server (not copied back):');
@@ -555,15 +615,59 @@ export async function switchTo(
     }
   }
   await setApiSwitch(env, 'supabase', st.api.apiUrl);
-  const back = await setSupabaseSwitch(env, 'supabase', null);
-  env.log(
-    `Supabase takes writes again and its cron jobs run (${String(back.guarded_tables)} guards left). Phones move back.`,
-  );
+  if (st.supabase) {
+    const back = await setSupabaseSwitch(env, 'supabase', null);
+    env.log(
+      `Supabase takes writes again and its cron jobs run (${String(back.guarded_tables)} guards left). Phones move back.`,
+    );
+  } else {
+    env.log(
+      "This API says supabase again and its scheduled jobs stop. Supabase itself wasn't touched (no SUPABASE_DB_URL). Phones move back.",
+    );
+  }
   if (gh) {
     await gh.setVariable('BACKEND', 'supabase');
     await gh.runWorkflow();
     env.log(
       'GitHub: BACKEND=supabase; the Website workflow is rebuilding the admin panel and websites on Supabase.',
+    );
+  }
+}
+
+/**
+ * A fresh start: nothing is copied. The relay's address is set here, then
+ * this API says api (its jobs start), then Supabase is told if it is set up.
+ * In that order, so a failure half-way leaves phones where they were;
+ * running it again finishes it.
+ */
+async function startFresh(
+  env: SwitchEnv,
+  st: SwitchState,
+  url: string,
+): Promise<void> {
+  if (env.relayUrl) {
+    const relay = trimUrl(env.relayUrl);
+    const studio = env.relayStudio ?? true;
+    await withClient(env.apiDbUrl, 'cricket-switch', (c) =>
+      c.query(
+        'update relay_private.config set url = $1, studio = $2, updated_at = now() where id = 1',
+        [relay, studio],
+      ),
+    );
+    env.log(`The camera relay is ${relay} (studio ${studio ? 'on' : 'off'}).`);
+  }
+  await setApiSwitch(env, 'api', url);
+  env.log(
+    'This API runs on its own data from now on (nothing was copied from Supabase), and its scheduled jobs start.',
+  );
+  if (st.supabase) {
+    const r = await setSupabaseSwitch(env, 'api', url);
+    env.log(
+      `Supabase is read-only now (${String(r.guarded_tables)} tables), its ${String(r.paused_jobs)} cron jobs are paused, and phones move to ${url}.`,
+    );
+  } else {
+    env.log(
+      `Supabase wasn't touched (no SUPABASE_DB_URL): phones that read the switch there stay on Supabase; those that read it here (${url}/v1/settings) use this API.`,
     );
   }
 }
@@ -578,14 +682,16 @@ export class SwitchRefused extends Error {
 
 /** The settings, from the environment (the API's .env). */
 export function switchEnvFrom(e: NodeJS.ProcessEnv): SwitchEnv {
-  if (!e.DATABASE_URL || !e.SUPABASE_DB_URL)
-    throw new Error(
-      'Set DATABASE_URL (this API) and SUPABASE_DB_URL (Supabase) in the API settings.',
-    );
+  if (!e.DATABASE_URL)
+    throw new Error('Set DATABASE_URL (this API) in the API settings.');
   const filesReady = !!(e.SUPABASE_URL && e.SUPABASE_SERVICE_ROLE_KEY);
   return {
     apiDbUrl: e.DATABASE_URL,
-    supabaseDbUrl: e.SUPABASE_DB_URL,
+    supabaseDbUrl: e.SUPABASE_DB_URL || undefined,
+    relayUrl: e.RELAY_URL || undefined,
+    relayStudio: !['0', 'off', 'false', 'no'].includes(
+      (e.RELAY_STUDIO ?? '').trim().toLowerCase(),
+    ),
     supabaseUrl: e.SUPABASE_URL ? trimUrl(e.SUPABASE_URL) : undefined,
     serviceRoleKey: e.SUPABASE_SERVICE_ROLE_KEY,
     appPublicUrl: e.APP_PUBLIC_URL,
@@ -607,10 +713,12 @@ export function switchEnvFrom(e: NodeJS.ProcessEnv): SwitchEnv {
 function printState(s: SwitchState): void {
   const sb = s.supabase;
   console.log(
-    `Supabase:  ${sb.ready ? sb.backend : 'no switch yet (apply the migration)'}${sb.apiUrl ? ` -> ${sb.apiUrl}` : ''}` +
-      `${sb.guardedTables ? `, read-only (${sb.guardedTables} tables)` : ''}` +
-      `${sb.pausedJobs ? `, ${sb.pausedJobs} cron jobs paused` : ''}` +
-      `${sb.liveMatches ? `, ${sb.liveMatches} live matches` : ''}`,
+    sb
+      ? `Supabase:  ${sb.ready ? sb.backend : 'no switch yet (apply the migration)'}${sb.apiUrl ? ` -> ${sb.apiUrl}` : ''}` +
+          `${sb.guardedTables ? `, read-only (${sb.guardedTables} tables)` : ''}` +
+          `${sb.pausedJobs ? `, ${sb.pausedJobs} cron jobs paused` : ''}` +
+          `${sb.liveMatches ? `, ${sb.liveMatches} live matches` : ''}`
+      : 'Supabase:  not connected (no SUPABASE_DB_URL)',
   );
   console.log(
     `This API:  ${s.api.backend}${s.api.apiUrl ? ` -> ${s.api.apiUrl}` : ''}`,
@@ -632,6 +740,7 @@ async function main(): Promise<number> {
     yes: flags.has('--yes'),
     skipGithub: flags.has('--skip-github'),
     skipFiles: flags.has('--skip-files'),
+    fresh: flags.has('--fresh'),
   };
   const word = (w: string | undefined): Target | undefined =>
     w === 'api' || w === 'nestjs'
@@ -661,7 +770,7 @@ async function main(): Promise<number> {
   const target = word(cmd);
   if (!target)
     throw new Error(
-      'Use: status | check api <URL> | check supabase | api <URL> | supabase',
+      'Use: status | check api <URL> [--fresh] | check supabase | api <URL> [--fresh] | supabase',
     );
   await switchTo(env, target, a1, opts);
   printState(await readState(env));

@@ -4,10 +4,14 @@
 #   /opt/cricket-app/src/deploy/behind-nginx/switch.sh status
 #   /opt/cricket-app/src/deploy/behind-nginx/switch.sh check https://api.cricket.fawadiqbal.dev
 #   /opt/cricket-app/src/deploy/behind-nginx/switch.sh api https://api.cricket.fawadiqbal.dev
+#   /opt/cricket-app/src/deploy/behind-nginx/switch.sh api https://api.cricket.fawadiqbal.dev --fresh
 #   /opt/cricket-app/src/deploy/behind-nginx/switch.sh supabase
-# The camera relay runs on its own server: set RELAY_SSH=user@relay-host (this
-# server needs an SSH key there), or add --skip-relay and run the relay's own
-# /opt/cricket-relay/switch-backend.sh there.
+# --fresh copies nothing from Supabase (the API starts on its own, empty
+# database) and needs no Supabase settings: only RELAY_URL in .env.
+# The camera relay on this server switches with its own
+# /opt/cricket-relay/switch-backend.sh; the API's .env needs the relay's
+# RELAY_SECRET. A relay on another server: set RELAY_SSH=user@relay-host (this
+# server needs an SSH key there), or add --skip-relay and switch it there.
 set -euo pipefail
 APP_DIR=${APP_DIR:-/opt/cricket-app}
 export COMPOSE_FILE=$APP_DIR/docker-compose.yml
