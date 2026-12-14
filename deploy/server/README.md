@@ -29,12 +29,33 @@ database restore.
 Always Free limits (Dec 2026): Ampere A1 is **2 OCPUs and 12 GB RAM** in
 total, 200 GB of block storage, 20 GB of Object Storage, 10 TB a month out.
 
+**Quickest way: `oci-launch.sh` from Cloud Shell.** Oracle often answers
+"Out of capacity" for the free Ampere shape. In the console open
+Developer tools → Cloud Shell and run:
+
+```
+curl -fsSLO https://raw.githubusercontent.com/fawadeqbal/cricket-club-app/main/deploy/server/oci-launch.sh
+SSH_KEY='ssh-rsa AAAA... your public key' bash oci-launch.sh
+```
+
+It makes the network (`cricket-vcn`, internet gateway, the ports below,
+public subnet `cricket-public`), then asks for the instance every minute,
+alternating 2 OCPU/12 GB and 1 OCPU/6 GB, until Oracle has room. The new
+VM runs `cloud-init.sh` on first boot, which does step 3 by itself. It's
+safe to run again: it reuses what exists. Grow a half-size VM later in
+Instance → Edit → Shape.
+
+By hand instead:
+
 1. **Compute → Instances → Create instance**
    * Image: **Canonical Ubuntu 24.04** (the aarch64 one is picked with the shape)
    * Shape: **Ampere → VM.Standard.A1.Flex, 2 OCPUs, 12 GB**
    * Networking: a VCN with a **public subnet**, and **Assign a public IPv4 address**
    * SSH keys: **Generate a key pair** and download the private key (keep it safe), or paste your own public key
-   * Boot volume: **Specify a custom size → 100 GB** (room for backups and Docker images)
+   * Boot volume: **Specify a custom size → 200 GB** at the default 10 VPU (Balanced). The whole free
+     allowance; higher VPU settings are billed
+   * Advanced options → Management → Paste cloud-init script: the contents of `cloud-init.sh`, so the
+     first boot runs the setup (step 3) by itself
 2. Optional but recommended: **Reserve the public IP** (Networking → IP management →
    Reserved public IPs) and attach it to the VM, so the address survives a rebuild.
 3. **Open the ports in the VCN security list** (Networking → Virtual cloud networks →
