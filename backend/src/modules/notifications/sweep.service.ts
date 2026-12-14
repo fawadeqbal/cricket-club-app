@@ -119,7 +119,7 @@ export class SweepService {
       }
     }
 
-    await this.repo.forgetSentKeys(now);
+    await this.repo.forgetSentKeys();
     return n;
   }
 }

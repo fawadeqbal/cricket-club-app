@@ -274,12 +274,13 @@ export class AlertsRepository {
       );
   }
 
-  /** Once-only keys are kept 120 days. */
-  async forgetSentKeys(now: Date): Promise<void> {
+  /**
+   * Once-only keys are kept 120 days. Aged by the database clock, which
+   * stamped them (NotifyService), not by the sweep's `now`.
+   */
+  async forgetSentKeys(): Promise<void> {
     await this.db
       .delete(notifySent)
-      .where(
-        sql`${notifySent.at} < ${now.toISOString()}::timestamptz - interval '120 days'`,
-      );
+      .where(sql`${notifySent.at} < now() - interval '120 days'`);
   }
 }
