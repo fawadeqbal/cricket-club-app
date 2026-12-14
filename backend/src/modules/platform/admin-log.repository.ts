@@ -45,8 +45,8 @@ export class AdminLogRepository {
         targetType: a.targetType ?? '',
         targetId: a.targetId ?? '',
         targetName: a.targetName ?? '',
-        // legacy admin_log: left(coalesce(p_summary, ''), 500), in characters
-        summary: [...(a.summary ?? '')].slice(0, 500).join(''),
+        // legacy admin_log: left(coalesce(p_summary, ''), 500)
+        summary: sql`left(${a.summary ?? ''}, 500)`,
       })
       .returning({ id: adminActions.id });
     return row!.id;

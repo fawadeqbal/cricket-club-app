@@ -18,6 +18,9 @@ import {
 } from '../support/factories.js';
 import { createTestApp, type TestApp } from '../support/test-app.js';
 
+const sorted = (xs: readonly string[]) =>
+  [...xs].sort((a, b) => a.localeCompare(b));
+
 /**
  * The admin panel's team, Users page and audit log. Cases ported from
  * supabase/tests/admin_panel_test.sql (reads, team, admin_log, deleting an admin).
@@ -80,20 +83,20 @@ describe('platform: admin me, team, users and audit log', () => {
         name: 'Bilal Billing',
         role: 'billing',
       });
-      expect([...b.body.permissions].sort()).toEqual(
-        [PlatformPermission.View, PlatformPermission.BillingManage].sort(),
+      expect(sorted(b.body.permissions)).toEqual(
+        sorted([PlatformPermission.View, PlatformPermission.BillingManage]),
       );
 
       const o = await t.http.get('/v1/admin/me').set(owner.auth).expect(200);
       expect(o.body.role).toBe('owner');
-      expect([...o.body.permissions].sort()).toEqual(
-        Object.values(PlatformPermission).sort(),
+      expect(sorted(o.body.permissions)).toEqual(
+        sorted(Object.values(PlatformPermission)),
       );
 
       const s = await t.http.get('/v1/admin/me').set(support.auth).expect(200);
       expect(s.body.role).toBe('support');
-      expect([...s.body.permissions].sort()).toEqual(
-        [...PLATFORM_ROLE_PERMISSIONS.support].sort(),
+      expect(sorted(s.body.permissions)).toEqual(
+        sorted([...PLATFORM_ROLE_PERMISSIONS.support]),
       );
       expect(s.body.permissions).not.toContain(PlatformPermission.AdminsManage);
     });

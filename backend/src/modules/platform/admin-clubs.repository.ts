@@ -16,7 +16,14 @@ import {
 import type { Keyset } from './paging.js';
 
 const c = clubs;
-const owner = sql`cm.club_id = ${c.id} and cm.role = 'owner'`;
+/**
+ * `clubs.id` for the subqueries below. In a one-table select Drizzle prints a
+ * bare column without its table (`"id"`), which inside a subquery would name
+ * the subquery's own `id`; a nested fragment keeps `"clubs"."id"`.
+ */
+const clubId = sql`${c.id}`;
+const clubCreatedAt = sql`${c.createdAt}`;
+const owner = sql`cm.club_id = ${clubId} and cm.role = 'owner'`;
 
 /**
  * One club with the numbers the panel's Clubs list shows (legacy admin_clubs(),
@@ -44,25 +51,25 @@ const summary = {
   ownerPhone: sql<
     string | null
   >`(select cm.phone from club_members cm where ${owner} order by cm.created_at, cm.id limit 1)`,
-  members: sql<number>`(select count(*)::int from club_members cm where cm.club_id = ${c.id} and cm.status = 'active')`,
-  transactions: sql<number>`(select count(*)::int from transactions t where t.club_id = ${c.id} and t.status = 'active')`,
+  members: sql<number>`(select count(*)::int from club_members cm where cm.club_id = ${clubId} and cm.status = 'active')`,
+  transactions: sql<number>`(select count(*)::int from transactions t where t.club_id = ${clubId} and t.status = 'active')`,
   moneyInPkr:
-    sql<number>`(select coalesce(sum(t.amount_pkr), 0)::bigint from transactions t where t.club_id = ${c.id} and t.status = 'active' and t.direction = 'in')`.mapWith(
+    sql<number>`(select coalesce(sum(t.amount_pkr), 0)::bigint from transactions t where t.club_id = ${clubId} and t.status = 'active' and t.direction = 'in')`.mapWith(
       Number,
     ),
   moneyOutPkr:
-    sql<number>`(select coalesce(sum(t.amount_pkr), 0)::bigint from transactions t where t.club_id = ${c.id} and t.status = 'active' and t.direction = 'out')`.mapWith(
+    sql<number>`(select coalesce(sum(t.amount_pkr), 0)::bigint from transactions t where t.club_id = ${clubId} and t.status = 'active' and t.direction = 'out')`.mapWith(
       Number,
     ),
-  matches: sql<number>`(select count(*)::int from matches m where m.club_id = ${c.id})`,
+  matches: sql<number>`(select count(*)::int from matches m where m.club_id = ${clubId})`,
   // Supabase ran in UTC: "this month" starts at midnight UTC on the 1st.
-  matchesThisMonth: sql<number>`(select count(*)::int from matches m where m.club_id = ${c.id} and m.starts_at >= date_trunc('month', now(), 'UTC'))`,
-  tournaments: sql<number>`(select count(*)::int from tournaments t where t.club_id = ${c.id})`,
+  matchesThisMonth: sql<number>`(select count(*)::int from matches m where m.club_id = ${clubId} and m.starts_at >= date_trunc('month', now(), 'UTC'))`,
+  tournaments: sql<number>`(select count(*)::int from tournaments t where t.club_id = ${clubId})`,
   lastActivity:
-    sql<Date>`greatest((select max(t.created_at) from transactions t where t.club_id = ${c.id}), (select max(m.updated_at) from matches m where m.club_id = ${c.id}), ${c.createdAt})`.mapWith(
+    sql<Date>`greatest((select max(t.created_at) from transactions t where t.club_id = ${clubId}), (select max(m.updated_at) from matches m where m.club_id = ${clubId}), ${clubCreatedAt})`.mapWith(
       c.createdAt,
     ),
-  pendingPayments: sql<number>`(select count(*)::int from payment_requests p where p.club_id = ${c.id} and p.status = 'pending')`,
+  pendingPayments: sql<number>`(select count(*)::int from payment_requests p where p.club_id = ${clubId} and p.status = 'pending')`,
 };
 
 const referrer = alias(clubs, 'referrer');
