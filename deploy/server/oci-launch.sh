@@ -15,7 +15,9 @@ MEMORY_GB=${MEMORY_GB:-12}
 # Grow it later: instance → Edit → Shape (a reboot).
 SMALL_OCPUS=${SMALL_OCPUS:-1}
 SMALL_MEMORY_GB=${SMALL_MEMORY_GB:-6}
-BOOT_GB=${BOOT_GB:-200}
+# The free 200 GB of block storage counts every boot volume. 150 GB leaves
+# room for a free Micro VM's 47 GB; use BOOT_GB=200 if this is the only VM.
+BOOT_GB=${BOOT_GB:-150}
 NAME=${NAME:-cricket-server}
 BRANCH=${BRANCH:-main}
 RETRY_S=${RETRY_S:-60}

@@ -52,8 +52,9 @@ By hand instead:
    * Shape: **Ampere → VM.Standard.A1.Flex, 2 OCPUs, 12 GB**
    * Networking: a VCN with a **public subnet**, and **Assign a public IPv4 address**
    * SSH keys: **Generate a key pair** and download the private key (keep it safe), or paste your own public key
-   * Boot volume: **Specify a custom size → 200 GB** at the default 10 VPU (Balanced). The whole free
-     allowance; higher VPU settings are billed
+   * Boot volume: **Specify a custom size** at the default 10 VPU (Balanced); higher VPU settings are
+     billed. The free 200 GB counts every boot volume: **150 GB** if you keep a free Micro VM (47 GB)
+     as well, **200 GB** if this is your only VM
    * Advanced options → Management → Paste cloud-init script: the contents of `cloud-init.sh`, so the
      first boot runs the setup (step 3) by itself
 2. Optional but recommended: **Reserve the public IP** (Networking → IP management →
