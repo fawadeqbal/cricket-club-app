@@ -52,8 +52,9 @@ export type AnnouncementInput = Pick<Announcement, "title" | "body" | "kind" | "
 };
 
 /**
- * Everything the panel reads and writes. Two implementations: Supabase (the
- * real data, through RLS and the admin_* functions) and sample data in memory.
+ * Everything the panel reads and writes. Three implementations: Supabase (the
+ * real data, through RLS and the admin_* functions), the NestJS API (backend/,
+ * the same data after the move) and sample data in memory.
  */
 export interface Backend {
   demo: boolean;
@@ -98,7 +99,8 @@ export interface Backend {
 
   payments(): Promise<Payment[]>;
   decidePayment(id: string, approve: boolean, reason: string): Promise<void>;
-  receiptUrl(path: string): Promise<string | null>;
+  /** A link to a payment's receipt photo, or null without one. */
+  receiptUrl(p: Pick<Payment, "id" | "receiptPath">): Promise<string | null>;
   billing(): Promise<BillingEvent[]>;
   plans(): Promise<Plan[]>;
   savePlan(p: Plan): Promise<void>;
@@ -135,7 +137,7 @@ export interface Backend {
   supportReply(id: string, body: string, files: { path: string; name: string }[], status?: TicketStatus | null): Promise<SupportThread>;
   supportSet(id: string, patch: { status?: TicketStatus; priority?: TicketPriority }): Promise<SupportThread>;
   /** Puts a file in the ticket's folder, ready to send with a reply. */
-  supportUpload(fileKey: string, file: File): Promise<{ path: string; name: string }>;
+  supportUpload(ticket: Pick<SupportThread, "id" | "fileKey">, file: File): Promise<{ path: string; name: string }>;
   /** A short-lived link to a ticket's file. */
   supportFileUrl(path: string): Promise<string | null>;
 

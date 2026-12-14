@@ -561,7 +561,7 @@ export function supabaseBackend(db: SupabaseClient): Backend {
 
     payments: async () => (await q(db.from("payment_requests").select(PAYMENT_COLS).order("created_at", { ascending: false }).limit(LIMIT))).map(toPayment),
     decidePayment: (id, approve, reason) => rpc("admin_decide_payment", { p_id: id, p_approve: approve, p_reason: reason }),
-    receiptUrl: async (path) => {
+    receiptUrl: async ({ receiptPath: path }) => {
       if (!path) return null;
       const { data } = await db.storage.from("payment-receipts").createSignedUrl(path, 600);
       return data?.signedUrl ?? null;
@@ -827,7 +827,7 @@ export function supabaseBackend(db: SupabaseClient): Backend {
     supportReply: async (id, body, files, status) =>
       toThread(await rpc("admin_support_reply", { p_id: id, p_body: body, p_files: files, p_status: status ?? null })),
     supportSet: async (id, patch) => toThread(await rpc("admin_support_set", { p_id: id, p_status: patch.status ?? null, p_priority: patch.priority ?? null })),
-    supportUpload: async (fileKey, file) => {
+    supportUpload: async ({ fileKey }, file) => {
       const path = supportFilePath(fileKey, file.name, randomPart());
       const { error } = await db.storage.from("support-files").upload(path, file, { contentType: fileType(file) || undefined, upsert: false });
       if (error) throw Object.assign(new Error(`${file.name}: ${error.message}`), { status: 400 });

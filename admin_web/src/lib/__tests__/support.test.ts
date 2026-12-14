@@ -152,7 +152,7 @@ describe("sample support desk", () => {
     expect((await demoBackend.supportTickets()).find((x) => x.id === id)!.adminUnread).toBe(0);
 
     const t = await demoBackend.supportThread(id);
-    const up = await demoBackend.supportUpload(t.fileKey, new File(["hello"], "steps.txt", { type: "text/plain" }));
+    const up = await demoBackend.supportUpload(t, new File(["hello"], "steps.txt", { type: "text/plain" }));
     expect(up.path.startsWith(`t/${t.fileKey}/`)).toBe(true);
     let r = await demoBackend.supportReply(id, "  You can share the invite code in the group.  ", [up]);
     expect(r.status).toBe("waiting_on_user");

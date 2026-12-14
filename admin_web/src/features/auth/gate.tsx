@@ -10,8 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/controls";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { useSession, useSignOut } from "@/lib/auth";
-import { hasSupabase, supabase } from "@/lib/supabase";
+import { signIn, useSession, useSignOut } from "@/lib/auth";
 
 function AuthFrame({ children }: { children: React.ReactNode }) {
   return (
@@ -36,13 +35,7 @@ export function PanelGate({ children }: { children: React.ReactNode }) {
   const q = useSession();
   const qc = useQueryClient();
 
-  React.useEffect(() => {
-    if (!hasSupabase) return;
-    const { data } = supabase().auth.onAuthStateChange((e) => {
-      if (e === "SIGNED_IN" || e === "SIGNED_OUT") void qc.invalidateQueries({ queryKey: ["session"] });
-    });
-    return () => data.subscription.unsubscribe();
-  }, [qc]);
+  React.useEffect(() => signIn.onChange(() => void qc.invalidateQueries({ queryKey: ["session"] })), [qc]);
 
   if (q.isLoading)
     return (
@@ -89,7 +82,7 @@ function NoAccess({ email }: { email: string }) {
   );
 }
 
-/** E-mail, then the 6-digit code Supabase sends (same sign-in as the app). */
+/** E-mail, then the 6-digit code the backend e-mails (same sign-in as the app). */
 function SignIn() {
   const [step, setStep] = React.useState<"email" | "code">("email");
   const [email, setEmail] = React.useState("");
@@ -102,16 +95,9 @@ function SignIn() {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const db = supabase();
-    const r =
-      step === "email"
-        ? await db.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: false } })
-        : await db.auth.verifyOtp({ email: email.trim(), token: code.replace(/\s/g, ""), type: "email" });
+    const failed = step === "email" ? await signIn.sendCode(email) : await signIn.verifyCode(email, code);
     setBusy(false);
-    if (r.error)
-      return setError(
-        step === "email" && r.error.message.includes("Signups not allowed") ? "No account with this e-mail. Sign in once in the app first." : r.error.message,
-      );
+    if (failed) return setError(failed);
     if (step === "email") setStep("code");
     else await qc.invalidateQueries({ queryKey: ["session"] });
   };

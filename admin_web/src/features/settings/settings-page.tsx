@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Segmented } from "@/components/ui/controls";
 import { useMe, useSignOut } from "@/lib/auth";
-import { hasSupabase } from "@/lib/supabase";
+import { apiUrl, backendKind, canSwitchBackend, switchBackend } from "@/lib/config";
 
 import { ROLE } from "../admins/admins-page";
 
@@ -87,21 +87,39 @@ export function SettingsPage() {
           <CardBody className="flex items-start gap-3">
             <span
               className={
-                hasSupabase
+                backendKind !== "demo"
                   ? "flex size-9 shrink-0 items-center justify-center rounded-lg bg-ok-soft text-ok"
                   : "flex size-9 shrink-0 items-center justify-center rounded-lg bg-money-soft text-money"
               }
             >
-              {hasSupabase ? <CheckCircle2 className="size-4" /> : <Database className="size-4" />}
+              {backendKind !== "demo" ? <CheckCircle2 className="size-4" /> : <Database className="size-4" />}
             </span>
             <div className="text-sm">
-              {hasSupabase ? (
+              {backendKind === "api" ? (
+                <>
+                  <p className="font-medium text-text">Connected to the new API</p>
+                  <p className="mt-0.5 text-text-2">
+                    <span className="font-mono text-xs">{apiUrl}</span>. Every change here is live in the app straight away, checked by the API&apos;s role
+                    rules, and written to the Audit log.
+                  </p>
+                  {canSwitchBackend && (
+                    <Button className="mt-3" size="sm" onClick={() => switchBackend("supabase")}>
+                      Go back to Supabase in this browser
+                    </Button>
+                  )}
+                </>
+              ) : backendKind === "supabase" ? (
                 <>
                   <p className="font-medium text-text">Connected to Supabase</p>
                   <p className="mt-0.5 text-text-2">
                     Project <span className="font-mono text-xs">{project}</span>. Every change here is live in the app straight away, checked by the database
                     rules, and written to the Audit log.
                   </p>
+                  {canSwitchBackend && (
+                    <Button className="mt-3" size="sm" onClick={() => switchBackend("api")}>
+                      Try the new API in this browser
+                    </Button>
+                  )}
                 </>
               ) : (
                 <>
