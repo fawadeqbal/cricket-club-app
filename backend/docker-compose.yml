@@ -1,0 +1,37 @@
+# Local or single-server setup: PostgreSQL + the API.
+#   docker compose up -d db
+#   docker compose run --rm api node dist/database/migrate.js
+#   docker compose up -d api
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: cricket
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d cricket']
+      interval: 5s
+      retries: 20
+    ports:
+      - '127.0.0.1:5432:5432'
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/cricket
+      STORAGE_DIR: /data/storage
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - api-files:/data/storage
+    ports:
+      - '127.0.0.1:3000:3000'
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  api-files:
