@@ -18,10 +18,16 @@ export interface PromoWithUses extends PromoRow {
   discountGivenPkr: number;
 }
 
-const PENDING = sql<number>`(select count(*) from ${paymentRequests} p where p.promo_id = ${promoCodes.id} and p.status = 'pending')::int`;
-const USED = sql<number>`((select count(*) from ${paymentRequests} p where p.promo_id = ${promoCodes.id} and p.status = 'approved')
-  + (select count(*) from ${promoRedemptions} r where r.promo_id = ${promoCodes.id}))::int`;
-const GIVEN = sql<number>`coalesce((select sum(p.discount_pkr) from ${paymentRequests} p where p.promo_id = ${promoCodes.id} and p.status = 'approved'), 0)::int`;
+/**
+ * The outer promo row's id, table-qualified: in a single-table select Drizzle
+ * writes columns unqualified, and a bare "id" inside the subqueries below
+ * would mean the payment's id.
+ */
+const PROMO_ID = sql`${promoCodes}."id"`;
+const PENDING = sql<number>`(select count(*) from ${paymentRequests} p where p.promo_id = ${PROMO_ID} and p.status = 'pending')::int`;
+const USED = sql<number>`((select count(*) from ${paymentRequests} p where p.promo_id = ${PROMO_ID} and p.status = 'approved')
+  + (select count(*) from ${promoRedemptions} r where r.promo_id = ${PROMO_ID}))::int`;
+const GIVEN = sql<number>`coalesce((select sum(p.discount_pkr) from ${paymentRequests} p where p.promo_id = ${PROMO_ID} and p.status = 'approved'), 0)::int`;
 
 /** Promo codes, free-days redemptions and wrong-code attempts. */
 @Injectable()
