@@ -66,7 +66,10 @@ export class PublicMatchesService {
         clubHasLive ??= await this.entitlements.has(c.clubId, 'liveStream');
         if (!clubHasLive) continue;
       }
-      const id = createHash('sha256').update(c.token).digest('hex').slice(0, 16);
+      const id = createHash('sha256')
+        .update(c.token)
+        .digest('hex')
+        .slice(0, 16);
       const bg = studio.background;
       return {
         whep: `${relay.replace(/\/+$/, '')}/watch_${id}/whep`,

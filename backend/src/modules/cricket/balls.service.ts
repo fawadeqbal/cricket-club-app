@@ -73,7 +73,10 @@ export class BallsService {
           'BALL_IN_OTHER_MATCH',
           { ids: taken },
         );
-      return { saved: await this.balls.upsert(matchId, balls, user.id, tx), match: m };
+      return {
+        saved: await this.balls.upsert(matchId, balls, user.id, tx),
+        match: m,
+      };
     });
     this.live.ballsChanged(match, {
       saved,
@@ -106,7 +109,12 @@ export class BallsService {
     const m = await this.matches.find(matchId);
     if (!m || m.clubId !== club.clubId) throw notFound();
     const deleted = oneInnings
-      ? await this.balls.deleteFromSeq(matchId, q.inningsNo!, q.fromSeq!, this.db)
+      ? await this.balls.deleteFromSeq(
+          matchId,
+          q.inningsNo!,
+          q.fromSeq!,
+          this.db,
+        )
       : await this.balls.deleteFromInnings(matchId, q.fromInnings!, this.db);
     if (deleted)
       this.live.ballsChanged(m, {

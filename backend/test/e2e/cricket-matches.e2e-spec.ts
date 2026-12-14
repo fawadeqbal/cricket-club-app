@@ -159,9 +159,9 @@ describe('cricket: matches (legacy RLS on matches, enforce_match_limit, notify t
     });
 
     it('checks the fields', async () => {
-      const missing = await put(owner, randomUUID(), { teamA: 'Only A' }).expect(
-        400,
-      );
+      const missing = await put(owner, randomUUID(), {
+        teamA: 'Only A',
+      }).expect(400);
       expect(missing.body.code).toBe('VALIDATION_FAILED');
       await put(owner, randomUUID(), {
         teamA: 'A',
@@ -418,7 +418,11 @@ describe('cricket: matches (legacy RLS on matches, enforce_match_limit, notify t
     it('match.card.changed when the public card changes (not when it is the same card)', async () => {
       const id = randomUUID();
       const seen = () => cards.filter((e) => e.matchId === id);
-      const card1 = { status: 'live', summary: { a: { name: 'Lions' } }, innings: [] };
+      const card1 = {
+        status: 'live',
+        summary: { a: { name: 'Lions' } },
+        innings: [],
+      };
       await put(scorer, id, {
         teamA: 'Lions',
         teamB: 'Tigers',
@@ -426,7 +430,11 @@ describe('cricket: matches (legacy RLS on matches, enforce_match_limit, notify t
       }).expect(200);
       // The same card with its keys in another order is not a change.
       await put(scorer, id, {
-        publicCard: { innings: [], summary: { a: { name: 'Lions' } }, status: 'live' },
+        publicCard: {
+          innings: [],
+          summary: { a: { name: 'Lions' } },
+          status: 'live',
+        },
       }).expect(200);
       await t.settle();
       expect(seen()).toHaveLength(0);
@@ -497,7 +505,10 @@ describe('cricket: matches (legacy RLS on matches, enforce_match_limit, notify t
       expect(ids.slice(0, 2)).toEqual([matchId, privateId]);
       const first = res.body.items[0];
       expect(first.balls.map((b: { seq: number }) => b.seq)).toEqual([0, 1]);
-      expect(first.balls[0]).toMatchObject({ inningsNo: 0, payload: { runs: 4 } });
+      expect(first.balls[0]).toMatchObject({
+        inningsNo: 0,
+        payload: { runs: 4 },
+      });
       expect(first.availability).toEqual([
         expect.objectContaining({ answer: 'maybe' }),
       ]);
@@ -508,7 +519,9 @@ describe('cricket: matches (legacy RLS on matches, enforce_match_limit, notify t
       expect(plain.body.items[0].balls).toBeUndefined();
       expect(plain.body.nextCursor).toEqual(expect.any(String));
       const next = await t.http
-        .get(`/v1/clubs/${clubId}/matches?limit=1&cursor=${plain.body.nextCursor}`)
+        .get(
+          `/v1/clubs/${clubId}/matches?limit=1&cursor=${plain.body.nextCursor}`,
+        )
         .set(member.auth)
         .expect(200);
       expect(next.body.items[0].id).toBe(privateId);
@@ -526,16 +539,23 @@ describe('cricket: matches (legacy RLS on matches, enforce_match_limit, notify t
       expect(one.body.balls).toHaveLength(2);
       await t.http.get(`/v1/matches/${matchId}`).set(outsider.auth).expect(403);
       await t.http.get(`/v1/matches/${matchId}`).expect(401);
-      await t.http.get(`/v1/matches/${randomUUID()}`).set(owner.auth).expect(404);
+      await t.http
+        .get(`/v1/matches/${randomUUID()}`)
+        .set(owner.auth)
+        .expect(404);
     });
 
     it("platform admins read every club's matches: public matches' balls only, no availability", async () => {
       const res = await t.http
-        .get(`/v1/clubs/${clubId}/matches?withBalls=true&withAvailability=true&limit=200`)
+        .get(
+          `/v1/clubs/${clubId}/matches?withBalls=true&withAvailability=true&limit=200`,
+        )
         .set(billing.auth)
         .expect(200);
       const pub = res.body.items.find((m: { id: string }) => m.id === matchId);
-      const priv = res.body.items.find((m: { id: string }) => m.id === privateId);
+      const priv = res.body.items.find(
+        (m: { id: string }) => m.id === privateId,
+      );
       expect(pub.balls).toHaveLength(2);
       expect(priv.balls).toEqual([]);
       expect(pub.availability).toEqual([]);
@@ -543,7 +563,9 @@ describe('cricket: matches (legacy RLS on matches, enforce_match_limit, notify t
         .get(`/v1/matches?clubId=${clubId}&limit=200`)
         .set(billing.auth)
         .expect(200);
-      expect(admin.body.items.find((m: { id: string }) => m.id === matchId)).toMatchObject({
+      expect(
+        admin.body.items.find((m: { id: string }) => m.id === matchId),
+      ).toMatchObject({
         clubName: 'Lions CC',
         tournamentName: null,
         teamA: 'Lions',
@@ -573,7 +595,12 @@ describe('cricket: matches (legacy RLS on matches, enforce_match_limit, notify t
       );
     });
     const save = (body: object, id = randomUUID()) =>
-      put(freeOwner, id, { teamA: 'A', teamB: 'B', startsAt: thisMonth(), ...body }, free);
+      put(
+        freeOwner,
+        id,
+        { teamA: 'A', teamB: 'B', startsAt: thisMonth(), ...body },
+        free,
+      );
 
     it('refuses a fifth scored match started in the month', async () => {
       const res = await save({ status: 'live' }).expect(403);
@@ -592,7 +619,9 @@ describe('cricket: matches (legacy RLS on matches, enforce_match_limit, notify t
     it('lets an upcoming match be saved, but not started', async () => {
       const id = randomUUID();
       await save({ status: 'upcoming' }, id).expect(200);
-      const res = await put(freeOwner, id, { status: 'live' }, free).expect(403);
+      const res = await put(freeOwner, id, { status: 'live' }, free).expect(
+        403,
+      );
       expect(res.body.message).toBe(LIMIT_MESSAGE);
       // The platform's own edits follow the same limit.
       await t.http

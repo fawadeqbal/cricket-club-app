@@ -169,7 +169,9 @@ describe('cricket: teams and players (legacy RLS on teams, players)', () => {
         .set(member.auth)
         .expect(200);
       expect(res.body.items.length).toBeGreaterThan(0);
-      expect(res.body.items.every((x: { clubId: string }) => x.clubId === clubId)).toBe(true);
+      expect(
+        res.body.items.every((x: { clubId: string }) => x.clubId === clubId),
+      ).toBe(true);
       await t.http
         .get(`/v1/clubs/${clubId}/teams`)
         .set(billing.auth)
@@ -179,18 +181,9 @@ describe('cricket: teams and players (legacy RLS on teams, players)', () => {
         .set(outsider.auth)
         .expect(403);
       const one = res.body.items[0];
-      await t.http
-        .get(`/v1/teams/${one.id}`)
-        .set(member.auth)
-        .expect(200);
-      await t.http
-        .get(`/v1/teams/${one.id}`)
-        .set(outsider.auth)
-        .expect(403);
-      await t.http
-        .get(`/v1/teams/${randomUUID()}`)
-        .set(owner.auth)
-        .expect(404);
+      await t.http.get(`/v1/teams/${one.id}`).set(member.auth).expect(200);
+      await t.http.get(`/v1/teams/${one.id}`).set(outsider.auth).expect(403);
+      await t.http.get(`/v1/teams/${randomUUID()}`).set(owner.auth).expect(404);
     });
 
     it('pages through teams in the order they were made', async () => {
@@ -224,7 +217,9 @@ describe('cricket: teams and players (legacy RLS on teams, players)', () => {
         .get(`/v1/clubs/${club.id}/teams?limit=2&cursor=${p2.body.nextCursor}`)
         .set(owner.auth)
         .expect(200);
-      expect(p3.body.items.map((x: { name: string }) => x.name)).toEqual(['T4']);
+      expect(p3.body.items.map((x: { name: string }) => x.name)).toEqual([
+        'T4',
+      ]);
       expect(p3.body.nextCursor).toBeNull();
       const bad = await t.http
         .get(`/v1/clubs/${club.id}/teams?cursor=nonsense`)
@@ -317,7 +312,9 @@ describe('cricket: teams and players (legacy RLS on teams, players)', () => {
         .send({ name: 'Shaheen', teamId: team.id })
         .expect(201);
       const all = await t.http.get('/v1/teams').set(billing.auth).expect(200);
-      expect(all.body.items.find((x: { id: string }) => x.id === team.id)).toMatchObject({
+      expect(
+        all.body.items.find((x: { id: string }) => x.id === team.id),
+      ).toMatchObject({
         clubName: 'Kings CC',
         players: 1,
       });
@@ -325,7 +322,11 @@ describe('cricket: teams and players (legacy RLS on teams, players)', () => {
         .get(`/v1/teams?clubId=${otherClubId}`)
         .set(billing.auth)
         .expect(200);
-      expect(one.body.items.every((x: { clubId: string }) => x.clubId === otherClubId)).toBe(true);
+      expect(
+        one.body.items.every(
+          (x: { clubId: string }) => x.clubId === otherClubId,
+        ),
+      ).toBe(true);
       await t.http.get('/v1/teams').set(owner.auth).expect(403);
     });
 
@@ -511,7 +512,9 @@ describe('cricket: teams and players (legacy RLS on teams, players)', () => {
         .get(`/v1/clubs/${clubId}/players?limit=200`)
         .set(member.auth)
         .expect(200);
-      expect(list.body.items.some((x: { id: string }) => x.id === p.id)).toBe(true);
+      expect(list.body.items.some((x: { id: string }) => x.id === p.id)).toBe(
+        true,
+      );
       await t.http
         .get(`/v1/clubs/${clubId}/players`)
         .set(outsider.auth)
@@ -529,7 +532,10 @@ describe('cricket: teams and players (legacy RLS on teams, players)', () => {
         .set(member.auth)
         .send({ name: 'x' })
         .expect(403);
-      await t.http.delete(`/v1/players/${p.id}`).set(treasurer.auth).expect(403);
+      await t.http
+        .delete(`/v1/players/${p.id}`)
+        .set(treasurer.auth)
+        .expect(403);
       await t.http.delete(`/v1/players/${p.id}`).set(owner.auth).expect(204);
       await t.http.get(`/v1/players/${p.id}`).set(owner.auth).expect(404);
     });

@@ -10,11 +10,7 @@ import {
   Put,
   Query,
 } from '@nestjs/common';
-import {
-  ApiNoContentResponse,
-  ApiOperation,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiNoContentResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Page } from '../../common/http/pagination.js';
 import { PageQuery } from '../../common/http/pagination.js';
 import {
@@ -53,11 +49,7 @@ export class PlayersController {
   }
 
   @Post('clubs/:clubId/players')
-  @RequireClub(
-    ClubPermission.SquadManage,
-    {},
-    PlatformPermission.ClubsManage,
-  )
+  @RequireClub(ClubPermission.SquadManage, {}, PlatformPermission.ClubsManage)
   @ApiOperation({ summary: 'Add a player (needs a name)' })
   create(
     @CurrentClub() club: ClubAccess,
@@ -67,11 +59,7 @@ export class PlayersController {
   }
 
   @Put('clubs/:clubId/players')
-  @RequireClub(
-    ClubPermission.SquadManage,
-    {},
-    PlatformPermission.ClubsManage,
-  )
+  @RequireClub(ClubPermission.SquadManage, {}, PlatformPermission.ClubsManage)
   @ApiOperation({
     summary:
       'Save several players with the ids made on the phone: creates them, or updates the fields sent',

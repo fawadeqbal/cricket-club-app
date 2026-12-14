@@ -30,10 +30,7 @@ export class AvailabilityRepository {
       .select({ id: clubMembers.id, profileId: clubMembers.profileId })
       .from(clubMembers)
       .where(
-        and(
-          inArray(clubMembers.id, memberIds),
-          eq(clubMembers.clubId, clubId),
-        ),
+        and(inArray(clubMembers.id, memberIds), eq(clubMembers.clubId, clubId)),
       );
   }
 

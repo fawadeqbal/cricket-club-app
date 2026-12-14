@@ -57,7 +57,11 @@ export class TeamsService {
    * Creates the team with the id made on the phone, or updates it: a write
    * sent twice is one row. Fields left out keep their value.
    */
-  upsert(clubId: string, teamId: string, dto: TeamFieldsDto): Promise<TeamView> {
+  upsert(
+    clubId: string,
+    teamId: string,
+    dto: TeamFieldsDto,
+  ): Promise<TeamView> {
     return this.db.transaction(async (tx) => {
       let existing = await this.teams.lock(teamId, tx);
       if (!existing) {

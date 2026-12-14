@@ -36,7 +36,10 @@ export class BallDto {
   @Max(100_000)
   seq: number;
 
-  @ApiProperty({ type: Object, description: 'The scoring event, as the app keeps it' })
+  @ApiProperty({
+    type: Object,
+    description: 'The scoring event, as the app keeps it',
+  })
   @IsObject()
   payload: Record<string, unknown>;
 }

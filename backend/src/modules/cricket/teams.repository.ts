@@ -37,7 +37,11 @@ export class TeamsRepository {
   }
 
   async find(id: string, db: DbOrTx = this.db): Promise<TeamRow | undefined> {
-    const [row] = await db.select().from(teams).where(eq(teams.id, id)).limit(1);
+    const [row] = await db
+      .select()
+      .from(teams)
+      .where(eq(teams.id, id))
+      .limit(1);
     return row;
   }
 

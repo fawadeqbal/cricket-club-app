@@ -10,11 +10,7 @@ import {
   Put,
   Query,
 } from '@nestjs/common';
-import {
-  ApiNoContentResponse,
-  ApiOperation,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiNoContentResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Page } from '../../common/http/pagination.js';
 import {
   CurrentClub,
@@ -51,11 +47,7 @@ export class MatchesController {
   }
 
   @Post('clubs/:clubId/matches')
-  @RequireClub(
-    ClubPermission.MatchesScore,
-    {},
-    PlatformPermission.ClubsManage,
-  )
+  @RequireClub(ClubPermission.MatchesScore, {}, PlatformPermission.ClubsManage)
   @ApiOperation({
     summary:
       'Add a match (needs teamA and teamB). Starting a scored match counts against the plan’s monthly limit',
@@ -69,11 +61,7 @@ export class MatchesController {
   }
 
   @Put('clubs/:clubId/matches/:matchId')
-  @RequireClub(
-    ClubPermission.MatchesScore,
-    {},
-    PlatformPermission.ClubsManage,
-  )
+  @RequireClub(ClubPermission.MatchesScore, {}, PlatformPermission.ClubsManage)
   @ApiOperation({
     summary:
       'Save a match with the id made on the phone: creates it, or updates the fields sent',

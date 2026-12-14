@@ -6,11 +6,7 @@ import {
   relayConfig,
   tournaments,
 } from '../../src/database/schema/index.js';
-import {
-  createClub,
-  createUser,
-  type TestUser,
-} from '../support/factories.js';
+import { createClub, createUser, type TestUser } from '../support/factories.js';
 import { createTestApp, type TestApp } from '../support/test-app.js';
 
 const shortOf = (id: string) => id.replace(/-/g, '').slice(0, 8);
@@ -53,7 +49,9 @@ describe('cricket: public match pages (legacy public_match, public_recent, publi
         status: 'live',
         publicCard: card('45/2'),
       });
-      const res = await t.http.get(`/v1/public/matches/${shortOf(m.id)}`).expect(200);
+      const res = await t.http
+        .get(`/v1/public/matches/${shortOf(m.id)}`)
+        .expect(200);
       expect(res.body).toEqual({
         state: 'ok',
         id: m.id,
@@ -100,12 +98,12 @@ describe('cricket: public match pages (legacy public_match, public_recent, publi
         id: older,
         createdAt: new Date('2026-06-01T00:00:00Z'),
       });
-      expect((await t.http.get('/v1/public/matches/abcdef12').expect(200)).body.id).toBe(
-        older,
-      );
-      expect((await t.http.get(`/v1/public/matches/${newer}`).expect(200)).body.id).toBe(
-        newer,
-      );
+      expect(
+        (await t.http.get('/v1/public/matches/abcdef12').expect(200)).body.id,
+      ).toBe(older);
+      expect(
+        (await t.http.get(`/v1/public/matches/${newer}`).expect(200)).body.id,
+      ).toBe(newer);
     });
 
     it('a private match says only that it is private, and whose it is', async () => {
@@ -113,12 +111,19 @@ describe('cricket: public match pages (legacy public_match, public_recent, publi
         isPublic: false,
         publicCard: card('1/0'),
       });
-      const res = await t.http.get(`/v1/public/matches/${shortOf(m.id)}`).expect(200);
+      const res = await t.http
+        .get(`/v1/public/matches/${shortOf(m.id)}`)
+        .expect(200);
       expect(res.body).toEqual({ state: 'private', club: 'Lions CC' });
     });
 
     it('anything else is missing', async () => {
-      for (const code of ['00000000', 'nothing', 'x'.repeat(65), randomUUID()]) {
+      for (const code of [
+        '00000000',
+        'nothing',
+        'x'.repeat(65),
+        randomUUID(),
+      ]) {
         const res = await t.http.get(`/v1/public/matches/${code}`).expect(200);
         expect(res.body).toEqual({ state: 'missing' });
       }
@@ -161,7 +166,9 @@ describe('cricket: public match pages (legacy public_match, public_recent, publi
         .returning();
 
       const res = await t.http
-        .get(`/v1/public/recent?since=${encodeURIComponent(since.toISOString())}`)
+        .get(
+          `/v1/public/recent?since=${encodeURIComponent(since.toISOString())}`,
+        )
         .expect(200);
       const codes = res.body.map((r: { code: string }) => r.code);
       expect(res.body).toContainEqual({
@@ -178,14 +185,19 @@ describe('cricket: public match pages (legacy public_match, public_recent, publi
         updatedAt: cup!.updatedAt.toISOString(),
         card: { name: 'Ramzan Cup' },
       });
-      for (const m of [hidden, noCard, stale]) expect(codes).not.toContain(shortOf(m.id));
+      for (const m of [hidden, noCard, stale])
+        expect(codes).not.toContain(shortOf(m.id));
       expect(codes).not.toContain(shortOf(secret!.id));
 
       // An older `since` picks up the older card too.
       const wider = await t.http
-        .get(`/v1/public/recent?since=${encodeURIComponent(new Date(old.getTime() - 1000).toISOString())}`)
+        .get(
+          `/v1/public/recent?since=${encodeURIComponent(new Date(old.getTime() - 1000).toISOString())}`,
+        )
         .expect(200);
-      expect(wider.body.map((r: { code: string }) => r.code)).toContain(shortOf(stale.id));
+      expect(wider.body.map((r: { code: string }) => r.code)).toContain(
+        shortOf(stale.id),
+      );
     });
 
     it('needs a valid `since`', async () => {
@@ -245,17 +257,33 @@ describe('cricket: public match pages (legacy public_match, public_recent, publi
 
     it('the newest camera that is sending wins; "output" counts when "web" is not set', async () => {
       const m = await newMatch(proClubId);
-      await camera(proClubId, m.id, { createdAt: new Date(Date.now() - 60_000) });
+      await camera(proClubId, m.id, {
+        createdAt: new Date(Date.now() - 60_000),
+      });
       const newest = await camera(proClubId, m.id, {
         studio: { output: 'sending', at: new Date().toISOString() },
       });
-      expect(await watch(shortOf(m.id))).toEqual({ whep: whepFor(newest), showing: null });
+      expect(await watch(shortOf(m.id))).toEqual({
+        whep: whepFor(newest),
+        showing: null,
+      });
     });
 
     it('nothing when the studio stopped reporting, stopped sending, or the camera can no longer stream', async () => {
       const cases: Partial<typeof liveCameras.$inferInsert>[] = [
-        { studio: { web: 'sending', at: new Date(Date.now() - 60_000).toISOString() } },
-        { studio: { web: 'idle', output: 'sending', at: new Date().toISOString() } },
+        {
+          studio: {
+            web: 'sending',
+            at: new Date(Date.now() - 60_000).toISOString(),
+          },
+        },
+        {
+          studio: {
+            web: 'idle',
+            output: 'sending',
+            at: new Date().toISOString(),
+          },
+        },
         { studio: {} },
         { state: 'ended' },
         { stopRequested: true },
@@ -299,7 +327,10 @@ describe('cricket: public match pages (legacy public_match, public_recent, publi
 
       const m = await newMatch(proClubId);
       await camera(proClubId, m.id);
-      await t.db.update(relayConfig).set({ studio: false }).where(eq(relayConfig.id, 1));
+      await t.db
+        .update(relayConfig)
+        .set({ studio: false })
+        .where(eq(relayConfig.id, 1));
       expect(await watch(shortOf(m.id))).toEqual(nothing);
       await t.db
         .update(relayConfig)

@@ -182,7 +182,11 @@ describe('cricket: live updates (legacy Supabase Realtime on matches and ball_ev
       .delete(`/v1/matches/${privateId}/balls?inningsNo=0&fromSeq=1`)
       .set(scorer.auth)
       .expect(200);
-    expect((await undone).data).toMatchObject({ saved: 0, deleted: 1, innings: [0] });
+    expect((await undone).data).toMatchObject({
+      saved: 0,
+      deleted: 1,
+      innings: [0],
+    });
 
     const updated = next(ours, room, 'match.updated');
     await putMatch(privateId, { result: 'Lions won by 3 runs' }).expect(200);

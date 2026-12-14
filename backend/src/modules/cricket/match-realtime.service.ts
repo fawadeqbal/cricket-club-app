@@ -47,7 +47,11 @@ export class MatchRealtime {
     const data = { matchId: m.id, tournamentId: m.tournamentId };
     this.realtime.publish(`match:${m.id}`, 'match.deleted', data);
     if (m.tournamentId)
-      this.realtime.publish(`tournament:${m.tournamentId}`, 'match.deleted', data);
+      this.realtime.publish(
+        `tournament:${m.tournamentId}`,
+        'match.deleted',
+        data,
+      );
   }
 
   /** Balls were added, fixed or undone (a tournament's page hears its matches' balls too). */
@@ -58,6 +62,10 @@ export class MatchRealtime {
     const data = { matchId: m.id, tournamentId: m.tournamentId, ...change };
     this.realtime.publish(`match:${m.id}`, 'balls.changed', data);
     if (m.tournamentId)
-      this.realtime.publish(`tournament:${m.tournamentId}`, 'balls.changed', data);
+      this.realtime.publish(
+        `tournament:${m.tournamentId}`,
+        'balls.changed',
+        data,
+      );
   }
 }

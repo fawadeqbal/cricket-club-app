@@ -14,7 +14,11 @@ import {
 } from '../support/factories.js';
 import { createTestApp, type TestApp } from '../support/test-app.js';
 
-const ball = (inningsNo: number, seq: number, payload: object = { runs: 1 }) => ({
+const ball = (
+  inningsNo: number,
+  seq: number,
+  payload: object = { runs: 1 },
+) => ({
   id: randomUUID(),
   inningsNo,
   seq,
@@ -100,7 +104,9 @@ describe('cricket: balls and availability (legacy RLS on ball_events and availab
       const b = ball(0, 0, { runs: 1 });
       await putBalls(scorer, matchId, [b]).expect(200);
       await putBalls(scorer, matchId, [b]).expect(200);
-      await putBalls(owner, matchId, [{ ...b, payload: { runs: 4, four: true } }]).expect(200);
+      await putBalls(owner, matchId, [
+        { ...b, payload: { runs: 4, four: true } },
+      ]).expect(200);
       const res = await getBalls(member, matchId).expect(200);
       expect(res.body).toEqual([
         {
@@ -133,7 +139,9 @@ describe('cricket: balls and availability (legacy RLS on ball_events and availab
       await putBalls(scorer, matchId, [ball(0, 0)]).expect(200);
       const res = await putBalls(scorer, matchId, [ball(0, 0)]).expect(409);
       expect(res.body.code).toBe('ALREADY_EXISTS');
-      expect((await getBalls(member, matchId).expect(200)).body).toHaveLength(1);
+      expect((await getBalls(member, matchId).expect(200)).body).toHaveLength(
+        1,
+      );
     });
 
     it('balls come back in scoring order: innings, then ball number', async () => {
@@ -147,7 +155,10 @@ describe('cricket: balls and availability (legacy RLS on ball_events and availab
       ]).expect(200);
       const res = await getBalls(member, matchId).expect(200);
       expect(
-        res.body.map((b: { inningsNo: number; seq: number }) => [b.inningsNo, b.seq]),
+        res.body.map((b: { inningsNo: number; seq: number }) => [
+          b.inningsNo,
+          b.seq,
+        ]),
       ).toEqual([
         [0, 0],
         [0, 1],
@@ -176,7 +187,10 @@ describe('cricket: balls and availability (legacy RLS on ball_events and availab
         .select()
         .from(ballEvents)
         .where(eq(ballEvents.id, taken));
-      expect(row).toMatchObject({ matchId: otherMatchId, payload: { runs: 2 } });
+      expect(row).toMatchObject({
+        matchId: otherMatchId,
+        payload: { runs: 2 },
+      });
     });
 
     it('checks the balls', async () => {
@@ -208,10 +222,14 @@ describe('cricket: balls and availability (legacy RLS on ball_events and availab
       ]).expect(200);
       const trim = (u: TestUser, q: string) =>
         t.http.delete(`/v1/matches/${matchId}/balls?${q}`).set(u.auth);
-      expect((await trim(scorer, 'inningsNo=0&fromSeq=2').expect(200)).body).toEqual({
+      expect(
+        (await trim(scorer, 'inningsNo=0&fromSeq=2').expect(200)).body,
+      ).toEqual({
         deleted: 2,
       });
-      expect((await trim(scorer, 'inningsNo=0&fromSeq=2').expect(200)).body).toEqual({
+      expect(
+        (await trim(scorer, 'inningsNo=0&fromSeq=2').expect(200)).body,
+      ).toEqual({
         deleted: 0,
       });
       expect((await trim(admin, 'fromInnings=1').expect(200)).body).toEqual({
@@ -219,12 +237,20 @@ describe('cricket: balls and availability (legacy RLS on ball_events and availab
       });
       const left = await getBalls(member, matchId).expect(200);
       expect(
-        left.body.map((b: { inningsNo: number; seq: number }) => [b.inningsNo, b.seq]),
+        left.body.map((b: { inningsNo: number; seq: number }) => [
+          b.inningsNo,
+          b.seq,
+        ]),
       ).toEqual([
         [0, 0],
         [0, 1],
       ]);
-      for (const q of ['', 'inningsNo=0', 'fromSeq=1', 'inningsNo=0&fromSeq=1&fromInnings=1']) {
+      for (const q of [
+        '',
+        'inningsNo=0',
+        'fromSeq=1',
+        'inningsNo=0&fromSeq=1&fromInnings=1',
+      ]) {
         const res = await trim(scorer, q).expect(400);
         expect(res.body.code).toBe('VALIDATION_FAILED');
       }
@@ -233,14 +259,22 @@ describe('cricket: balls and availability (legacy RLS on ball_events and availab
       expect(refused.body.code).toBe('ROLE_NOT_ALLOWED');
       await trim(treasurer, 'fromInnings=0').expect(403);
       await trim(support, 'fromInnings=0').expect(403);
-      expect((await getBalls(member, matchId).expect(200)).body).toHaveLength(2);
+      expect((await getBalls(member, matchId).expect(200)).body).toHaveLength(
+        2,
+      );
     });
 
     it("members read the balls; platform admins read public matches' balls only; outsiders cannot", async () => {
       await putBalls(scorer, privateId, [ball(0, 0)]).expect(200);
-      expect((await getBalls(member, privateId).expect(200)).body).toHaveLength(1);
-      expect((await getBalls(treasurer, publicId).expect(200)).body.length).toBeGreaterThan(0);
-      expect((await getBalls(billing, publicId).expect(200)).body.length).toBeGreaterThan(0);
+      expect((await getBalls(member, privateId).expect(200)).body).toHaveLength(
+        1,
+      );
+      expect(
+        (await getBalls(treasurer, publicId).expect(200)).body.length,
+      ).toBeGreaterThan(0);
+      expect(
+        (await getBalls(billing, publicId).expect(200)).body.length,
+      ).toBeGreaterThan(0);
       expect((await getBalls(billing, privateId).expect(200)).body).toEqual([]);
       const res = await getBalls(outsider, publicId).expect(403);
       expect(res.body.code).toBe('NOT_A_MEMBER');
@@ -301,11 +335,15 @@ describe('cricket: balls and availability (legacy RLS on ball_events and availab
       treasurerRow = await rowOf(clubId, treasurer);
       memberRow = await rowOf(clubId, member);
       hassan = (await addMember(t, clubId, 'member', undefined, 'Hassan')).id;
-      kingsMember = (await addMember(t, otherClubId, 'member', undefined, 'Babar')).id;
+      kingsMember = (
+        await addMember(t, otherClubId, 'member', undefined, 'Babar')
+      ).id;
     });
 
     it('every member answers for themselves, and can change their answer', async () => {
-      const first = await answer(member, [{ memberId: memberRow, answer: 'yes' }]).expect(200);
+      const first = await answer(member, [
+        { memberId: memberRow, answer: 'yes' },
+      ]).expect(200);
       expect(first.body).toEqual([
         { memberId: memberRow, answer: 'yes', updatedAt: expect.any(String) },
       ]);
@@ -317,17 +355,22 @@ describe('cricket: balls and availability (legacy RLS on ball_events and availab
       await answer(member, [{ memberId: memberRow, answer: 'no' }]).expect(200);
       const res = await list(member).expect(200);
       expect(res.body).toHaveLength(3);
-      expect(res.body.find((a: { memberId: string }) => a.memberId === memberRow)).toMatchObject({
+      expect(
+        res.body.find((a: { memberId: string }) => a.memberId === memberRow),
+      ).toMatchObject({
         answer: 'no',
       });
     });
 
     it('only owners and admins answer for other members', async () => {
       for (const u of [member, scorer, treasurer]) {
-        const res = await answer(u, [{ memberId: hassan, answer: 'yes' }]).expect(403);
+        const res = await answer(u, [
+          { memberId: hassan, answer: 'yes' },
+        ]).expect(403);
         expect(res.body).toMatchObject({
           code: 'AVAILABILITY_NOT_YOURS',
-          message: 'Only the club owner and admins can answer for other members',
+          message:
+            'Only the club owner and admins can answer for other members',
         });
       }
       // Mixing your own answer with someone else's still needs the role.
@@ -341,19 +384,23 @@ describe('cricket: balls and availability (legacy RLS on ball_events and availab
         { memberId: ownerRow, answer: 'yes' },
         { memberId: adminRow, answer: 'maybe' },
       ]).expect(200);
-      expect(res.body.find((a: { memberId: string }) => a.memberId === hassan)).toMatchObject({
+      expect(
+        res.body.find((a: { memberId: string }) => a.memberId === hassan),
+      ).toMatchObject({
         answer: 'no',
       });
     });
 
     it("answers are for members of the match's club", async () => {
       for (const memberId of [kingsMember, randomUUID()]) {
-        const res = await answer(owner, [{ memberId, answer: 'yes' }]).expect(422);
+        const res = await answer(owner, [{ memberId, answer: 'yes' }]).expect(
+          422,
+        );
         expect(res.body.code).toBe('MEMBER_NOT_IN_CLUB');
       }
-      const theirs = await answer(outsider, [{ memberId: kingsMember, answer: 'yes' }]).expect(
-        403,
-      );
+      const theirs = await answer(outsider, [
+        { memberId: kingsMember, answer: 'yes' },
+      ]).expect(403);
       expect(theirs.body.code).toBe('NOT_A_MEMBER');
     });
 
@@ -382,8 +429,12 @@ describe('cricket: balls and availability (legacy RLS on ball_events and availab
 
     it('taking an answer back: your own, or anyone’s for owners and admins', async () => {
       const del = (u: TestUser, memberId: string) =>
-        t.http.delete(`/v1/matches/${matchId}/availability/${memberId}`).set(u.auth);
-      await answer(member, [{ memberId: memberRow, answer: 'yes' }]).expect(200);
+        t.http
+          .delete(`/v1/matches/${matchId}/availability/${memberId}`)
+          .set(u.auth);
+      await answer(member, [{ memberId: memberRow, answer: 'yes' }]).expect(
+        200,
+      );
       await answer(owner, [{ memberId: hassan, answer: 'yes' }]).expect(200);
       await del(member, memberRow).expect(204);
       const again = await del(member, memberRow).expect(404);
@@ -393,8 +444,12 @@ describe('cricket: balls and availability (legacy RLS on ball_events and availab
       await del(admin, hassan).expect(204);
       await del(outsider, hassan).expect(403);
       const res = await list(member).expect(200);
-      expect(res.body.map((a: { memberId: string }) => a.memberId)).not.toContain(memberRow);
-      expect(res.body.map((a: { memberId: string }) => a.memberId)).not.toContain(hassan);
+      expect(
+        res.body.map((a: { memberId: string }) => a.memberId),
+      ).not.toContain(memberRow);
+      expect(
+        res.body.map((a: { memberId: string }) => a.memberId),
+      ).not.toContain(hassan);
     });
 
     it('members who left, and suspended clubs, cannot answer', async () => {
@@ -405,7 +460,9 @@ describe('cricket: balls and availability (legacy RLS on ball_events and availab
         .update(clubMembers)
         .set({ status: 'inactive' })
         .where(eq(clubMembers.id, row.id));
-      const gone = await answer(leaver, [{ memberId: row.id, answer: 'no' }]).expect(403);
+      const gone = await answer(leaver, [
+        { memberId: row.id, answer: 'no' },
+      ]).expect(403);
       expect(gone.body.code).toBe('NOT_A_MEMBER');
 
       const boss = await createUser(t);
@@ -413,10 +470,15 @@ describe('cricket: balls and availability (legacy RLS on ball_events and availab
       const player = await createUser(t);
       const playerRow = await addMember(t, club.id, 'member', player);
       const suspendedMatch = await newMatch(club.id);
-      await answer(player, [{ memberId: playerRow.id, answer: 'yes' }], suspendedMatch).expect(
-        200,
-      );
-      await t.db.update(clubs).set({ status: 'suspended' }).where(eq(clubs.id, club.id));
+      await answer(
+        player,
+        [{ memberId: playerRow.id, answer: 'yes' }],
+        suspendedMatch,
+      ).expect(200);
+      await t.db
+        .update(clubs)
+        .set({ status: 'suspended' })
+        .where(eq(clubs.id, club.id));
       const res = await answer(
         player,
         [{ memberId: playerRow.id, answer: 'no' }],

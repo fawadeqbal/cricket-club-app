@@ -50,10 +50,7 @@ export class PlayersRepository {
       .limit(limit + 1);
   }
 
-  async find(
-    id: string,
-    db: DbOrTx = this.db,
-  ): Promise<PlayerRow | undefined> {
+  async find(id: string, db: DbOrTx = this.db): Promise<PlayerRow | undefined> {
     const [row] = await db
       .select()
       .from(players)
