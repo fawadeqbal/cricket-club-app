@@ -19,9 +19,12 @@ echo "== $PRETTY_NAME, $(uname -m)"
 
 if command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -y
-  apt-get upgrade -y
-  apt-get install -y ca-certificates curl git jq gnupg unattended-upgrades fail2ban \
+  # On first boot, cloud-init and unattended-upgrades may still hold the
+  # dpkg lock: wait for it instead of failing.
+  apt() { apt-get -y -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold "$@"; }
+  apt update
+  apt upgrade
+  apt install ca-certificates curl git jq gnupg unattended-upgrades fail2ban \
     iptables-persistent netfilter-persistent htop rsync rclone
   dpkg-reconfigure -f noninteractive unattended-upgrades
   if ! command -v docker >/dev/null; then
@@ -30,8 +33,8 @@ if command -v apt-get >/dev/null; then
     chmod a+r /etc/apt/keyrings/docker.asc
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" \
       > /etc/apt/sources.list.d/docker.list
-    apt-get update -y
-    apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    apt update
+    apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   fi
 elif command -v dnf >/dev/null; then
   dnf -y update
@@ -56,7 +59,7 @@ systemctl enable --now docker
 systemctl restart docker
 docker network inspect global-proxy >/dev/null 2>&1 || docker network create global-proxy
 # Let the login user run docker without sudo.
-login_user=${SUDO_USER:-}
+login_user=${LOGIN_USER:-${SUDO_USER:-}}
 if [ -n "$login_user" ] && [ "$login_user" != root ]; then usermod -aG docker "$login_user"; fi
 
 # Time zone (cron and backup times follow it; Postgres stores UTC).
