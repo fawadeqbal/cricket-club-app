@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/env.dart';
+import '../data/api/api_client.dart';
 import 'push.dart';
 import 'push_tray.dart';
 
@@ -60,17 +61,18 @@ class LiveFollow extends ChangeNotifier with WidgetsBindingObserver {
   Future<FollowResult> follow(String code, {Map<String, dynamic>? card, String lang = 'en'}) async {
     code = code.toLowerCase();
     final push = Push.instance;
-    if (!push.available || !Env.hasSupabase) return FollowResult.noPush;
+    if (!push.available || !Env.hasServer) return FollowResult.noPush;
     _busy.add(code);
     notifyListeners();
     try {
       if (push.allowed != true && !await push.ask(register: false)) return FollowResult.blocked;
       final token = await push.token();
       if (token == null) return FollowResult.failed;
-      final r = await Supabase.instance.client
-          .rpc('follow_match', params: {'p_code': code, 'p_token': token, 'p_platform': 'android'})
-          .timeout(const Duration(seconds: 15));
-      final res = Map<String, dynamic>.from(r as Map);
+      final res = Env.useApi
+          ? await _followApi(code, token)
+          : Map<String, dynamic>.from(await Supabase.instance.client
+              .rpc('follow_match', params: {'p_code': code, 'p_token': token, 'p_platform': 'android'})
+              .timeout(const Duration(seconds: 15)) as Map);
       if (res['ok'] != true) {
         return switch (res['why']) {
           'ended' => FollowResult.ended,
@@ -92,6 +94,26 @@ class LiveFollow extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// follow_match on the API: refusals come back as errors with the same
+  /// reason the old function answered ({ok: false, why}).
+  Future<Map<String, dynamic>> _followApi(String code, String token) async {
+    try {
+      await ApiClient.instance
+          .post('/public/live-follows', {'code': code, 'token': token, 'platform': 'android'}, false)
+          .timeout(const Duration(seconds: 15));
+      return {'ok': true};
+    } on ApiException catch (e) {
+      return {
+        'ok': false,
+        'why': switch (e.code) {
+          'MATCH_ENDED' => 'ended',
+          'MATCH_NOT_FOUND' => 'missing',
+          _ => (e.details is Map ? (e.details as Map)['why'] : null) ?? 'failed',
+        },
+      };
+    }
+  }
+
   Future<void> unfollow(String code) async {
     code = code.toLowerCase();
     _codes = {..._codes}..remove(code);
@@ -99,8 +121,14 @@ class LiveFollow extends ChangeNotifier with WidgetsBindingObserver {
     await _save();
     await Push.instance.cancelLive(code);
     final token = await Push.instance.token();
-    if (token == null || !Env.hasSupabase) return;
+    if (token == null || !Env.hasServer) return;
     try {
+      if (Env.useApi) {
+        await ApiClient.instance
+            .post('/public/live-follows/unfollow', {'code': code, 'token': token}, false)
+            .timeout(const Duration(seconds: 10));
+        return;
+      }
       await Supabase.instance.client
           .rpc('unfollow_match', params: {'p_code': code, 'p_token': token})
           .timeout(const Duration(seconds: 10));

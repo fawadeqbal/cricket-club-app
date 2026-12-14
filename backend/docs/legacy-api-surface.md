@@ -1,0 +1,149 @@
+# Legacy API surface (what the clients call on Supabase)
+
+Generated from the clients' code. `who:path` = which client calls it and where.
+
+## RPC functions
+
+- `accounts_claim`: relay:relay/accounts/accounts.js
+- `accounts_done`: relay:relay/accounts/accounts.js
+- `admin_add_admin`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_announcement_reach`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_clubs`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_dashboard`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_decide_payment`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_delete_club`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_end_user_sessions`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_extend_trial`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_log`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_promo_uses`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_referrals`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_remove_admin`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_set_notes`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_set_plan`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_set_status`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_site_report`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_site_visits`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_stop_stream`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_streams`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_support_reply`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_support_set`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_support_thread`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_support_tickets`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_team`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_test_announcement`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_user_sessions`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `admin_users`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `camera_decide`: app:lib/data/supabase_repository.dart
+- `camera_direct`: app:lib/data/supabase_repository.dart
+- `camera_fans`: public-web:web_public/pub/cam.js
+- `camera_join`: public-web:web_public/pub/cam.js
+- `camera_pair`: public-web:web_public/pub/cam.js
+- `camera_pair_code`: app:lib/data/supabase_repository.dart
+- `camera_remove`: app:lib/data/supabase_repository.dart
+- `camera_report`: app:lib/data/supabase_repository.dart, public-web:web_public/pub/cam.js
+- `camera_retry`: app:lib/data/supabase_repository.dart
+- `camera_self`: app:lib/data/supabase_repository.dart
+- `camera_studio`: app:lib/data/supabase_repository.dart, public-web:web_public/pub/cam.js
+- `check_signup_code`: app:lib/data/supabase_repository.dart
+- `club_billing_history`: app:lib/data/supabase_repository.dart
+- `club_camera_report`: public-web:web_public/pub/cam.js
+- `club_referrals`: app:lib/data/supabase_repository.dart
+- `confirm_my_session`: app:lib/data/account_security.dart
+- `create_club`: app:lib/data/supabase_repository.dart
+- `delete_my_account`: app:lib/data/supabase_repository.dart
+- `drone_address`: app:lib/data/supabase_repository.dart
+- `drone_check`: relay:relay/worker/relay.py
+- `end_my_other_sessions`: app:lib/data/account_security.dart
+- `end_my_session`: app:lib/data/account_security.dart
+- `fan_act`: app:lib/data/supabase_repository.dart
+- `fan_live_url`: app:lib/data/supabase_repository.dart
+- `fb_check_live`: app:lib/data/supabase_repository.dart
+- `fb_check_lives`: app:lib/data/supabase_repository.dart
+- `fb_connect_choose`: app:lib/data/supabase_repository.dart
+- `fb_connect_offer`: edge:supabase/functions/fb-oauth/index.ts
+- `fb_connect_options`: app:lib/data/supabase_repository.dart
+- `fb_connect_result`: app:lib/data/supabase_repository.dart
+- `fb_connect_save`: edge:supabase/functions/fb-oauth/index.ts
+- `fb_connect_start`: app:lib/data/supabase_repository.dart
+- `follow_match`: app:lib/services/live_follow.dart, public-web:web_public/pub/app.js
+- `ip_place_get`: edge:supabase/functions/ip-place/index.ts
+- `ip_place_save`: edge:supabase/functions/ip-place/index.ts
+- `join_club`: app:lib/data/supabase_repository.dart
+- `live_accounts`: app:lib/data/supabase_repository.dart
+- `mark_notifications_read`: app:lib/services/notifications.dart
+- `my_sessions`: app:lib/data/account_security.dart
+- `my_sign_in_history`: app:lib/data/account_security.dart
+- `note_code_event`: app:lib/data/account_security.dart
+- `note_sign_out`: app:lib/data/account_security.dart
+- `public_invite`: site:web_site/site.js
+- `public_match`: app:lib/screens/matches/follow_match.dart, public-web:web_public/pub/live-sw.js
+- `public_site_config`: site:web_site/download/index.html, site:web_site/site.js
+- `public_watch`: public-web:web_public/pub/app.js
+- `push_vapid`: edge:supabase/functions/push-send/index.ts
+- `push_vapid_set`: edge:supabase/functions/push-send/index.ts
+- `quote_pro`: app:lib/data/supabase_repository.dart
+- `redeem_promo_days`: app:lib/data/supabase_repository.dart
+- `register_push_token`: app:lib/services/push.dart
+- `relay_check`: relay:relay/worker/relay.py
+- `relay_report`: relay:relay/studio/studio.js
+- `relay_target`: relay:relay/studio/studio.js
+- `relay_targets`: relay:relay/studio/studio.js
+- `set_club_referrer`: app:lib/data/supabase_repository.dart
+- `site_track`: site:web_site/site.js
+- `start_trial`: app:lib/data/supabase_repository.dart
+- `studio_comment_source`: relay:relay/studio/studio.js
+- `studio_comments`: relay:relay/studio/studio.js
+- `studio_fans`: relay:relay/studio/studio.js
+- `studio_feed`: relay:relay/studio/studio.js
+- `studio_links`: relay:relay/studio/studio.js
+- `studio_report`: relay:relay/studio/studio.js
+- `submit_payment`: app:lib/data/supabase_repository.dart
+- `support_attach`: app:lib/services/support.dart
+- `support_close`: app:lib/services/support.dart
+- `support_my_tickets`: app:lib/services/support.dart
+- `support_open`: app:lib/services/support.dart
+- `support_reply`: app:lib/services/support.dart
+- `support_ticket`: app:lib/services/support.dart
+- `support_web_attach`: site:web_site/site.js
+- `support_web_open`: site:web_site/site.js
+- `support_web_ticket`: site:web_site/site.js
+- `touch_session`: app:lib/data/account_security.dart
+- `unfollow_match`: app:lib/services/live_follow.dart, app:lib/services/push_tray.dart
+- `unregister_push_token`: app:lib/services/push.dart
+- `web_push_key`: public-web:web_public/pub/app.js
+
+## Tables read or written directly (PostgREST)
+
+- `admin_actions`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `announcements`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `app_settings`: admin:admin_web/src/lib/data/supabase-backend.ts, app:lib/data/supabase_repository.dart
+- `availability`: app:lib/data/supabase_repository.dart
+- `ball_events`: app:lib/data/supabase_repository.dart
+- `billing_events`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `camera_devices`: app:lib/data/supabase_repository.dart
+- `club_live`: app:lib/data/supabase_repository.dart
+- `club_members`: admin:admin_web/src/lib/data/supabase-backend.ts, app:lib/data/app_state.dart, app:lib/data/supabase_repository.dart
+- `clubs`: admin:admin_web/src/lib/data/supabase-backend.ts, app:lib/data/supabase_repository.dart
+- `fixtures`: app:lib/data/supabase_repository.dart
+- `fund_goals`: admin:admin_web/src/lib/data/supabase-backend.ts, app:lib/data/supabase_repository.dart
+- `live_cameras`: app:lib/data/supabase_repository.dart
+- `live_destinations`: app:lib/data/supabase_repository.dart
+- `logos`: app:lib/data/supabase_repository.dart
+- `matches`: admin:admin_web/src/lib/data/supabase-backend.ts, app:lib/data/supabase_repository.dart
+- `notification_prefs`: app:lib/services/notifications.dart
+- `notifications`: app:lib/services/notifications.dart
+- `payment_requests`: admin:admin_web/src/lib/data/supabase-backend.ts, app:lib/data/supabase_repository.dart
+- `plans`: admin:admin_web/src/lib/data/supabase-backend.ts, app:lib/data/supabase_repository.dart
+- `platform_admins`: admin:admin_web/src/lib/auth.ts
+- `players`: admin:admin_web/src/lib/data/supabase-backend.ts, app:lib/data/supabase_repository.dart
+- `promo_codes`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `support_tickets`: admin:admin_web/src/lib/data/supabase-backend.ts
+- `teams`: admin:admin_web/src/lib/data/supabase-backend.ts, app:lib/data/supabase_repository.dart
+- `tournament_teams`: app:lib/data/supabase_repository.dart
+- `tournaments`: admin:admin_web/src/lib/data/supabase-backend.ts, app:lib/data/supabase_repository.dart
+- `transactions`: admin:admin_web/src/lib/data/supabase-backend.ts, app:lib/data/supabase_repository.dart
+
+## Edge Functions
+
+- `fb-oauth`: app:lib/data/supabase_repository.dart, edge:supabase/functions/fb-oauth/index.ts
+- `ip-place`: app:lib/data/account_security.dart

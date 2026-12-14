@@ -19,6 +19,11 @@
 //
 // Environment: SITE_URL, BASE, SUPABASE_URL, SUPABASE_KEY, APK_URL, OG_TZ,
 // RECENT_DAYS, GITHUB_SHA. Without SUPABASE_URL it only writes the shell pages.
+//
+// The NestJS API (backend/): API_URL is its address without /v1. BACKEND=api
+// makes it the default for this build and for the pages it writes; anything
+// else keeps Supabase, and the pages still carry API_URL so one browser can
+// try the API with ?backend=api (see web_public/pub/api.js).
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -37,6 +42,22 @@ const BASE = env.BASE || '/';
 const SITE_URL = (env.SITE_URL || 'https://cricket.fawadiqbal.dev/').replace(/\/?$/, '/');
 const SUPABASE_URL = env.SUPABASE_URL || '';
 const SUPABASE_KEY = env.SUPABASE_KEY || '';
+const API_URL = (env.API_URL || '').replace(/\/+$/, '');
+if (API_URL && !/^https?:\/\//.test(API_URL)) throw new Error('API_URL must start with https:// (or http:// for a local test)');
+const NEST = !!API_URL && env.BACKEND === 'api';
+if (env.BACKEND === 'api' && !API_URL) throw new Error('BACKEND=api needs API_URL');
+// What the pages read: the Supabase pair, plus the API when it is set.
+const BACKEND_CFG = {
+  url: SUPABASE_URL, key: SUPABASE_KEY,
+  ...(API_URL ? { api: API_URL, backend: NEST ? 'api' : 'supabase' } : {}),
+};
+// The API's answers in the Supabase shape the build reads.
+const snake = (k) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+const deepSnake = (v) => Array.isArray(v) ? v.map(deepSnake)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [snake(k), deepSnake(x)])) : v;
+const shallowSnake = (v) => v && typeof v === 'object' && !Array.isArray(v)
+  ? Object.fromEntries(Object.entries(v).map(([k, x]) => [snake(k), x])) : v;
+const PRECONNECT = (NEST ? API_URL : SUPABASE_URL) || 'https://supabase.co';
 const DEFAULT_APK = env.APK_URL || 'https://github.com/fawadeqbal/cricket-club-app/releases/latest/download/cricket-club-manager.apk';
 // "Get the app" on public pages goes through /download, which reads the
 // admin-controlled link at click time.
@@ -67,15 +88,17 @@ const DEFAULT_SITE = {
   },
 };
 async function siteConfig() {
-  if (!SUPABASE_URL || !SUPABASE_KEY) return DEFAULT_SITE;
+  if (!NEST && (!SUPABASE_URL || !SUPABASE_KEY)) return DEFAULT_SITE;
   try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/public_site_config`, {
-      method: 'POST',
-      headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
-      body: '{}',
-    });
+    const res = NEST
+      ? await fetch(`${API_URL}/v1/public/site-config`)
+      : await fetch(`${SUPABASE_URL}/rest/v1/rpc/public_site_config`, {
+        method: 'POST',
+        headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+        body: '{}',
+      });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const c = await res.json();
+    const c = NEST ? deepSnake(await res.json()) : await res.json();
     if (!c || !/^https:\/\//.test(c.apk_url || '')) throw new Error('no apk_url');
     const plans = {};
     for (const k of ['free', 'pro']) plans[k] = { ...DEFAULT_SITE.plans[k], ...(c.plans?.[k] || {}) };
@@ -114,7 +137,8 @@ const SITE = await siteConfig();
 }
 const siteSrc = join(root, 'web_site');
 const SITE_VER = createHash('sha1')
-  .update(['site.css', 'site.js'].map((f) => readFileSync(join(siteSrc, f))).join('\n'))
+  .update(['site.css', 'site.js'].map((f) => readFileSync(join(siteSrc, f)))
+    .concat(readFileSync(join(root, 'web_public/pub/api.js'))).join('\n'))
   .digest('hex').slice(0, 10);
 {
   const n = (v) => (v === null || v === undefined ? 'Unlimited' : Number(v).toLocaleString('en-US'));
@@ -149,7 +173,7 @@ const SITE_VER = createHash('sha1')
     __QR__: (await QRCode.toString(`${SITE_URL}download/?utm_source=qr&utm_medium=website&utm_campaign=home`,
       { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#0B3D2E', light: '#ffffff' } }))
       .replace('<svg ', '<svg role="img" aria-label="QR code for the download page" '),
-    __CFG__: JSON.stringify({ url: SUPABASE_URL, key: SUPABASE_KEY }).replace(/</g, '\\u003c'),
+    __CFG__: JSON.stringify(BACKEND_CFG).replace(/</g, '\\u003c'),
     // Privacy and data deletion pages (Meta needs both before the Facebook
     // app can go Live). CONTACT_EMAIL is a repository variable.
     __CONTACT__: env.CONTACT_EMAIL
@@ -238,9 +262,9 @@ ${urls.filter((m) => m.lang === 'ur').map(line).join('\n')}
 const pubSrc = join(root, 'web_public/pub');
 cpSync(pubSrc, join(site, 'pub'), { recursive: true });
 const VER = createHash('sha1')
-  .update(['app.js', 'app.css', 'og.js', 'cam.js', 'cam.css', 'strip.js'].map((f) => readFileSync(join(pubSrc, f))).join('\n'))
+  .update(['api.js', 'app.js', 'app.css', 'og.js', 'cam.js', 'cam.css', 'strip.js'].map((f) => readFileSync(join(pubSrc, f))).join('\n'))
   .digest('hex').slice(0, 10);
-const CFG = JSON.stringify({ url: SUPABASE_URL, key: SUPABASE_KEY, site: SITE_URL, apk: APK_URL });
+const CFG = JSON.stringify({ ...BACKEND_CFG, site: SITE_URL, apk: APK_URL });
 const template = readFileSync(join(root, 'web_public/page.html'), 'utf8');
 
 function pageHtml({ title, meta = '' }) {
@@ -249,7 +273,7 @@ function pageHtml({ title, meta = '' }) {
     .replaceAll('__TITLE__', esc(title))
     .replaceAll('__META__', meta)
     .replaceAll('__VER__', VER)
-    .replaceAll('__SUPABASE__', SUPABASE_URL || 'https://supabase.co')
+    .replaceAll('__SUPABASE__', PRECONNECT)
     .replaceAll('__CFG__', CFG.replace(/</g, '\\u003c'));
 }
 
@@ -280,7 +304,7 @@ for (const k of ['m', 't']) {
 write(join(site, 'cam', 'index.html'), readFileSync(join(root, 'web_public/cam.html'), 'utf8')
   .replaceAll('__BASE__', BASE)
   .replaceAll('__VER__', VER)
-  .replaceAll('__SUPABASE__', SUPABASE_URL || 'https://supabase.co')
+  .replaceAll('__SUPABASE__', PRECONNECT)
   .replaceAll('__CFG__', CFG.replace(/</g, '\\u003c')));
 
 // ---------------------------------------------------------------- 404 router
@@ -294,8 +318,13 @@ else if (!/\\/(m|t)\\/[A-Za-z0-9-]{4,40}\\/?$/.test(p)) location.replace(b); })(
 
 // ---------------------------------------------------------------- per-match pages
 async function recent() {
-  if (!SUPABASE_URL || !SUPABASE_KEY) return [];
+  if (!NEST && (!SUPABASE_URL || !SUPABASE_KEY)) return [];
   const since = new Date(Date.now() - RECENT_DAYS * 86400e3).toISOString();
+  if (NEST) {
+    const res = await fetch(`${API_URL}/v1/public/recent?since=${encodeURIComponent(since)}`);
+    if (!res.ok) throw new Error(`public/recent: HTTP ${res.status} ${await res.text()}`);
+    return (await res.json()).map(shallowSnake);
+  }
   const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/public_recent`, {
     method: 'POST',
     headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },

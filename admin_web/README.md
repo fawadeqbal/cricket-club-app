@@ -32,6 +32,18 @@ NEXT_PUBLIC_SUPABASE_URL=https://<ref>.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY
 npm run build              # static site in out/ (BASE_PATH=/admin NEXT_PUBLIC_BASE_PATH=/admin for the website)
 ```
 
+### Supabase or the new NestJS API
+
+The panel runs on Supabase by default. It also has a backend for the new NestJS API (`backend/`): the same screens, sign-in with the same e-mailed code, every role checked by the API. Build with
+
+```bash
+NEXT_PUBLIC_BACKEND=api NEXT_PUBLIC_API_URL=https://<api host> npm run build   # the API's address, without /v1
+```
+
+and add the panel's address to the API's `CORS_ORIGINS`. On the website this is one switch: `backend/scripts/switch-backend.sh api https://<api host>` sets the repository variables `BACKEND=api` and `API_URL` and reruns the *Website* workflow (`switch-backend.sh supabase` goes back). Setting those two variables by hand and rerunning *Website* does the same for the panel alone. When a build has both, `?backend=api` or `?backend=supabase` in the address (or the button under Settings → Database) switches just this browser, to try the API on the live panel before everyone moves.
+
+`src/lib/data/api-backend.ts` maps the API's camelCase JSON (`amountPkr`, paged lists) to the panel's types; `api-client.ts` keeps the tokens, refreshes them, and reads paged lists up to the newest 1,000 rows. `./scripts/api-test.sh` starts the API on a throwaway database and runs every screen's reads and writes through it as each admin role.
+
 | Folder | |
 |---|---|
 | `src/app/(panel)/` | one route per menu item; the pages live in `src/features/` |
@@ -44,6 +56,7 @@ npm run build              # static site in out/ (BASE_PATH=/admin NEXT_PUBLIC_B
 npm run lint && npm run typecheck && npm test && npm run build
 ../supabase/tests/run_local.sh   # every migration on a local Postgres 16, then what each admin role can and can't do
 ./scripts/db-test.sh             # this panel's Supabase code against that database, through PostgREST
+./scripts/api-test.sh            # this panel's NestJS API code against the real API (backend/) on a throwaway database
 python3 -m http.server 3001 -d out &   # serve the sample-data build for the two below
 npm run smoke                    # every add, edit, delete and approve in Chromium
 npm run screenshots              # every screen in light and dark, into shots/

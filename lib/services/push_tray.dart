@@ -248,8 +248,15 @@ class PushTray {
     await sp.remove('$kSeq$code');
     final token = sp.getString(kToken);
     await Env.load();
-    if (token == null || !Env.hasSupabase) return;
+    if (token == null || !Env.hasServer) return;
     try {
+      if (Env.useApi) {
+        await http
+            .post(Uri.parse('${Env.apiBase}/v1/public/live-follows/unfollow'),
+                headers: {'Content-Type': 'application/json'}, body: jsonEncode({'code': code, 'token': token}))
+            .timeout(const Duration(seconds: 10));
+        return;
+      }
       await http
           .post(Uri.parse('${Env.supabaseUrl}/rest/v1/rpc/unfollow_match'),
               headers: {'apikey': Env.supabaseAnonKey, 'Content-Type': 'application/json'},

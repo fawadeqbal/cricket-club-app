@@ -1,188 +1,33 @@
 import 'dart:async';
-import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show Uint8List, debugPrint, kIsWeb;
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:supabase_flutter/supabase_flutter.dart' hide Snapshot;
 import 'package:uuid/uuid.dart';
 
 import '../config/env.dart';
 import '../models/models.dart';
-import 'local_repository.dart';
 import 'repository.dart';
+import 'synced_repository.dart';
 
-/// Offline first: the club lives on the phone, and the server gets every
-/// change in the background.
-///
-/// * [load] opens the phone's copy at once when there is one. Only a club
-///   this phone has never opened needs the internet.
-/// * Every save changes the phone's copy, goes into an outbox kept on the
-///   phone, and returns. The outbox is sent in order, one write at a time,
-///   and retried with growing pauses until the server has it.
-/// * Every row has an id made on the phone and is sent with upsert, so a
-///   write sent twice (a retry, a double tap) still makes one row.
-/// * [refresh] fetches the server's copy and keeps this phone's changes that
-///   the server doesn't have yet.
-class SupabaseRepository extends Repository {
-  final String clubId;
-  final LocalRepository cache;
+/// The club on Supabase, through its REST API (PostgREST), RPC functions,
+/// Storage and Edge Functions. The outbox and the phone's copy are in
+/// [SyncedRepository].
+class SupabaseRepository extends SyncedRepository {
   final SupabaseClient db;
   static const _ns = '6f1d4f7c-3d0e-4f2a-9a52-2a7b0c1c9e11';
 
-  /// Writes waiting for the server: {type, id, v (changes since queued), n (refusals)}.
-  final List<Map<String, dynamic>> _outbox = [];
+  SupabaseRepository(super.clubId, {SupabaseClient? client}) : db = client ?? Supabase.instance.client;
 
-  /// Called when the outbox changes (queued, sent, or stuck).
-  void Function()? onChange;
-
-  bool _stalled = false;
-  Future<bool>? _sending;
-  Timer? _retry;
-  int _retryStep = 0;
-  static const _retryAfter = [2, 5, 15, 30, 60, 120];
-
-  /// The balls the server already has, per match: for each innings, a hash
-  /// of each ball as sent. A ball whose hash differs (undone and scored
-  /// again) or that is past the end goes again.
-  final Map<String, List<List<int>>> _sentBalls = {};
-
-  /// Matches whose balls came from the server with gaps in their numbers
-  /// (an older app lost balls scored while it was sending). See [_merge].
-  final Set<String> _gaps = {};
-
-  static List<List<int>> _ballHashes(MatchRecord m) => [
-        for (final evs in m.innings) [for (final e in evs) jsonEncode(e.toJson()).hashCode],
-      ];
-
-  /// Rows changed on this phone since the running [refresh] started.
-  final Set<String> _touched = {};
-
-  SupabaseRepository(this.clubId, {SupabaseClient? client})
-      : cache = LocalRepository(key: cacheKey(clubId)),
-        db = client ?? Supabase.instance.client;
-
-  static String cacheKey(String clubId) => 'cache.$clubId';
+  static String cacheKey(String clubId) => SyncedRepository.cacheKey(clubId);
 
   /// Whether this phone has a copy of the club, so it can open offline.
-  static Future<bool> hasCopy(String clubId) => LocalRepository.exists(cacheKey(clubId));
+  static Future<bool> hasCopy(String clubId) => SyncedRepository.hasCopy(clubId);
 
   @override
   String get label => 'Supabase';
-  @override
-  bool get isRemote => true;
-  @override
-  int get pending => _outbox.length;
-  @override
-  bool get behind => _stalled && _outbox.isNotEmpty;
-
-  String get _outboxKey => 'outbox.$clubId';
-
-  Future<void> _loadOutbox() async {
-    final p = await SharedPreferences.getInstance();
-    final raw = p.getString(_outboxKey);
-    _outbox.clear();
-    if (raw == null) return;
-    try {
-      for (final e in jsonDecode(raw) as List) {
-        final m = Map<String, dynamic>.from(e as Map);
-        _outbox.add({'type': m['type'], 'id': m['id'], 'v': m['v'] ?? 0, 'n': m['n'] ?? 0});
-      }
-    } catch (e) {
-      debugPrint('outbox unreadable: $e');
-    }
-  }
-
-  Future<void> _saveOutbox() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString(_outboxKey, jsonEncode(_outbox));
-  }
-
-  // ------------------------------------------------------------------ load
 
   @override
-  Future<Snapshot> load() async {
-    await _loadOutbox();
-    final saved = await cache.loadIfExists();
-    if (saved != null) {
-      _send();
-      return saved;
-    }
-    // First time on this phone: the club has to come from the server.
-    final snap = await _fetch().timeout(const Duration(seconds: 25));
-    await cache.replace(snap);
-    return snap;
-  }
-
-  /// The server's copy with this phone's unsent changes on top. Null when
-  /// the server can't be reached.
-  Future<Snapshot?> refresh() async {
-    _touched.clear();
-    await sync();
-    try {
-      final fresh = await _fetch().timeout(const Duration(seconds: 25));
-      final heal = <String>[];
-      final merged = _merge(fresh, heal: heal);
-      await cache.replace(merged);
-      // This phone has balls the server lost: send the match again, whole.
-      for (final id in heal) {
-        _queue('match', id);
-      }
-      return merged;
-    } catch (e) {
-      debugPrint('refresh: $e');
-      return null;
-    }
-  }
-
-  Snapshot _merge(Snapshot fresh, {List<String>? heal}) {
-    final local = cache.current;
-    if (local == null) return fresh;
-    int balls(MatchRecord m) => m.innings.fold(0, (a, i) => a + i.length);
-    // The server's copy has gaps and this phone's copy has more balls: this
-    // phone scored it, and its copy is the whole one.
-    for (final id in _gaps) {
-      final mine = local.matches.where((m) => m.id == id).firstOrNull;
-      final theirs = fresh.matches.where((m) => m.id == id).firstOrNull;
-      if (mine == null || theirs == null || balls(mine) <= balls(theirs)) continue;
-      heal?.add(id);
-    }
-    final keep = {
-      for (final o in _outbox) '${o['type']}/${o['id']}',
-      ..._touched,
-      for (final id in heal ?? const <String>[]) 'match/$id',
-    };
-    if (keep.isEmpty) return fresh;
-    bool k(String type, String id) => keep.contains('$type/$id');
-    void over<T>(List<T> into, List<T> from, String type, String Function(T) id) {
-      for (final x in from) {
-        if (!k(type, id(x))) continue;
-        final i = into.indexWhere((y) => id(y) == id(x));
-        if (i >= 0) {
-          into[i] = x;
-        } else {
-          into.add(x);
-        }
-      }
-    }
-
-    if (k('club', local.club.id)) fresh.club = local.club;
-    over(fresh.members, local.members, 'member', (x) => x.id);
-    over(fresh.entries, local.entries, 'entry', (x) => x.id);
-    over(fresh.goals, local.goals, 'goal', (x) => x.id);
-    over(fresh.matches, local.matches, 'match', (x) => x.id);
-    over(fresh.tournaments, local.tournaments, 'tournament', (x) => x.id);
-    over(fresh.teams, local.teams, 'team', (x) => x.id);
-    over(fresh.players, local.players, 'player', (x) => x.id);
-    fresh.matches.removeWhere((m) => k('match_delete', m.id));
-    fresh.members.removeWhere((x) => k('member_delete', x.id));
-    fresh.goals.removeWhere((x) => k('goal_delete', x.id));
-    fresh.tournaments.removeWhere((x) => k('tournament_delete', x.id));
-    fresh.teams.removeWhere((x) => k('team_delete', x.id));
-    fresh.players.removeWhere((x) => k('player_delete', x.id));
-    return fresh;
-  }
-
-  Future<Snapshot> _fetch() async {
+  Future<Snapshot> fetchRemote() async {
     // All at once: one round trip of waiting instead of eight.
     final (club, members, tx, goals, matches, tours, teams, players) = await (
       db.from('clubs').select().eq('id', clubId).single(),
@@ -207,22 +52,10 @@ class SupabaseRepository extends Repository {
       entries: tx.map(MoneyEntry.fromJson).toList(),
       goals: goals.map(FundGoal.fromJson).toList(),
       matches: matches.map((row) {
-        final balls = List<Map<String, dynamic>>.from(row['ball_events'] as List? ?? [])
-          ..sort((a, b) {
-            final c = (a['innings_no'] as int).compareTo(b['innings_no'] as int);
-            return c != 0 ? c : (a['seq'] as int).compareTo(b['seq'] as int);
-          });
-        final innings = <List<dynamic>>[];
-        var gaps = false;
-        for (final b in balls) {
-          final n = b['innings_no'] as int;
-          while (innings.length <= n) {
-            innings.add([]);
-          }
-          if (b['seq'] != innings[n].length) gaps = true;
-          innings[n].add(b['payload']);
-        }
-        if (gaps) _gaps.add(row['id'] as String);
+        final innings = inningsFromBalls(row['id'] as String, [
+          for (final b in List<Map<String, dynamic>>.from(row['ball_events'] as List? ?? []))
+            (b['innings_no'] as int, b['seq'] as int, b['payload']),
+        ]);
         final avail = {
           for (final a in List<Map<String, dynamic>>.from(row['availability'] as List? ?? []))
             a['member_id'] as String: a['answer'] as String
@@ -243,100 +76,29 @@ class SupabaseRepository extends Repository {
         });
       }).toList(),
     );
-    // The server now has every ball it sent us. A match with gaps is sent
-    // whole the next time it is saved, numbered again from 0.
-    for (final m in snap.matches) {
-      if (_gaps.contains(m.id)) {
-        _sentBalls.remove(m.id);
-      } else {
-        _sentBalls[m.id] = _ballHashes(m);
-      }
-    }
     return snap;
-  }
-
-  // ----------------------------------------------------------------- outbox
-
-  /// Puts a write in the outbox and starts sending. Returns at once.
-  void _queue(String type, String id) {
-    _touched.add('$type/$id');
-    if (type.endsWith('_delete')) {
-      final saved = type.substring(0, type.length - '_delete'.length);
-      _outbox.removeWhere((o) => o['type'] == saved && o['id'] == id);
-    }
-    final o = _outbox.where((o) => o['type'] == type && o['id'] == id).firstOrNull;
-    if (o != null) {
-      // Already waiting (or being sent): send the newest version after.
-      o['v'] = (o['v'] as int) + 1;
-    } else {
-      _outbox.add({'type': type, 'id': id, 'v': 0, 'n': 0});
-    }
-    _saveOutbox();
-    onChange?.call();
-    _send();
-  }
-
-  Future<bool> _send() {
-    _retry?.cancel();
-    return _sending ??= _drain();
-  }
-
-  Future<bool> _drain() async {
-    try {
-      // Let the rest of this burst of saves join the outbox first.
-      await Future<void>.microtask(() {});
-      while (true) {
-        while (_outbox.isNotEmpty) {
-          final snap = cache.current;
-          if (snap == null) return false;
-          final o = _outbox.first;
-          // Players go in one request: the run of player writes at the front.
-          final batch = o['type'] == 'player'
-              ? _outbox.takeWhile((x) => x['type'] == 'player').toList()
-              : [o];
-          final versions = [for (final b in batch) b['v']];
-          try {
-            await _push(snap, batch).timeout(const Duration(seconds: 30));
-            for (var i = 0; i < batch.length; i++) {
-              // Changed again while sending: leave it for the next round.
-              if (batch[i]['v'] == versions[i]) _outbox.remove(batch[i]);
-            }
-          } on StateError {
-            // No longer on this phone (deleted): nothing to send.
-            _outbox.removeWhere(batch.contains);
-          } on PostgrestException catch (e) {
-            if (_isRefusal(e)) {
-              // The server says no to this row. Try a few more times (its
-              // team may still be on the way), then drop it so it can't hold
-              // up everything queued after it.
-              o['n'] = (o['n'] as int) + 1;
-              debugPrint('server refused ${o['type']} ${o['id']}: ${e.message}');
-              if ((o['n'] as int) >= 6) {
-                _outbox.removeWhere(batch.contains);
-                continue;
-              }
-            }
-            return _failed();
-          } catch (e) {
-            debugPrint('sync paused: $e');
-            return _failed();
-          }
-        }
-        _stalled = false;
-        _retryStep = 0;
-        await _saveOutbox();
-        // Something new arrived while saving: go round again.
-        if (_outbox.isEmpty) break;
-      }
-      onChange?.call();
-      return true;
-    } finally {
-      _sending = null;
-    }
   }
 
   /// A refusal by the database (rule, constraint, bad value), as opposed to
   /// an expired sign-in or a server that is down.
+  /// Supabase said the club moved to the API (or is moving right now):
+  /// the app reads the switch and moves.
+  void Function()? onMoved;
+
+  /// The answer Supabase gives to writes once the switch is on: PT503 while
+  /// the final copy of the data runs, PT410 after. The write stays in the
+  /// outbox and goes to the API once the phone has moved.
+  static bool isMoved(Object e) => e is PostgrestException && (e.code == 'PT503' || e.code == 'PT410');
+
+  @override
+  bool isRefusal(Object e) {
+    if (isMoved(e)) {
+      onMoved?.call();
+      return false;
+    }
+    return e is PostgrestException && _isRefusal(e);
+  }
+
   bool _isRefusal(PostgrestException e) {
     final code = e.code ?? '';
     if (code.startsWith('PGRST3')) return false; // sign-in (JWT) problems
@@ -346,18 +108,8 @@ class SupabaseRepository extends Repository {
     return code.isNotEmpty;
   }
 
-  bool _failed() {
-    _stalled = true;
-    _saveOutbox();
-    onChange?.call();
-    final wait = _retryAfter[_retryStep.clamp(0, _retryAfter.length - 1)];
-    _retryStep++;
-    _retry?.cancel();
-    _retry = Timer(Duration(seconds: wait), _send);
-    return false;
-  }
-
-  Future<void> _push(Snapshot snap, List<Map<String, dynamic>> batch) async {
+  @override
+  Future<void> pushBatch(Snapshot snap, List<Map<String, dynamic>> batch) async {
     final o = batch.first;
     final id = o['id'] as String;
     T one<T>(List<T> l, String Function(T) key) => l.firstWhere((x) => key(x) == id);
@@ -375,7 +127,7 @@ class SupabaseRepository extends Repository {
         if (m != null) await _pushMatch(m);
       case 'match_delete':
         await db.from('matches').delete().eq('id', id);
-        _sentBalls.remove(id);
+        sentBalls.remove(id);
       case final String t when t.endsWith('_delete'):
         final kind = DeleteKind.values.byName(t.substring(0, t.length - '_delete'.length));
         await db.from(kind.table).delete().eq('id', id);
@@ -752,12 +504,6 @@ class SupabaseRepository extends Repository {
       .select(_clubLiveCols)
       .single();
 
-  @override
-  Future<void> saveClub(Club c) async {
-    await cache.saveClub(c);
-    _queue('club', c.id);
-  }
-
   Future<void> _pushClub(Club c) async {
     try {
       await db.from('clubs').update({'name': c.name, 'city': c.city, ...c.feesJson()}).eq('id', c.id);
@@ -766,12 +512,6 @@ class SupabaseRepository extends Repository {
       if (e.code != 'PGRST204') rethrow;
       await db.from('clubs').update({'name': c.name, 'city': c.city}).eq('id', c.id);
     }
-  }
-
-  @override
-  Future<void> saveMember(Member m) async {
-    await cache.saveMember(m);
-    _queue('member', m.id);
   }
 
   Future<void> _pushMember(Member m) async {
@@ -786,20 +526,8 @@ class SupabaseRepository extends Repository {
     }
   }
 
-  @override
-  Future<void> saveEntry(MoneyEntry e) async {
-    await cache.saveEntry(e);
-    _queue('entry', e.id);
-  }
-
   Future<void> _pushEntry(MoneyEntry e) =>
       db.from('transactions').upsert({...e.toJson(), 'club_id': clubId});
-
-  @override
-  Future<void> saveGoal(FundGoal g) async {
-    await cache.saveGoal(g);
-    _queue('goal', g.id);
-  }
 
   Future<void> _pushGoal(FundGoal g) =>
       db.from('fund_goals').upsert({...g.toJson(), 'club_id': clubId});
@@ -820,12 +548,6 @@ class SupabaseRepository extends Repository {
     }
   }
 
-  @override
-  Future<void> saveMatch(MatchRecord m) async {
-    await cache.saveMatch(m);
-    _queue('match', m.id);
-  }
-
   String _ballId(String matchId, int inn, int seq) =>
       const Uuid().v5(_ns, '$matchId/$inn/$seq');
 
@@ -836,8 +558,8 @@ class SupabaseRepository extends Repository {
   /// The scorer keeps scoring while this runs, so everything sent is read
   /// before the first wait: balls added meanwhile go with the next send.
   Future<void> _pushMatch(MatchRecord m) async {
-    final sent = _sentBalls[m.id];
-    final now = _ballHashes(m);
+    final sent = sentBalls[m.id];
+    final now = SyncedRepository.ballHashes(m);
     final row = m.toJson()
       ..remove('innings')
       ..remove('availability')
@@ -892,26 +614,8 @@ class SupabaseRepository extends Repository {
       ]);
       if (rows.isNotEmpty) await db.from('ball_events').upsert(rows);
     }
-    _sentBalls[m.id] = now;
-    _gaps.remove(m.id);
-  }
-
-  @override
-  Future<void> deleteMatch(String id) async {
-    await cache.deleteMatch(id);
-    _queue('match_delete', id);
-  }
-
-  @override
-  Future<void> deleteRow(DeleteKind kind, String id) async {
-    await cache.deleteRow(kind, id);
-    _queue('${kind.name}_delete', id);
-  }
-
-  @override
-  Future<void> saveTournament(Tournament t) async {
-    await cache.saveTournament(t);
-    _queue('tournament', t.id);
+    sentBalls[m.id] = now;
+    gaps.remove(m.id);
   }
 
   Future<void> _pushTournament(Tournament t) async {
@@ -945,40 +649,11 @@ class SupabaseRepository extends Repository {
     await (teamIds.isEmpty ? out : out.not('id', 'in', '(${teamIds.join(',')})'));
   }
 
-  @override
-  Future<void> saveTeam(Team t) async {
-    await cache.saveTeam(t);
-    _queue('team', t.id);
-  }
-
   Future<void> _pushTeam(Team t) => db.from('teams').upsert({...t.toJson(), 'club_id': clubId});
-
-  @override
-  Future<void> savePlayers(List<ClubPlayer> players) async {
-    if (players.isEmpty) return;
-    await cache.savePlayers(players);
-    for (final pl in players) {
-      _queue('player', pl.id);
-    }
-  }
 
   Future<void> _pushPlayers(List<ClubPlayer> players) => db.from('players').upsert([
         for (final pl in players) {...pl.toJson(), 'club_id': clubId, 'team_id': pl.teamId.isEmpty ? null : pl.teamId}
       ]);
-
-  /// Sends the outbox now. True when the server has everything.
-  @override
-  Future<bool> sync() async {
-    if (_outbox.isEmpty) return true;
-    return _send();
-  }
-
-  /// Stops retrying (the club was closed or the person signed out).
-  @override
-  void close() {
-    _retry?.cancel();
-    onChange = null;
-  }
 }
 
 /// Sign-in and club membership calls.

@@ -229,7 +229,7 @@ describe.skipIf(!PGRST)("Supabase backend on a local copy of the database", () =
   it("payments: pending one, receipt link, approve once", async () => {
     const [p] = await billing.payments();
     expect(p).toMatchObject({ status: "pending", amount: 999, clubName: "Karachi Kings", period: "month" });
-    expect(await billing.receiptUrl(p.receiptPath)).toContain("token=");
+    expect(await billing.receiptUrl(p)).toContain("token=");
     await expect(support.decidePayment(p.id, true, "")).rejects.toThrow(/Not allowed/);
     await billing.decidePayment(p.id, true, "");
     expect((await billing.payments())[0].status).toBe("approved");

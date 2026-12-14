@@ -45,3 +45,22 @@ The page a phone films from (`/cam/#<token>`) has the same full screen: the butt
 node tool/public_site/build.mjs /tmp/site   # shell pages only without SUPABASE_URL
 ```
 Open `m/?m=<code>` on any static server; `window.PUBLIC_MOCK = (fn, args) => ({...})` set before `app.js` loads replaces the Supabase calls.
+
+## Supabase or the NestJS API
+
+The match and tournament pages, the camera page, the live-score worker and the marketing site (plans, download link, visit counter, invite page, Contact us and ticket pages) can run on Supabase or on the NestJS API in `backend/`. Supabase stays the default until the switch.
+
+Two GitHub repository variables, read by the **Website** workflow:
+
+| Variable | Meaning |
+|---|---|
+| `API_URL` | The API's address without `/v1`, e.g. `https://api.cricket.fawadiqbal.dev` |
+| `BACKEND` | `api` switches the websites to the API. Anything else keeps Supabase. |
+
+- Switching: `backend/scripts/switch-backend.sh api <API_URL>` on the API server sets both variables (with the other clients) and runs the Website workflow; `switch-backend.sh supabase` switches back. By hand: set `BACKEND=api` and run the Website workflow. The build itself also reads the plans, the download link and the recent public matches from the chosen backend.
+- Trying it first: with `API_URL` set and `BACKEND` empty, add `?backend=api` to any page to use the API in that browser only (it is remembered; `?backend=default` forgets it, `?backend=supabase` forces Supabase).
+- The API must allow the site in `CORS_ORIGINS` (e.g. `https://cricket.fawadiqbal.dev`).
+
+How it works: `web_public/pub/api.js` maps each Supabase function the pages call to its `/v1/public/...` route and gives the answer back in the old snake_case shape, so the pages draw from one code path. Live updates use Socket.IO at `<API_URL>/realtime`, rooms `match:<id>` and `tournament:<id>` (client in `pub/vendor/socket.io.min.js`). Ticket files go up through `/v1/public/support/files` and are read back with the link token instead of signed storage links.
+
+Local test against the API: `API_URL=http://localhost:3000 BACKEND=api node tool/public_site/build.mjs /tmp/site`.

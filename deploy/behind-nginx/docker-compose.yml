@@ -1,0 +1,97 @@
+# The cricket API and its own PostgreSQL, on a server that already runs other
+# apps behind an nginx container (see README.md). install.sh copies this file
+# to /opt/cricket-app; the settings and secrets are in /opt/cricket-app/.env.
+#
+# Every name is unique on the server: the API joins the nginx container's
+# network, where other apps already answer to "api" and "postgres", so the
+# services are cricket-api and cricket-postgres. Postgres stays on the private
+# "app" network (plus 127.0.0.1:5436 on the server, for SSH tunnels).
+name: cricket-app
+
+services:
+  cricket-postgres:
+    image: postgres:17
+    container_name: cricket-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cricket}
+      POSTGRES_USER: ${POSTGRES_USER:-cricket}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is missing in .env}
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C.UTF-8 --data-checksums
+    # Small on purpose: the server is shared. Raise these in .env if it grows.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-128MB}
+      - -c
+      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-512MB}
+      - -c
+      - work_mem=${PG_WORK_MEM:-4MB}
+      - -c
+      - maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-64MB}
+      - -c
+      - max_connections=${PG_MAX_CONNECTIONS:-40}
+      - -c
+      - wal_compression=on
+      - -c
+      - log_min_duration_statement=${PG_SLOW_MS:-1000}
+      - -c
+      - timezone=UTC
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    ports:
+      - 127.0.0.1:${PG_HOST_PORT:-5436}:5432
+    networks: [app]
+    shm_size: 128m
+    mem_limit: ${PG_MEM_LIMIT:-512m}
+    cpus: ${PG_CPUS:-1.0}
+    stop_grace_period: 30s
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: { driver: json-file, options: { max-size: 10m, max-file: '3' } }
+
+  cricket-api:
+    build:
+      context: ./src/backend
+      # Room for the TypeScript build (Node sizes its heap from the RAM).
+      args:
+        NODE_OPTIONS: --max-old-space-size=${API_BUILD_HEAP_MB:-1536}
+      labels:
+        org.cricket.app: cricket-api
+    image: cricket-api:latest
+    container_name: cricket-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      DATABASE_URL: postgres://${POSTGRES_USER:-cricket}:${POSTGRES_PASSWORD}@cricket-postgres:5432/${POSTGRES_DB:-cricket}
+      STORAGE_DRIVER: local
+      STORAGE_DIR: /data/storage
+      # nginx (another container) is the one proxy in front. Without this the
+      # API sees nginx's address for every visitor: the rate limit would count
+      # everyone as one person and sign-in history would show nginx.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+    volumes:
+      - storage:/data/storage
+    depends_on:
+      cricket-postgres: { condition: service_healthy }
+    networks: [app, proxy]
+    mem_limit: ${API_MEM_LIMIT:-640m}
+    cpus: ${API_CPUS:-1.0}
+    stop_grace_period: 30s
+    logging: { driver: json-file, options: { max-size: 10m, max-file: '5' } }
+
+networks:
+  app: {}
+  # The nginx container's network (chat-nest-backend_default on pingcrood-server).
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-chat-nest-backend_default}
+
+volumes:
+  postgres: {}
+  storage: {}

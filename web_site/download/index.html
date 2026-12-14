@@ -31,11 +31,15 @@
   var CFG = __CFG__, done = false, fallback = document.getElementById('go').href;
   function go(url) { if (done) return; done = true; document.getElementById('go').href = url; location.replace(url); }
   setTimeout(function () { go(fallback); }, 2500);
-  if (!CFG.url || !CFG.key) return go(fallback);
-  fetch(CFG.url + '/rest/v1/rpc/public_site_config', {
+  // The NestJS API when it is the default (or this browser chose it with
+  // ?backend=api, see pub/api.js), else Supabase.
+  var nest = false;
+  try { var o = localStorage.getItem('cm.backend'); nest = /^https?:\/\//.test(CFG.api || '') && (o === 'api' || (o !== 'supabase' && CFG.backend === 'api')); } catch (e) { nest = /^https?:\/\//.test(CFG.api || '') && CFG.backend === 'api'; }
+  if (!nest && (!CFG.url || !CFG.key)) return go(fallback);
+  (nest ? fetch(CFG.api.replace(/\/+$/, '') + '/v1/public/site-config', { cache: 'no-store' }) : fetch(CFG.url + '/rest/v1/rpc/public_site_config', {
     method: 'POST', headers: { apikey: CFG.key, 'Content-Type': 'application/json' }, body: '{}', cache: 'no-store'
-  }).then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (c) { go(c && /^https:\/\//.test(c.apk_url || '') ? c.apk_url : fallback); })
+  })).then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (c) { var u = c && (c.apk_url || c.apkUrl); go(/^https:\/\//.test(u || '') ? u : fallback); })
     .catch(function () { go(fallback); });
 })();
 </script>

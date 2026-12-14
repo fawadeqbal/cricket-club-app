@@ -160,6 +160,39 @@ only calls Facebook refused:
 
     docker logs --tail 50 cricket-relay-accounts
 
+## Backend: Supabase or the new API
+
+The worker, studio and accounts service talk to one backend, picked in
+`.env` by `RELAY_BACKEND`:
+
+| `RELAY_BACKEND` | What they call | Settings it needs |
+| --- | --- | --- |
+| `supabase` (the default, also when unset) | the Supabase RPCs (`relay_check`, `studio_feed`, `accounts_claim` ...) | `SUPABASE_URL`, `SUPABASE_KEY`, `RELAY_SECRET` |
+| `api` | the NestJS backend (`backend/`) at `API_URL`, under `/v1/relay/*`, with `RELAY_SECRET` sent as `x-relay-secret` | `API_URL`, `RELAY_SECRET` |
+
+Each call has the same answer from either backend (see
+`backend/docs/legacy-api-surface.md` and the `live` and `facebook` module
+READMEs for the mapping), so nothing else changes. The API must have the
+same `RELAY_SECRET` in its own environment, or every call gets 401.
+
+To switch a server, one command on the server (install.sh copies it to
+`/opt/cricket-relay`):
+
+```
+bash /opt/cricket-relay/switch-backend.sh api https://api.example.com   # to the API (address without /v1)
+bash /opt/cricket-relay/switch-backend.sh supabase                      # back to Supabase
+bash /opt/cricket-relay/switch-backend.sh status                        # which one is in use
+bash /opt/cricket-relay/switch-backend.sh check https://api.example.com # only the pre-check, changes nothing
+```
+
+It sets `RELAY_BACKEND` (and `API_URL`) in `.env` and restarts the worker,
+studio and accounts service. Before switching to the API it checks that the
+API answers `/v1/relay/studio/links` with this relay's secret, and refuses
+to switch if not, so a wrong address or secret can't take the relay off the
+air. Each container logs the backend it uses when it starts
+(`backend: API (...)`). The Supabase settings stay in `.env`, so switching
+back needs nothing else.
+
 ## Install or update (on the server)
 
 ```

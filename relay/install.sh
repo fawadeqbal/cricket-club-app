@@ -18,7 +18,7 @@ random_hex() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 sudo mkdir -p "$DIR"
 sudo chown "$(id -u):$(id -g)" "$DIR"
 mkdir -p "$DIR/worker" "$DIR/studio" "$DIR/accounts"
-cp "$here/docker-compose.yml" "$DIR/"
+cp "$here/docker-compose.yml" "$here/switch-backend.sh" "$DIR/"
 cp "$here/worker/Dockerfile" "$here/worker/relay.py" "$DIR/worker/"
 cp "$here/studio/Dockerfile" "$here/studio/package.json" "$here/studio/studio.js" "$DIR/studio/"
 cp "$here/../web_public/pub/strip.js" "$DIR/studio/"
@@ -56,6 +56,15 @@ if ! grep -q '^MEDIAMTX_VERSION=' .env; then
 fi
 if [ "${PULL_MEDIAMTX:-0}" = 1 ]; then
   docker compose pull mediamtx
+fi
+# RELAY_START=0 only builds: for a new server that takes over from a running
+# relay, start it (docker compose up -d) once the old one is stopped, so two
+# studios never stream the same match.
+if [ "${RELAY_START:-1}" = 0 ]; then
+  docker compose build
+  docker compose pull -q mediamtx
+  echo "Built, not started. Start it with: cd $DIR && docker compose up -d"
+  exit 0
 fi
 docker compose up -d --build
 # The settings file is mounted, so MediaMTX only reads a new one on restart

@@ -5,7 +5,11 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../config/env.dart';
+import '../data/api/api_client.dart';
+import '../data/api/realtime.dart';
 import '../data/app_state.dart';
+import '../data/backend.dart' show Auth;
 import '../l10n/strings.dart';
 import '../models/models.dart';
 import 'support.dart';
@@ -134,6 +138,9 @@ class NotificationCenter extends ChangeNotifier {
 
   String? _user;
   RealtimeChannel? _channel;
+  void Function()? _stopSocket;
+  bool get _api => Env.useApi;
+  ApiClient get _http => ApiClient.instance;
   final _hidden = <String>{}; // deleted, waiting for Undo to run out
 
   int get unread => items.where((n) => !n.read && !_hidden.contains(n.id)).length;
@@ -143,6 +150,7 @@ class NotificationCenter extends ChangeNotifier {
       visible.where((n) => !n.read && (f == NoticeFilter.all || n.filter == f)).length;
 
   SupabaseClient? get _db {
+    if (Env.useApi) return null;
     try {
       return Supabase.instance.client;
     } catch (_) {
@@ -153,8 +161,8 @@ class NotificationCenter extends ChangeNotifier {
   /// Called when a club opens. Picks the server or the demo.
   Future<void> attach(AppState s) async {
     final db = s.connected ? _db : null;
-    final user = db?.auth.currentUser?.id;
-    if (db == null || user == null) {
+    final user = s.connected ? Auth.userId : null;
+    if ((db == null && !_api) || user == null) {
       _detachRealtime();
       _user = null;
       demo = true;
@@ -171,7 +179,11 @@ class NotificationCenter extends ChangeNotifier {
       prefs = await _readPrefs(user);
       loaded = items.isNotEmpty;
       notifyListeners();
-      _listen(db, user);
+      if (_api) {
+        _listenApi(user);
+      } else {
+        _listen(db!, user);
+      }
     }
     await refresh();
     unawaited(loadPrefs());
@@ -189,11 +201,20 @@ class NotificationCenter extends ChangeNotifier {
 
   Future<void> refresh() async {
     final db = _db, user = _user;
-    if (demo || db == null || user == null || loading) return;
+    if (demo || (db == null && !_api) || user == null || loading) return;
     loading = true;
     notifyListeners();
     try {
-      final rows = await db
+      if (_api) {
+        final page = await _http.get('/notifications', query: {'limit': 150}).timeout(const Duration(seconds: 12));
+        final rows = page is Map ? page['items'] as List? ?? const [] : page as List;
+        items = [for (final r in rows) AppNotice.fromJson(Keys.snake(r))];
+        stale = false;
+        loaded = true;
+        unawaited(_writeCache(user));
+        return;
+      }
+      final rows = await db!
           .from('notifications')
           .select('id, club_id, kind, title, body, link, read_at, created_at')
           .order('created_at', ascending: false)
@@ -234,7 +255,25 @@ class NotificationCenter extends ChangeNotifier {
         .subscribe();
   }
 
+  /// The API's live updates: `notification.created` in the room `user:<id>`.
+  void _listenApi(String user) {
+    _detachRealtime();
+    _stopSocket = ApiRealtime.instance.subscribe('user:$user', (e) {
+      if (e.type != 'notification.created' || e.data is! Map) return;
+      final row = (e.data as Map)['notification'];
+      if (row is! Map) return;
+      final n = AppNotice.fromJson(Keys.snake(row));
+      if (items.any((x) => x.id == n.id)) return;
+      items = [n, ...items];
+      notifyListeners();
+      if (n.kind.startsWith('support_')) SupportCenter.instance.pushed();
+      unawaited(_writeCache(user));
+    });
+  }
+
   void _detachRealtime() {
+    _stopSocket?.call();
+    _stopSocket = null;
     final c = _channel;
     _channel = null;
     if (c != null) _db?.removeChannel(c);
@@ -256,12 +295,14 @@ class NotificationCenter extends ChangeNotifier {
     if (!changed) return;
     notifyListeners();
     final db = _db;
-    if (demo || db == null) return;
+    if (demo || (db == null && !_api)) return;
     try {
-      if (read) {
-        await db.rpc('mark_notifications_read', params: {'p_ids': set.toList()});
+      if (_api) {
+        await _http.post(read ? '/notifications/read' : '/notifications/unread', {'ids': set.toList()});
+      } else if (read) {
+        await db!.rpc('mark_notifications_read', params: {'p_ids': set.toList()});
       } else {
-        await db.from('notifications').update({'read_at': null}).inFilter('id', set.toList());
+        await db!.from('notifications').update({'read_at': null}).inFilter('id', set.toList());
       }
       unawaited(_writeCache(_user!));
     } catch (e) {
@@ -277,9 +318,13 @@ class NotificationCenter extends ChangeNotifier {
     }
     notifyListeners();
     final db = _db;
-    if (demo || db == null) return;
+    if (demo || (db == null && !_api)) return;
     try {
-      await db.rpc('mark_notifications_read');
+      if (_api) {
+        await _http.post('/notifications/read', <String, dynamic>{});
+      } else {
+        await db!.rpc('mark_notifications_read');
+      }
       unawaited(_writeCache(_user!));
     } catch (e) {
       debugPrint('mark all read: $e');
@@ -303,9 +348,13 @@ class NotificationCenter extends ChangeNotifier {
     items = [for (final n in items) if (n.id != id) n];
     notifyListeners();
     final db = _db;
-    if (demo || db == null) return;
+    if (demo || (db == null && !_api)) return;
     try {
-      await db.from('notifications').delete().eq('id', id);
+      if (_api) {
+        await _http.delete('/notifications/$id');
+      } else {
+        await db!.from('notifications').delete().eq('id', id);
+      }
       unawaited(_writeCache(_user!));
     } catch (e) {
       debugPrint('delete notice: $e');
@@ -315,9 +364,11 @@ class NotificationCenter extends ChangeNotifier {
   // ---------------------------------------------------------------- prefs
   Future<void> loadPrefs() async {
     final db = _db, user = _user;
-    if (demo || db == null || user == null) return;
+    if (demo || (db == null && !_api) || user == null) return;
     try {
-      final r = await db.from('notification_prefs').select().eq('user_id', user).maybeSingle();
+      final r = _api
+          ? Keys.snake(await _http.get('/notification-prefs'))
+          : await db!.from('notification_prefs').select().eq('user_id', user).maybeSingle();
       if (r != null) {
         prefs = NotifyPrefs.fromJson(r);
         notifyListeners();
@@ -332,10 +383,14 @@ class NotificationCenter extends ChangeNotifier {
     prefs = p;
     notifyListeners();
     final db = _db, user = _user;
-    if (demo || db == null || user == null) return true;
+    if (demo || (db == null && !_api) || user == null) return true;
     unawaited(_writePrefs(user));
     try {
-      await db.from('notification_prefs').upsert({
+      if (_api) {
+        await _http.put('/notification-prefs', Keys.camel(p.toJson()));
+        return true;
+      }
+      await db!.from('notification_prefs').upsert({
         'user_id': user,
         ...p.toJson(),
         'updated_at': DateTime.now().toUtc().toIso8601String(),

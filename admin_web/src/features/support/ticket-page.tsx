@@ -338,7 +338,7 @@ function Composer({ t }: { t: SupportThread }) {
   const send = useTicketWrite(
     t,
     async (v: { status: TicketStatus | null }) => {
-      const uploaded = await Promise.all(files.map((f) => backend().supportUpload(t.fileKey, f.file)));
+      const uploaded = await Promise.all(files.map((f) => backend().supportUpload(t, f.file)));
       return backend().supportReply(t.id, body.trim(), uploaded, v.status);
     },
     (_r, v) => (v.status === "resolved" ? "Reply sent · ticket resolved" : "Reply sent"),

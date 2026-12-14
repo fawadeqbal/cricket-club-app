@@ -15,6 +15,8 @@
 (function () {
   'use strict';
   var CFG = window.PUBLIC_CFG || {};
+  // The NestJS API when it is switched on (api.js), else Supabase.
+  var API = window.CMApi && window.CMApi.nest(CFG) ? window.CMApi : null;
   var app = document.getElementById('app');
 
   // ------------------------------------------------------------- helpers
@@ -48,6 +50,7 @@
   }
   function rpc(fn, args) {
     if (window.CAM_MOCK) return Promise.resolve().then(function () { return window.CAM_MOCK(fn, args); });
+    if (API) return API.call(fn, args, CFG);
     return fetch(CFG.url + '/rest/v1/rpc/' + fn, {
       method: 'POST',
       headers: { apikey: CFG.key, 'Content-Type': 'application/json' },
@@ -89,7 +92,7 @@
   // have it yet.
   function rpcKeyed(fn, args, oldArgs) {
     return rpc(fn, args).catch(function (e) {
-      if (oldArgs && /HTTP 404/.test(String(e && e.message))) return rpc(fn, oldArgs);
+      if (oldArgs && !API && /HTTP 404/.test(String(e && e.message))) return rpc(fn, oldArgs);
       throw e;
     });
   }

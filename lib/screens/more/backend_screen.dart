@@ -8,7 +8,8 @@ import '../../l10n/strings.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 
-/// Connect the app to a Supabase project without rebuilding the APK.
+/// Connect the app to a Supabase project, or to our own API, without
+/// rebuilding the APK.
 class BackendScreen extends StatefulWidget {
   const BackendScreen({super.key});
   @override
@@ -18,7 +19,19 @@ class BackendScreen extends StatefulWidget {
 class _BackendScreenState extends State<BackendScreen> {
   final url = TextEditingController(text: Env.supabaseUrl);
   final key = TextEditingController(text: Env.supabaseAnonKey);
-  String? err;
+  final api = TextEditingController(text: Env.apiUrl);
+  String? err, apiErr;
+
+  Future<void> _useApi(bool on) async {
+    final u = api.text.trim();
+    if (on && !(u.startsWith('https://') || u.startsWith('http://'))) {
+      setState(() => apiErr = 'Check the address (https://api.example.com).');
+      return;
+    }
+    await context.read<AppState>().saveApiBackend(u, use: on);
+    if (!mounted) return;
+    await _restartDialog();
+  }
 
   Future<void> _connect() async {
     final u = url.text.trim();
@@ -48,17 +61,36 @@ class _BackendScreenState extends State<BackendScreen> {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         AppCard(
           child: Row(children: [
-            Icon(Env.hasSupabase ? Icons.cloud_done : Icons.phone_android, color: C.g700),
+            Icon(Env.hasServer ? Icons.cloud_done : Icons.phone_android, color: C.g700),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                Env.hasSupabase ? Env.supabaseUrl : context.tr('backend_local'),
+                Env.hasServer ? Env.serverLabel : context.tr('backend_local'),
                 style: T.title,
               ),
             ),
           ]),
         ),
         const SizedBox(height: 16),
+        // The new server (our own API). Supabase stays the default until the
+        // switch; this lets one phone try the new one first.
+        Text('New server (API)', style: T.title),
+        const SizedBox(height: 8),
+        FieldBlock(
+          label: context.tr('url'),
+          child: TextField(
+            controller: api,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(hintText: 'https://api.example.com'),
+          ),
+        ),
+        if (apiErr != null) ...[const SizedBox(height: 8), Text(apiErr!, style: T.err)],
+        const SizedBox(height: 12),
+        if (Env.useApi)
+          OutlinedButton(onPressed: () => _useApi(false), child: const Text('Go back to Supabase'))
+        else
+          FilledButton(onPressed: () => _useApi(true), child: const Text('Use the new server')),
+        const SizedBox(height: 24),
         if (Env.fromBuild)
           Text(context.tr('backend_build'), style: T.sub)
         else ...[

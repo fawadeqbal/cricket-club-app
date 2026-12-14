@@ -3,7 +3,7 @@
 Two jobs, both small:
 
 1. Answers MediaMTX's auth calls (POST /auth). A camera page may publish
-   WebRTC to cam_<token> while Supabase says the token is usable. Reading and
+   WebRTC to cam_<token> while the backend says the token is usable. Reading and
    the API are only allowed from the private Docker network (this worker).
 
 2. Every 10 s, drops a camera or drone whose link ended or whose device was
@@ -14,6 +14,9 @@ reads each camera, draws the strip and sends the finished picture on. A
 camera page publishes WebRTC to cam_<token>; the scorer's own phone publishes
 RTMP there (rtmp://<server>/cam_<token>?key=<device key>); a drone publishes
 RTMP to live/<drone key>.
+
+RELAY_BACKEND picks the backend: supabase (the default: its RPCs) or api
+(the NestJS API at API_URL, /v1/relay/*, with RELAY_SECRET in x-relay-secret).
 
 Only the Python standard library is used.
 """
@@ -33,6 +36,9 @@ from urllib.parse import parse_qs
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "")
+RELAY_BACKEND = os.environ.get("RELAY_BACKEND", "supabase").strip().lower()
+API_URL = os.environ.get("API_URL", "").rstrip("/")
+RELAY_SECRET = os.environ.get("RELAY_SECRET", "")
 API = os.environ.get("MEDIAMTX_API", "http://cricket-relay-mediamtx:9997").rstrip("/")
 PORT = int(os.environ.get("PORT", "9000"))
 
@@ -50,13 +56,26 @@ def short(token):
     return token[:3] + "…"
 
 
-# ------------------------------------------------------------------ Supabase
+# ------------------------------------------------------------------ backend
 
 def rpc(fn, args, timeout=6):
     req = urllib.request.Request(
         f"{SUPABASE_URL}/rest/v1/rpc/{fn}",
         data=json.dumps(args).encode(),
         headers={"apikey": SUPABASE_KEY, "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        body = r.read()
+        return json.loads(body) if body else None
+
+
+def api(path, body, timeout=6):
+    """POST /v1/relay/<path> on the NestJS API, with the shared secret."""
+    req = urllib.request.Request(
+        f"{API_URL}/v1/relay/{path}",
+        data=json.dumps(body).encode(),
+        headers={"x-relay-secret": RELAY_SECRET, "Content-Type": "application/json"},
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -72,7 +91,9 @@ keys = {}  # token -> the device key its page published with
 def check(token, key):
     """relay_check(): with the device key when the page sent one (secure
     links need it); the old one-argument call if Supabase doesn't know the
-    two-argument one yet."""
+    two-argument one yet. The API: POST /v1/relay/check."""
+    if RELAY_BACKEND == "api":
+        return (api("check", {"token": token, "key": key or None}) or {}).get("allowed") is True
     if key:
         try:
             return rpc("relay_check", {"p_token": token, "p_key": key}) is True
@@ -90,12 +111,19 @@ def token_ok(token, key=None, max_age=20):
         return True
     try:
         ok = check(token, key)
-    except Exception as e:  # Supabase down: keep a stream that was allowed going
+    except Exception as e:  # backend down: keep a stream that was allowed going
         log("relay_check failed:", e)
         ok = bool(hit and hit[0] and time.time() - hit[1] < 300)
     with _checks_lock:
         _checks[at] = (ok, time.time())
     return ok
+
+
+def drone_check(key):
+    """drone_check(), or POST /v1/relay/drones/check."""
+    if RELAY_BACKEND == "api":
+        return (api("drones/check", {"key": key}) or {}).get("allowed") is True
+    return rpc("drone_check", {"p_key": key}) is True
 
 
 _drones = {}  # drone key -> (ok, at)
@@ -107,8 +135,8 @@ def drone_ok(key, max_age=20):
     if hit and hit[0] and time.time() - hit[1] < max_age:
         return True
     try:
-        ok = rpc("drone_check", {"p_key": key}) is True
-    except Exception as e:  # Supabase down: keep a drone that was allowed going
+        ok = drone_check(key)
+    except Exception as e:  # backend down: keep a drone that was allowed going
         log("drone_check failed:", e)
         ok = bool(hit and hit[0] and time.time() - hit[1] < 300)
     _drones[key] = (ok, time.time())
@@ -316,7 +344,15 @@ def guard_once():
 
 
 def main():
-    missing = [k for k, v in (("SUPABASE_URL", SUPABASE_URL), ("SUPABASE_KEY", SUPABASE_KEY)) if not v]
+    if RELAY_BACKEND not in ("supabase", "api"):
+        log(f"RELAY_BACKEND must be supabase or api, not {RELAY_BACKEND}")
+        sys.exit(1)
+    need = (
+        (("API_URL", API_URL), ("RELAY_SECRET", RELAY_SECRET))
+        if RELAY_BACKEND == "api"
+        else (("SUPABASE_URL", SUPABASE_URL), ("SUPABASE_KEY", SUPABASE_KEY))
+    )
+    missing = [k for k, v in need if not v]
     if missing:
         log("missing settings:", ", ".join(missing))
         sys.exit(1)
@@ -328,6 +364,7 @@ def main():
         log("relay network unknown: reading and the API allowed from any private address")
     threading.Thread(target=forever, args=("guard", guard_once), daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
+    log("backend:", f"API ({API_URL})" if RELAY_BACKEND == "api" else "Supabase")
     log(f"relay worker on :{PORT}: auth and guard (the studio sends to the website and Facebook)")
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 

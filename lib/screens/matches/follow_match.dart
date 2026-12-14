@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/env.dart';
+import '../../data/api/api_client.dart';
 import '../../data/app_state.dart';
 import '../../l10n/strings.dart';
 import '../../models/models.dart' show initialsOf;
@@ -54,7 +55,13 @@ Future<void> showPublicMatchSheet(BuildContext context, String code,
     showAppSheet(context, PublicMatchSheet(code: code, load: load));
 
 Future<Map<String, dynamic>> _fetch(String code) async {
-  if (!Env.hasSupabase) return {'state': 'missing'};
+  if (!Env.hasServer) return {'state': 'missing'};
+  if (Env.useApi) {
+    final r = await ApiClient.instance
+        .getOrNull('/public/matches/$code', auth: false)
+        .timeout(const Duration(seconds: 15));
+    return r == null ? {'state': 'missing'} : Keys.snake(r);
+  }
   final r = await Supabase.instance.client.rpc('public_match', params: {'code': code}).timeout(const Duration(seconds: 15));
   return Map<String, dynamic>.from(r as Map);
 }

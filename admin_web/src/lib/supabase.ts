@@ -2,11 +2,13 @@
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
+import { backendKind } from "./config";
+
 const URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
 
-/** True when the build has a Supabase project; without one the panel runs on sample data. */
-export const hasSupabase = !!(URL && KEY) && process.env.NEXT_PUBLIC_DEMO !== "1";
+/** True when the panel talks to Supabase (see config.ts); otherwise the new API or sample data. */
+export const hasSupabase = backendKind === "supabase" && !!(URL && KEY);
 
 let client: SupabaseClient | null = null;
 export function supabase(): SupabaseClient {
