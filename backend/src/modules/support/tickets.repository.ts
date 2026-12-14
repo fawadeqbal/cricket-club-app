@@ -88,6 +88,13 @@ export interface AdminTicketRow {
   cursorAt: string;
 }
 
+/**
+ * The outer ticket's id in a correlated subquery. Spelled out with its table:
+ * Drizzle leaves columns unqualified in single-table queries, and a bare "id"
+ * inside the subquery would be the message's.
+ */
+const TICKET_ID = sql.raw('"support_tickets"."id"');
+
 /** Tickets the sweep closes: resolved a week ago, or waiting on the person for two. */
 const DUE_FOR_SWEEP = sql`((${supportTickets.status} = 'resolved' and ${supportTickets.resolvedAt} < now() - interval '7 days')
   or (${supportTickets.status} = 'waiting_on_user' and ${supportTickets.lastMessageAt} < now() - interval '14 days'))`;
@@ -381,7 +388,7 @@ export class TicketsRepository {
     return sql<
       string | null
     >`(select left(m.body, ${sql.raw(String(n))}) from ${supportMessages} m
-        where m.ticket_id = ${supportTickets.id} and m.kind = 'message'
+        where m.ticket_id = ${TICKET_ID} and m.kind = 'message'
         order by m.created_at desc limit 1)`;
   }
 
@@ -431,9 +438,9 @@ export class TicketsRepository {
         lastFrom: supportTickets.lastFrom,
         adminUnread: supportTickets.adminUnread,
         messages: sql<number>`(select count(*)::int from ${supportMessages} m
-          where m.ticket_id = ${supportTickets.id} and m.kind = 'message')`,
+          where m.ticket_id = ${TICKET_ID} and m.kind = 'message')`,
         files: sql<number>`(select coalesce(sum(jsonb_array_length(m.files)), 0)::int from ${supportMessages} m
-          where m.ticket_id = ${supportTickets.id})`,
+          where m.ticket_id = ${TICKET_ID})`,
         preview: this.preview(LIMITS.adminPreview),
         cursorAt: sql<string>`to_char(${supportTickets.lastMessageAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       })
