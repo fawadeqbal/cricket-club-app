@@ -192,8 +192,8 @@ class ApiRepository extends SyncedRepository {
   /// The whole tournament in one request: its teams and fixtures lists
   /// replace the server's (teams and fixtures left out are deleted).
   Future<void> _pushTournament(Tournament t) async {
-    final row = Keys.camel(t.toJson(), drop: {'id', 'teams', 'fixtures'});
-    await api.put('$_club/tournaments/${t.id}', {
+    final row = Keys.camel(t.toJson(), drop: {'id', 'teams', 'fixtures', if (t.schedule == null) 'schedule'});
+    final body = {
       ...row,
       'teams': [for (final tm in t.teams) Keys.camel(tm.toJson())],
       'fixtures': [
@@ -204,7 +204,14 @@ class ApiRepository extends SyncedRepository {
             'teamB': f.teamB.isEmpty ? null : f.teamB,
           }
       ],
-    });
+    };
+    try {
+      await api.put('$_club/tournaments/${t.id}', body);
+    } on ApiException catch (e) {
+      // A server from before match days refuses the field: save the rest.
+      if (e.status != 400 || !body.containsKey('schedule') || !'$e ${e.details}'.contains('schedule')) rethrow;
+      await api.put('$_club/tournaments/${t.id}', body..remove('schedule'));
+    }
   }
 
   // ------------------------------------------------------------ the club

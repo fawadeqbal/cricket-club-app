@@ -1,4 +1,5 @@
 import '../scoring/engine.dart';
+import '../tournament/schedule.dart' show MatchSchedule;
 
 String _s(dynamic v) => v?.toString() ?? '';
 int _i(dynamic v) => v is int ? v : int.tryParse('$v') ?? 0;
@@ -1399,6 +1400,9 @@ class Tournament {
   /// having every match played doesn't end it. It ends when its final is
   /// played or the organiser marks it finished (which clears this).
   bool open;
+  /// Matches a day, their start times and days off (null: not set, as in
+  /// tournaments made before match days could be chosen).
+  MatchSchedule? schedule;
   Tournament({
     required this.id,
     required this.name,
@@ -1418,6 +1422,7 @@ class Tournament {
     this.awardsPublished = false,
     this.publicCard,
     this.open = false,
+    this.schedule,
   })  : teams = teams ?? [],
         fixtures = fixtures ?? [],
         awards = awards ?? {};
@@ -1457,6 +1462,7 @@ class Tournament {
         'awards_published': awardsPublished,
         'public_card': publicCard,
         'open': open,
+        'schedule': schedule?.toJson(),
       };
   factory Tournament.fromJson(Map<String, dynamic> j) => Tournament(
         id: _s(j['id']),
@@ -1481,6 +1487,7 @@ class Tournament {
         awardsPublished: j['awards_published'] as bool? ?? false,
         publicCard: j['public_card'] == null ? null : Map<String, dynamic>.from(j['public_card'] as Map),
         open: j['open'] as bool? ?? false,
+        schedule: MatchSchedule.fromJson(j['schedule']),
       );
 }
 

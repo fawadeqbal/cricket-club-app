@@ -8,11 +8,13 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../tournament/bracket.dart';
+import '../../tournament/schedule.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/pro_gate.dart';
 import '../../widgets/search_picker.dart';
 import '../../widgets/tap_guard.dart';
+import 'match_days_editor.dart';
 import 'overs_picker.dart';
 import 'team_picker.dart';
 import 'tournament_screen.dart';
@@ -62,6 +64,9 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
   // Ball type is no longer asked; kept for the saved field.
   final String ball = 'tape';
   DateTime start = DateTime.now().add(const Duration(days: 7));
+
+  /// Matches a day, their times and days off: the plan fills these slots.
+  MatchSchedule days = MatchSchedule.standard(2);
   String? err;
 
   /// One tournament per screen, however many times the button is tapped.
@@ -253,28 +258,37 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
       return;
     }
     if (!await _planAllows(teamsToo: true)) return;
+    final t = _tournament(s.club.name, _id, newId);
+    await s.saveTournament(t);
+    if (!mounted) return;
+    showSavedTick(context, label: translate(s.lang, 'mo_saved'), sub: t.name);
+    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => TournamentScreen(tournamentId: t.id)));
+  }
+
+  List<String> get _groundList => grounds.text.split('\n').map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
+
+  /// The tournament as set up so far, with every match planned when
+  /// planning. Also builds the preview of the match days.
+  Tournament _tournament(String clubName, String id, String Function() makeId) {
     final t = Tournament(
-      id: _id,
+      id: id,
       name: name.text.trim(),
       format: _savedFormat,
       overs: overs,
       ballType: ball,
       startsOn: start,
       organiser: true,
-      organiserName: s.club.name,
+      organiserName: clubName,
       entryFee: int.tryParse(fee.text.trim()) ?? 0,
       groupCount: _groups,
       qualify: _qualify,
       // Teams go into their groups now, as shown; the plan keeps them.
-      teams: [for (var i = 0; i < teams.length; i++) TournamentTeam(id: newId(), name: teams[i], group: _groupOf(i))],
+      teams: [for (var i = 0; i < teams.length; i++) TournamentTeam(id: makeId(), name: teams[i], group: _groupOf(i))],
       open: !_planning,
+      schedule: days,
     );
-    final gs = grounds.text.split('\n').map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
-    if (_planning) generateFixtures(t, DateTime(start.year, start.month, start.day), gs, newId: newId);
-    await s.saveTournament(t);
-    if (!mounted) return;
-    showSavedTick(context, label: translate(s.lang, 'mo_saved'), sub: t.name);
-    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => TournamentScreen(tournamentId: t.id)));
+    if (_planning) generateFixtures(t, DateTime(start.year, start.month, start.day), _groundList, newId: makeId);
+    return t;
   }
 
   // ------------------------------------------------------------------- build
@@ -728,6 +742,36 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
     );
   }
 
+  /// "28 matches over 14 match days, Mon 22 Dec to Sun 4 Jan", from a
+  /// plan made the same way the button makes it.
+  List<Widget> _matchDaysPreview(BuildContext context, String lang) {
+    if (!_planning || teams.length < 2 || _problem(1) != null) return const [];
+    var k = 0;
+    final t = _tournament('', 'preview', () => 'p${k++}');
+    final dated = t.fixtures.where((f) => !f.noDate).toList();
+    if (dated.isEmpty) return const [];
+    final first = dated.map((f) => f.startsAt).reduce((a, b) => a.isBefore(b) ? a : b);
+    final last = lastMatchDay(t)!;
+    final fmt = DateFormat('EEE d MMM', lang);
+    final d = matchDayCount(t);
+    final text = d == 1
+        ? context.tr('md_preview_one', {'n': t.fixtures.length, 'from': fmt.format(first)})
+        : context.tr('md_preview', {'n': t.fixtures.length, 'd': d, 'from': fmt.format(first), 'to': fmt.format(last)});
+    return [
+      const SizedBox(height: 12),
+      Container(
+        key: const ValueKey('md_preview'),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: C.g100, borderRadius: BorderRadius.circular(12)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.event_available_outlined, size: 20, color: C.g700),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: T.inter(13, 600, C.ink))),
+        ]),
+      ),
+    ];
+  }
+
   Widget _drop<V>(String label, V value, List<(V, String)> options, ValueChanged<V> onChanged) => FieldBlock(
         label: label,
         child: DropdownButtonFormField<V>(
@@ -780,12 +824,19 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
           minLines: 2,
           maxLines: 4,
           decoration: InputDecoration(hintText: context.tr('t_grounds_hint')),
+          // The match days note counts the grounds.
+          onChanged: (_) => setState(() {}),
         ),
       ),
       Padding(
         padding: const EdgeInsets.only(top: 4),
         child: Text(context.tr(_planning ? 't_grounds_plan' : 't_grounds_later'), style: T.help),
       ),
+      const SizedBox(height: 20),
+      SectionLabel(context.tr('md_title')),
+      const SizedBox(height: 10),
+      MatchDaysEditor(value: days, grounds: _groundList.length, onChanged: (v) => setState(() => days = v)),
+      ..._matchDaysPreview(context, s.lang),
       const SizedBox(height: 16),
       FieldBlock(
         label: context.tr('entry_fee_pkr'),

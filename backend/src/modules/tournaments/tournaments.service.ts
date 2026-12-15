@@ -94,6 +94,12 @@ const tournamentValues = (
   awards: d.awards,
   awardsPublished: d.awardsPublished,
   publicCard: d.publicCard,
+  schedule:
+    d.schedule === undefined
+      ? undefined
+      : d.schedule === null
+        ? null
+        : { times: d.schedule.times, rest: d.schedule.rest ?? [] },
 });
 
 const teamValues = (

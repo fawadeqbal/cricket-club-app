@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -20,6 +21,37 @@ import {
 import { INT2, INT4, lowerId, NotNull, TOURNAMENT_FORMATS } from './common.js';
 import { SaveFixtureDto } from './fixture.dto.js';
 import { SaveTeamDto } from './team.dto.js';
+
+/** Matches a day, their start times and the days off. */
+export class MatchScheduleDto {
+  @ApiProperty({
+    type: [String],
+    example: ['10:00', '14:00'],
+    description:
+      'Start time of each match of the day (24-hour HH:mm); how many there are is the matches a day',
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(8)
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, {
+    each: true,
+    message: 'times must be HH:mm',
+  })
+  times: string[];
+
+  @ApiPropertyOptional({
+    type: [Number],
+    example: [5],
+    description: 'Days with no matches: 1 = Monday ... 7 = Sunday',
+  })
+  @NotNull()
+  @IsArray()
+  @ArrayMaxSize(6)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(7, { each: true })
+  rest?: number[];
+}
 
 class TournamentFieldsDto {
   @ApiPropertyOptional({ enum: TOURNAMENT_FORMATS, default: 'groups_knockout' })
@@ -128,6 +160,17 @@ class TournamentFieldsDto {
   @IsOptional()
   @IsObject()
   publicCard?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({
+    type: MatchScheduleDto,
+    nullable: true,
+    description:
+      'Match days the app plans fixtures with (null: not set, two a day as before)',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => MatchScheduleDto)
+  schedule?: MatchScheduleDto | null;
 }
 
 /** A new tournament (the admin panel's form, or the app). */

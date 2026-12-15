@@ -77,6 +77,7 @@ describe('tournaments (legacy RLS on tournaments, the app sync, the admin panel)
         awards: {},
         awardsPublished: false,
         publicCard: null,
+        schedule: null,
         teams: [],
         fixtures: [],
       });
@@ -193,6 +194,65 @@ describe('tournaments (legacy RLS on tournaments, the app sync, the admin panel)
         'VALIDATION_FAILED',
       );
       expect(await bad({ name: 'X', id: 'tt1' })).toBe('VALIDATION_FAILED');
+    });
+
+    it('keeps the match days: times, days off, cleared with null', async () => {
+      const made = await make(owner, {
+        schedule: { times: ['10:00', '14:00'], rest: [5] },
+      });
+      const path = `/v1/tournaments/${made.id}`;
+      const read = async () =>
+        (await t.http.get(path).set(member.auth).expect(200)).body as {
+          schedule: unknown;
+        };
+      expect((await read()).schedule).toEqual({
+        times: ['10:00', '14:00'],
+        rest: [5],
+      });
+      // Days off can be left out; a change of other settings keeps it.
+      await t.http
+        .patch(path)
+        .set(admin.auth)
+        .send({ schedule: { times: ['14:00'] } })
+        .expect(200);
+      await t.http.patch(path).set(admin.auth).send({ overs: 8 }).expect(200);
+      expect((await read()).schedule).toEqual({ times: ['14:00'], rest: [] });
+      await t.http
+        .patch(path)
+        .set(admin.auth)
+        .send({ schedule: null })
+        .expect(200);
+      expect((await read()).schedule).toBeNull();
+
+      const bad = async (schedule: unknown) =>
+        (
+          await t.http
+            .patch(path)
+            .set(admin.auth)
+            .send({ schedule })
+            .expect(400)
+        ).body.code as string;
+      expect(await bad({ times: [] })).toBe('VALIDATION_FAILED');
+      expect(await bad({ times: ['25:00'] })).toBe('VALIDATION_FAILED');
+      expect(await bad({ times: ['9:00'] })).toBe('VALIDATION_FAILED');
+      expect(await bad({ times: Array(9).fill('10:00') })).toBe(
+        'VALIDATION_FAILED',
+      );
+      expect(await bad({ times: ['10:00'], rest: [0] })).toBe(
+        'VALIDATION_FAILED',
+      );
+      expect(await bad({ times: ['10:00'], rest: [1, 2, 3, 4, 5, 6, 7] })).toBe(
+        'VALIDATION_FAILED',
+      );
+      expect(await bad({ times: ['10:00'], extra: 1 })).toBe(
+        'VALIDATION_FAILED',
+      );
+      // Members only read.
+      await t.http
+        .patch(path)
+        .set(member.auth)
+        .send({ schedule: { times: ['10:00'] } })
+        .expect(403);
     });
   });
 

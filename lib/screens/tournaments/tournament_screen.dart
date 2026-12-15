@@ -12,6 +12,7 @@ import '../../services/export_service.dart';
 import '../../stats/stats.dart';
 import '../../theme/tokens.dart';
 import '../../tournament/bracket.dart';
+import '../../tournament/schedule.dart';
 import '../../tournament/stages.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/match_card.dart';
@@ -22,6 +23,7 @@ import '../matches/schedule_match_screen.dart';
 import '../players/player_screens.dart';
 import 'bracket_screen.dart';
 import 'fixture_sheets.dart';
+import 'match_days_editor.dart';
 import 'overs_picker.dart';
 import 'stages_screen.dart';
 import 'tournament_report_screen.dart';
@@ -69,6 +71,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
   /// "Plan full schedule" for a tournament started without one.
   Future<void> _planAll(AppState s, Tournament t) async {
     var start = DateTime.now().add(const Duration(days: 1));
+    var days = t.schedule ?? MatchSchedule.standard(2);
     final grounds = TextEditingController(
         text: {for (final f in t.fixtures) if (f.ground.isNotEmpty) f.ground}.join('\n'));
     final ok = await showAppDialog<bool>(
@@ -102,6 +105,8 @@ class _TournamentScreenState extends State<TournamentScreen> {
             maxLines: 4,
             decoration: InputDecoration(labelText: ctx.trr('grounds_one_per_line')),
           ),
+          const SizedBox(height: 16),
+          MatchDaysEditor(value: days, onChanged: (v) => set(() => days = v)),
         ]),
       ),
       actions: [
@@ -119,6 +124,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
               : context.tr('t_double_ko_sizes', {'n': t.teams.length}));
       return;
     }
+    t.schedule = days;
     generateFixtures(t, DateTime(start.year, start.month, start.day), gs, newId: newId);
     t.open = false;
     await s.saveTournament(t);
@@ -131,6 +137,90 @@ class _TournamentScreenState extends State<TournamentScreen> {
     if (!ok) return;
     t.open = false;
     await s.saveTournament(t);
+  }
+
+  /// Matches a day, times and days off; then the matches not played yet
+  /// move into those slots from a chosen day, or stay where they are.
+  Future<void> _matchDays(AppState s, Tournament t) async {
+    var days = t.schedule ?? MatchSchedule.standard(2);
+    final left = replannable(t, DateTime.now());
+    var from = left.from;
+    final grounds = groundsOf(t);
+    final choice = await showAppSheet<String>(
+      context,
+      StatefulBuilder(
+        builder: (context, set) => ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .9),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(context.tr('md_settings'), style: T.h2),
+              const SizedBox(height: 4),
+              Text(context.tr('md_settings_sub'), style: T.sub),
+              const SizedBox(height: 14),
+              MatchDaysEditor(value: days, grounds: grounds.length, onChanged: (v) => set(() => days = v)),
+              const SizedBox(height: 14),
+              if (left.count > 0) ...[
+                FieldBlock(
+                  label: context.tr('md_from'),
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: C.ink,
+                      minimumSize: const Size.fromHeight(48),
+                      side: const BorderSide(color: C.inputBorder, width: 1.5),
+                      alignment: AlignmentDirectional.centerStart,
+                    ),
+                    icon: const Icon(Icons.calendar_today, size: 18),
+                    label: Text(DateFormat('EEE d MMM y', s.lang).format(from)),
+                    onPressed: () async {
+                      final now = DateTime.now();
+                      final d = await showDatePicker(
+                          context: context,
+                          initialDate: from,
+                          firstDate: now.subtract(const Duration(days: 365)),
+                          lastDate: now.add(const Duration(days: 730)));
+                      if (d != null) set(() => from = d);
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(context.tr('md_keeps_note'), style: T.help),
+                ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  key: const ValueKey('md_replan'),
+                  onPressed: () => Navigator.pop(context, 'replan'),
+                  child: Text(context.tr('md_replan_n', {'n': left.count})),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(onPressed: () => Navigator.pop(context, 'save'), child: Text(context.tr('md_save_only'))),
+              ] else ...[
+                Text(context.tr('md_nothing_to_move'), style: T.help),
+                const SizedBox(height: 16),
+                FilledButton(onPressed: () => Navigator.pop(context, 'save'), child: Text(context.tr('save'))),
+              ],
+            ]),
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    final before = t.schedule;
+    final snaps = [for (final f in t.fixtures) f.copy()];
+    t.schedule = days;
+    final moved = choice == 'replan' ? planMatchDays(t, days, from: from) : 0;
+    await s.saveTournament(t);
+    if (!mounted) return;
+    toast(context, choice == 'replan' ? context.tr('md_replanned', {'n': moved}) : context.tr('md_saved'),
+        action: context.tr('undo'), onAction: () {
+      t.schedule = before;
+      for (final snap in snaps) {
+        final f = t.fixtures.where((x) => x.id == snap.id).firstOrNull;
+        if (f != null) restoreFixture(f, snap);
+      }
+      s.saveTournament(t);
+    });
   }
 
   Future<void> _changeOvers(AppState s, Tournament t) async {
@@ -205,6 +295,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
                   'stages' => _push(StagesScreen(tournamentId: t.id)),
                   'teams' => _push(TournamentTeamsScreen(tournamentId: t.id)),
                   'overs' => _changeOvers(s, t),
+                  'days' => _matchDays(s, t),
                   'plan' => _planAll(s, t),
                   'finish' => _finish(s, t),
                   _ => null,
@@ -215,6 +306,8 @@ class _TournamentScreenState extends State<TournamentScreen> {
                     AppMenuItem(value: 'teams', icon: Icons.shield_outlined, label: context.tr('teams')),
                     if (t.fixtures.isEmpty && t.teams.length >= 2 && t.format != 'custom')
                       AppMenuItem(value: 'plan', icon: Icons.event_note_outlined, label: context.tr('plan_full_schedule')),
+                    if (t.fixtures.isNotEmpty)
+                      AppMenuItem(value: 'days', icon: Icons.event_repeat_outlined, label: context.tr('md_settings')),
                     AppMenuItem(value: 'overs', icon: Icons.tune, label: context.tr('change_overs')),
                   ],
                   AppMenuItem(

@@ -51,6 +51,8 @@ export const tournaments = pgTable(
     groupCount: smallint('group_count').default(2).notNull(),
     qualify: smallint().default(2).notNull(),
     open: boolean().default(false).notNull(),
+    /** Match days: `{ times: ['10:00', '14:00'], rest: [5] }` (null: not set). */
+    schedule: jsonb(),
   },
   (table): PgTableExtraConfigValue[] => [
     index('tournaments_short_id_idx').using(

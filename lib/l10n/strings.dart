@@ -17,6 +17,7 @@ import 'strings_public.dart';
 import 'strings_schedule.dart';
 import 'strings_security.dart';
 import 'strings_teams.dart';
+import 'strings_match_days.dart';
 import 'strings_tournament.dart';
 import 'strings_stats.dart';
 import 'strings_support.dart';
@@ -797,6 +798,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       liveStrings[lang]?[key] ??
       goLiveStrings[lang]?[key] ??
       tournamentStrings[lang]?[key] ??
+      matchDayStrings[lang]?[key] ??
       statsStrings[lang]?[key] ??
       homeStrings[lang]?[key] ??
       scheduleStrings[lang]?[key] ??
@@ -816,6 +818,7 @@ String translate(String lang, String key, [Map<String, Object>? args]) {
       liveStrings['en']![key] ??
       goLiveStrings['en']![key] ??
       tournamentStrings['en']![key] ??
+      matchDayStrings['en']![key] ??
       statsStrings['en']![key] ??
       homeStrings['en']![key] ??
       scheduleStrings['en']![key] ??

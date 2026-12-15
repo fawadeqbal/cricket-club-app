@@ -35,6 +35,8 @@ export interface TournamentView {
   awardsPublished: boolean;
   /** The ready-made public page data the app writes (shown by the public tournament page). */
   publicCard: unknown;
+  /** Match days: `{ times: ['10:00', '14:00'], rest: [5] }`, or null. */
+  schedule: unknown;
   /** First 8 hex digits of the id: the public link code. */
   shortId: string | null;
   createdAt: Date;
@@ -177,6 +179,7 @@ export const toTournamentView = (r: TournamentRow): TournamentView => ({
   awards: r.awards,
   awardsPublished: r.awardsPublished,
   publicCard: r.publicCard,
+  schedule: r.schedule,
   shortId: r.shortId,
   createdAt: r.createdAt,
   updatedAt: r.updatedAt,
