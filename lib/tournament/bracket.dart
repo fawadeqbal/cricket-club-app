@@ -1,4 +1,5 @@
 import '../models/models.dart';
+import 'schedule.dart';
 import 'stages.dart' show fixtureTitle;
 
 /// Fixture planning for tournaments: the group or league stage, then a
@@ -257,7 +258,16 @@ void assignGroups(Tournament t, int count) {
 ///
 /// Teams already split into as many groups as the format needs (on the
 /// create screen, or moved by hand) keep their groups.
+///
+/// With a [MatchSchedule] on [t] the matches then go into its daily slots
+/// (see [planMatchDays]); without one they keep the old times, two a day.
 void generateFixtures(Tournament t, DateTime start, List<String> grounds, {required String Function() newId}) {
+  _generate(t, start, grounds, newId: newId);
+  final sch = t.schedule;
+  if (sch != null && t.fixtures.isNotEmpty) planMatchDays(t, sch, from: start, grounds: grounds);
+}
+
+void _generate(Tournament t, DateTime start, List<String> grounds, {required String Function() newId}) {
   t.fixtures = [];
   if (t.format == 'custom') return;
   final n = t.teams.length;

@@ -536,7 +536,7 @@ class SupabaseRepository extends SyncedRepository {
   /// match details, a tournament built as it goes, named rounds, matches
   /// with no date). A server that doesn't have them yet still gets the
   /// rest of the row rather than nothing.
-  static const laterColumns = {'manual_score', 'details', 'open', 'round', 'no_date', 'fan_notes'};
+  static const laterColumns = {'manual_score', 'details', 'open', 'round', 'no_date', 'fan_notes', 'schedule'};
 
   Future<void> _upsert(String table, Object rows) async {
     try {

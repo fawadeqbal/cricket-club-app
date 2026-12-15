@@ -57,6 +57,13 @@
       "when": 1797305123382,
       "tag": "0007_club_live_website_on",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797308660016,
+      "tag": "0008_tournament_schedule",
+      "breakpoints": true
     }
   ]
 }

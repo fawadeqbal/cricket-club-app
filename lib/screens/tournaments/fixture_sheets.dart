@@ -8,6 +8,7 @@ import '../../l10n/strings.dart';
 import '../../models/models.dart';
 import '../../theme/tokens.dart';
 import '../../tournament/bracket.dart';
+import '../../tournament/schedule.dart';
 import '../../tournament/stages.dart';
 import '../../widgets/ds.dart';
 import '../../widgets/swipe_row.dart';
@@ -126,6 +127,7 @@ Future<void> openFixture(BuildContext context, Tournament t, Fixture f, {String?
       _Act('result', Icons.edit_note, context.trr('fx_result_only'),
           sub: known ? null : context.trr('fx_needs_teams'), enabled: known),
       _Act('edit', Icons.schedule, context.trr('fx_change_when')),
+      _Act('swap', Icons.swap_vert, context.trr('fx_swap'), sub: context.trr('fx_swap_sub')),
       _Act('teams', Icons.swap_horiz, context.trr('fx_change_teams')),
       _Act('setup', Icons.tune, context.trr('fx_setup')),
       if (!f.noDate) _Act('postpone', Icons.pause_circle_outline, context.trr('fx_postpone')),
@@ -188,6 +190,8 @@ Future<void> openFixture(BuildContext context, Tournament t, Fixture f, {String?
           s.saveTournament(t);
         });
       }
+    case 'swap':
+      await swapFixture(context, t, f);
     case 'setup':
       push(ScheduleMatchScreen(tournamentId: t.id, fixtureId: f.id, existing: m?.status == MatchStatus.upcoming ? m : null));
     case 'postpone':
@@ -261,6 +265,81 @@ Future<void> openFixture(BuildContext context, Tournament t, Fixture f, {String?
       if (m != null && m.isManual) await s.deleteMatch(m);
       deleteFixture(t, f);
       await save(context.mounted ? context.trr('fx_deleted') : null, false);
+  }
+}
+
+/// Picks another match not played yet and trades date, time and ground
+/// with it. Undo puts both back; a swap that puts a match before one it
+/// waits for says so.
+Future<void> swapFixture(BuildContext context, Tournament t, Fixture f) async {
+  final s = context.read<AppState>();
+  final others = swapCandidates(t, f);
+  if (others.isEmpty) {
+    toast(context, context.trr('fx_swap_none'));
+    return;
+  }
+  final o = await showAppSheet<Fixture>(context, _SwapSheet(t: t, f: f, others: others));
+  if (o == null || !context.mounted) return;
+  final a = f.copy(), b = o.copy();
+  swapSlots(f, o);
+  await s.saveTournament(t);
+  if (!context.mounted) return;
+  final late = [f, o].where((x) => scheduleIssues(t, x).any((i) => i.kind == 'feeds_later')).firstOrNull;
+  toast(
+      context,
+      late != null
+          ? context.trr('fx_swap_warn', {'m': fixtureTitle(t, late)})
+          : context.trr('fx_swapped', {'m': fixtureTitle(t, o)}),
+      action: context.trr('undo'), onAction: () {
+    restoreFixture(f, a);
+    restoreFixture(o, b);
+    s.saveTournament(t);
+  });
+}
+
+/// The matches a match can swap with, by date: each shows its slot.
+class _SwapSheet extends StatelessWidget {
+  final Tournament t;
+  final Fixture f;
+  final List<Fixture> others;
+  const _SwapSheet({required this.t, required this.f, required this.others});
+  @override
+  Widget build(BuildContext context) {
+    final lang = context.watch<AppState>().lang;
+    String when(Fixture x) => x.noDate
+        ? context.tr('date_not_set')
+        : '${DateFormat('EEE d MMM', lang).format(x.startsAt)} · ${clockText(lang, x.startsAt)}';
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .85),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(context.tr('fx_swap_pick'), style: T.h2),
+          const SizedBox(height: 2),
+          Text(
+              context.tr('fx_swap_pick_sub', {
+                'm': '${sideName(context, t, f, 'A')} ${context.tr('vs')} ${sideName(context, t, f, 'B')}',
+                'when': [when(f), if (f.ground.isNotEmpty) f.ground].join(' · '),
+              }),
+              style: T.sub),
+          const SizedBox(height: 12),
+          Flexible(
+            child: SingleChildScrollView(
+              child: ListGroup(children: [
+                for (final o in others)
+                  ListRow(
+                    key: ValueKey('swap_${o.id}'),
+                    leading: IconCircle(Icons.swap_vert, bg: C.g100, fg: C.g700),
+                    title: '${sideName(context, t, o, 'A')} ${context.tr('vs')} ${sideName(context, t, o, 'B')}',
+                    subtitle: [fixtureTitle(t, o), when(o), if (o.ground.isNotEmpty) o.ground].join(' · '),
+                    onTap: () => Navigator.pop(context, o),
+                  ),
+              ]),
+            ),
+          ),
+        ]),
+      ),
+    );
   }
 }
 
@@ -637,6 +716,22 @@ class _FixtureEditSheetState extends State<FixtureEditSheet> {
               Icons.schedule, _pickTime),
         ),
       ]),
+      // The tournament's match times, one tap each.
+      if (t.schedule != null && !d.noDate) ...[
+        const SizedBox(height: 10),
+        Text(context.tr('md_slot_chips'), style: T.inter(12.5, 600, C.muted)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final m in t.schedule!.times)
+            AppChip(
+              key: ValueKey('slot_$m'),
+              label: clockText(s.lang, DateTime(2000, 1, 1, m ~/ 60, m % 60)),
+              selected: d.startsAt.hour * 60 + d.startsAt.minute == m,
+              onTap: () => setState(() =>
+                  d.startsAt = DateTime(d.startsAt.year, d.startsAt.month, d.startsAt.day, m ~/ 60, m % 60)),
+            ),
+        ]),
+      ],
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         dense: true,

@@ -46,6 +46,7 @@ export interface TournamentValues {
   awards?: unknown;
   awardsPublished?: boolean;
   publicCard?: unknown;
+  schedule?: unknown;
 }
 
 export interface TeamValues {
