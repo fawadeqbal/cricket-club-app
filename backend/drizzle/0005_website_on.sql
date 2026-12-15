@@ -1,0 +1,1 @@
+ALTER TABLE "live_cameras" ADD COLUMN "website_on" boolean DEFAULT true NOT NULL;

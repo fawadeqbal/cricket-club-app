@@ -185,6 +185,9 @@ export const liveCameras = pgTable(
     droneShow: text('drone_show').default('off').notNull(),
     droneUntil: timestamp('drone_until', { withTimezone: true, mode: 'date' }),
     droneCutAt: timestamp('drone_cut_at', { withTimezone: true, mode: 'date' }),
+    /** The club website shows the live video (the scorer can switch it off
+     *  during a live; Facebook carries on). */
+    websiteOn: boolean('website_on').default(true).notNull(),
   },
   (table) => [
     uniqueIndex('live_cameras_drone_key').using(

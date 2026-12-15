@@ -82,6 +82,7 @@ function changesOf(dto: CameraFieldsDto): CameraChanges {
     droneShow: dto.droneShow,
     droneUntil: date(dto.droneUntil),
     droneCutAt: date(dto.droneCutAt),
+    websiteOn: dto.websiteOn,
   };
   for (const k of Object.keys(out) as (keyof CameraChanges)[])
     if (out[k] === undefined) delete out[k];
@@ -177,6 +178,7 @@ export class CamerasService {
       return { before: c, after: updated! };
     });
     this.stopped(before, after);
+    this.placesRemoved(before, after);
     return this.get(clubId, id);
   }
 
@@ -362,6 +364,28 @@ export class CamerasService {
       this.emitStopped(after, 'stopped');
     else if (before.state !== 'ended' && after.state === 'ended')
       this.emitStopped(after, 'ended');
+  }
+
+  /** Tells the facebook area which places this change took off a link that is on air. */
+  private placesRemoved(before: CameraRow, after: CameraRow): void {
+    if (!before.onAirAt && !before.liveSince) return;
+    const places = (c: CameraRow) =>
+      c.destinationId === null
+        ? []
+        : [c.destinationId, ...(c.extraDestinations ?? [])];
+    const now = new Set(places(after));
+    const removed = [...new Set(places(before))].filter((d) => !now.has(d));
+    if (!removed.length) return;
+    this.events.emit('live.camera.places.removed', {
+      cameraId: after.id,
+      clubId: after.clubId,
+      removed,
+      mainRemoved:
+        before.destinationId !== null &&
+        before.destinationId !== after.destinationId
+          ? before.destinationId
+          : null,
+    });
   }
 
   private emitStopped(c: CameraRow, reason: CameraStopReason): void {

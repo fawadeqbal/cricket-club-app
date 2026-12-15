@@ -15,6 +15,7 @@ import {
 } from '../../src/database/schema/index.js';
 import { DomainEvents } from '../../src/infra/events/domain-events.service.js';
 import { FbJobs } from '../../src/modules/facebook/fb-jobs.service.js';
+import { CamerasService } from '../../src/modules/live/cameras.service.js';
 import {
   type GraphAnswer,
   GraphClient,
@@ -1236,6 +1237,61 @@ describe('facebook lives (relay targets, report, queue, accounts service, jobs)'
       ['POST', 'st1', { end_live_video: 'true', access_token: p.token }],
     ]);
     expect((await live(c.id))?.endedAt).toBeInstanceOf(Date);
+  });
+
+  it('ends only the places the scorer took off during the live; the others and the website go on (live.camera.places.removed)', async () => {
+    const { club } = await proClub();
+    const a = await connect(club.id);
+    const b = await connect(club.id);
+    const c = await connect(club.id);
+    const cm = await camera(club.id, a.dest, {
+      extraDestinations: [b.dest, c.dest],
+      onAirAt: new Date(),
+    });
+    fb.on('POST', `${a.pageId}/live_videos`, made('pa'));
+    fb.on('POST', `${b.pageId}/live_videos`, made('pb'));
+    fb.on('POST', `${c.pageId}/live_videos`, made('pc'));
+    await relay('/facebook/targets').send({ token: cm.token }).expect(200);
+    fb.calls = [];
+    const cams = t.get(CamerasService);
+    const ends = () =>
+      fb.calls
+        .filter((x) => x.params.end_live_video === 'true')
+        .map((x) => x.path);
+
+    // Off one extra page: only its video ends.
+    await cams.update(club.id, cm.id, { extraDestinations: [c.dest] });
+    await t.settle();
+    expect(ends()).toEqual(['pb']);
+    expect((await live(cm.id))?.endedAt).toBeNull();
+    const places = (await cam(cm.id)).lives as Record<string, any>;
+    expect(places[b.dest]?.ended).toEqual(expect.any(String));
+    expect(places[c.dest]?.ended).toBeUndefined();
+
+    // Facebook off altogether (website only): the rest end.
+    fb.calls = [];
+    await cams.update(club.id, cm.id, {
+      destinationId: null,
+      extraDestinations: [],
+    });
+    await t.settle();
+    expect(ends().sort()).toEqual(['pa', 'pc']);
+    expect((await live(cm.id))?.endedAt).toBeInstanceOf(Date);
+    // The link itself goes on: the website keeps the picture.
+    expect((await cam(cm.id)).stopRequested).toBe(false);
+  });
+
+  it('a change of places before Go live ends nothing', async () => {
+    const { club } = await proClub();
+    const a = await connect(club.id);
+    const b = await connect(club.id);
+    const cm = await camera(club.id, a.dest, { extraDestinations: [b.dest] });
+    fb.calls = [];
+    await t.get(CamerasService).update(club.id, cm.id, {
+      extraDestinations: [],
+    });
+    await t.settle();
+    expect(fb.calls).toHaveLength(0);
   });
 
   it('ends the new video at once when the link ended while Facebook was making it', async () => {

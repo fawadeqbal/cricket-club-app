@@ -38,6 +38,14 @@ export class CameraFieldsDto {
   @IsPgUuid()
   destinationId?: string | null;
 
+  @ApiPropertyOptional({
+    description:
+      "The club website shows the video (off: the website's player hides it, Facebook goes on)",
+  })
+  @NotNullIfPresent()
+  @IsBoolean()
+  websiteOn?: boolean;
+
   @ApiPropertyOptional({ type: [String], maxItems: 2 })
   @NotNullIfPresent()
   @IsArray()

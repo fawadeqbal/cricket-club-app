@@ -145,6 +145,14 @@ export class FbJobs {
     await this.lives.endIfUnusable(e.cameraId);
   }
 
+  /** Places the scorer took off during the live: their videos end now. */
+  @OnEvent('live.camera.places.removed')
+  async onPlacesRemoved(
+    e: DomainEventMap['live.camera.places.removed'],
+  ): Promise<void> {
+    await this.lives.endPlaces(e.cameraId, e.removed, e.mainRemoved);
+  }
+
   /** delete_my_account's Facebook part (pending logins, choices, their profile's token). */
   @OnEvent('auth.user.deleted')
   async onUserDeleted(e: DomainEventMap['auth.user.deleted']): Promise<void> {

@@ -115,6 +115,8 @@ export interface CameraView {
   droneShow: string;
   droneUntil: Date | null;
   droneCutAt: Date | null;
+  /** The club website shows the video. */
+  websiteOn: boolean;
   /** The fans' poll on the strip (overlay->poll). */
   poll: unknown;
   /** The main destination's kind and name. */
@@ -164,6 +166,7 @@ export function toCameraView({
     droneShow: c.droneShow,
     droneUntil: c.droneUntil,
     droneCutAt: c.droneCutAt,
+    websiteOn: c.websiteOn,
     poll: jsonField(c.overlay, 'poll') ?? null,
     dest:
       destKind !== null && destName !== null

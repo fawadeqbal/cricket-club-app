@@ -298,6 +298,54 @@ export class FbLives implements OnModuleInit {
     }
   }
 
+  /**
+   * Ends the videos of the places taken off a link during its live (the
+   * scorer's "End on this page" or "End Facebook"): the extra places named
+   * in [removed], and the main video when [mainRemoved] (its destination id). The website and the
+   * other places go on. Never fails, like endLive.
+   */
+  async endPlaces(
+    cameraId: string,
+    removed: string[],
+    mainRemoved: string | null,
+  ): Promise<void> {
+    try {
+      const c = await this.repo.camera(cameraId);
+      if (!c) return;
+      const gone = new Set(removed);
+      const end = async (pageId: string, liveId: string) => {
+        try {
+          await this.graph.call(
+            c.clubId,
+            pageId,
+            'POST',
+            liveId,
+            { end_live_video: 'true' },
+            null,
+            {},
+            `end:${liveId}`,
+          );
+        } catch (err) {
+          this.logger.warn({ err, cameraId }, 'Ending a Facebook video failed');
+        }
+      };
+      for (const e of await this.repo.openExtraLives(cameraId)) {
+        if (!e.destinationId || !gone.has(e.destinationId)) continue;
+        await this.repo.endExtraLiveRow(cameraId, e.pageId);
+        await this.place(cameraId, e.destinationId, { ended: nowIso() });
+        await end(e.pageId, e.liveId!);
+      }
+      if (!mainRemoved) return;
+      const l = await this.repo.live(cameraId);
+      if (!l?.liveId || l.endedAt || !l.pageId) return;
+      await this.repo.endLiveRow(cameraId);
+      await this.place(cameraId, mainRemoved, { ended: nowIso() });
+      await end(l.pageId, l.liveId);
+    } catch (err) {
+      this.logger.warn({ err, cameraId }, 'Ending Facebook places failed');
+    }
+  }
+
   /** Ends the camera's videos when the link can't be used any more (live.camera.stopped, sweep). */
   async endIfUnusable(cameraId: string): Promise<boolean> {
     const c = await this.repo.camera(cameraId);

@@ -110,6 +110,18 @@ export interface DomainEventMap {
     clubId: string;
     reason: 'stopped' | 'ended' | 'admin' | 'deleted' | 'stale' | (string & {});
   };
+  /**
+   * The scorer took Facebook places off a link during its live (one page,
+   * or every Facebook place). The facebook area ends those places' videos
+   * at once; the website and the other places go on. `removed` holds the
+   * destination ids taken off; `mainRemoved` the main one's id when it went.
+   */
+  'live.camera.places.removed': {
+    cameraId: string;
+    clubId: string;
+    removed: string[];
+    mainRemoved: string | null;
+  };
   /** A stream destination was deleted. Legacy trigger t_forget_fb_page (facebook forgets the page). */
   'live.destination.deleted': {
     destinationId: string;
