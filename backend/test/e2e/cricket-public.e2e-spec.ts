@@ -287,6 +287,8 @@ describe('cricket: public match pages (legacy public_match, public_recent, publi
         { studio: {} },
         { state: 'ended' },
         { stopRequested: true },
+        // The scorer switched the website's video off during the live.
+        { websiteOn: false },
         { endAt: new Date(Date.now() - 60_000) },
         { createdAt: new Date(Date.now() - 2 * 86_400_000) },
       ];

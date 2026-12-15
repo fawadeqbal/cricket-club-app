@@ -117,6 +117,8 @@ export class PublicRepository {
         and(
           eq(liveCameras.matchId, matchId),
           usableBasicsSql,
+          // The scorer switched the website's video off for this live.
+          eq(liveCameras.websiteOn, true),
           sql`coalesce(${liveCameras.studio} ->> 'web', ${liveCameras.studio} ->> 'output') = 'sending'`,
         ),
       )
