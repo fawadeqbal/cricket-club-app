@@ -68,6 +68,16 @@ const X264_PRESET = process.env.X264_PRESET || 'veryfast';
 const KEYINT_S = +(process.env.KEYINT_S || 2);
 const HOLD_MS = +(process.env.HOLD_MS || 15000); // last picture held this long, then the score screen
 const STALL_MS = +(process.env.STALL_MS || 1500); // no new camera frame this long = camera dropped
+// Keeping the strip in step with the picture. The camera's picture can fall
+// behind real time (a phone on a slow uplink queues it up); the score from
+// the scorer's app doesn't. The studio measures how far the picture has
+// fallen behind since its decoder started (wall clock against the stream's
+// own timestamps) and shows each score update that much later, so a four
+// lands on the strip as the ball reaches the rope, not seconds before.
+// STRIP_DELAY_MS adds a fixed delay on top; SYNC_MAX_MS caps the total.
+const STRIP_SYNC = process.env.STRIP_SYNC !== '0';
+const STRIP_DELAY_MS = +(process.env.STRIP_DELAY_MS || 0);
+const SYNC_MAX_MS = +(process.env.SYNC_MAX_MS || 10000);
 const STABLE_MS = +(process.env.STABLE_MS || 20000); // after flapping, camera must be steady this long
 const FEED_MS = +(process.env.FEED_MS || 500);
 // How often supervise() asks Supabase for links and phone lives: every 2 s
@@ -228,6 +238,12 @@ class CameraIn {
     this.startedAt = 0;
     this.frameTimes = []; // when each frame came, last 3 s (the drone's fps)
     this.size = ''; // "1280x720", the source picture (drone only)
+    // How far the picture is behind real time, beyond where it started:
+    // wall time since the first progress report minus the stream time
+    // since then (ffmpeg -progress, twice a second). The smallest gap seen
+    // is the base, so only a picture falling behind counts.
+    this.lag = 0;
+    this.lagBase = null;
   }
 
   /** Frames a second over the 2 s before the latest frame, from the source
@@ -250,14 +266,32 @@ class CameraIn {
     // stream info once (to read its picture size).
     const drone = this.what === 'drone';
     const args = ['-hide_banner', '-nostdin', '-nostats', '-loglevel', drone ? 'info' : 'error',
+      // Stream time of the latest frame, twice a second (the picture's lag).
+      '-progress', 'pipe:4', '-stats_period', '0.5',
       '-fflags', 'nobuffer', '-flags', 'low_delay',
       '-rtsp_transport', 'tcp', '-timeout', '5000000',
       '-i', `${RTSP}/${this.name}`,
       '-map', '0:v:0', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}${drone ? '' : `,fps=${FPS}`}`,
       '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1',
       ...(this.sound ? ['-map', '0:a:0?', '-ar', '48000', '-ac', '2', '-f', 's16le', 'pipe:3'] : [])];
-    const p = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
+    const p = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'] });
     this.proc = p; this.startedAt = Date.now(); this.frameTimes = [];
+    this.lag = 0; this.lagBase = null;
+    let progress = '';
+    p.stdio[4].on('data', (chunk) => {
+      progress += chunk;
+      let i;
+      while ((i = progress.indexOf('\n')) >= 0) {
+        const line = progress.slice(0, i); progress = progress.slice(i + 1);
+        const m = /^out_time_us=(\d+)/.exec(line);
+        if (!m) continue;
+        const gap = Date.now() - Number(m[1]) / 1000;
+        if (this.lagBase === null || gap < this.lagBase) this.lagBase = gap;
+        this.lag = gap - this.lagBase;
+      }
+      if (progress.length > 4096) progress = '';
+    });
+    p.stdio[4].on('error', () => {});
     // Each chunk is copied once, straight into the frame it belongs to (a
     // new Buffer per frame: the studio keeps the last one as the held picture).
     let cur = Buffer.allocUnsafe(FRAME), have = 0;
@@ -640,6 +674,11 @@ class Studio {
     this.retryAt = undefined; // the scorer's last Retry, as the feed says
     this.places = undefined; // how many places the link goes live on
     this.feed = null; // last studio_feed answer
+    // The strip's recent answers, to show each one as late as the picture
+    // is (see STRIP_SYNC): [{at, f}], oldest first; shownAt: the one on
+    // screen, which never goes back in time.
+    this.feeds = [];
+    this.shownAt = 0;
     this.seq = -1;
     this.stage = Strip.stage ? Strip.stage() : null;
     this.camera = new CameraIn(token);
@@ -835,6 +874,10 @@ class Studio {
   applyFeed(f) {
     if (!f) return;
     this.feed = f;
+    const now = Date.now();
+    this.feeds.push({ at: now, f });
+    // Keep what the largest delay can still need, plus the one before it.
+    while (this.feeds.length > 2 && now - this.feeds[1].at > SYNC_MAX_MS + 2000) this.feeds.shift();
     if (f.stop) this.end('Link ended');
     // The scorer tapped Retry: ask for the addresses now, and bring back a
     // place that dropped out.
@@ -925,8 +968,9 @@ class Studio {
   }
 
   drawFrame(now) {
-    const c = this.ctx, d = this.feed && this.feed.overlay;
     this.updateBackground(now);
+    const sf = this.stripFeed(now);
+    const c = this.ctx, d = sf && sf.overlay;
     this.updateDrone(now);
     c.globalAlpha = 1;
     let scoreScreen = false;
@@ -983,7 +1027,7 @@ class Studio {
     // top left (the card's corner is taken at the break or result).
     if (this.droneView === 'corner' && !(d && d.card)) this.drawPip(c, this.droneCanvas);
     if (d) {
-      const f = this.feed;
+      const f = sf;
       Strip.draw(c, d, {
         strip: f.show_strip !== false, popups: f.show_popups !== false,
         fans: f.fans || null, now, stage: this.stage, noStrip: scoreScreen,
@@ -1003,6 +1047,25 @@ class Studio {
       Strip.note(c, '✓ Pictures back', 'green', Math.min(1, (3000 - (now - this.backAt)) / 500));
     }
     return this.canvas.data();
+  }
+
+  /** How late the strip is shown now: as late as the camera's picture,
+   *  while the picture is on screen. */
+  stripDelay() {
+    if (!STRIP_SYNC || this.bg !== 'camera') return 0;
+    return Math.max(0, Math.min(SYNC_MAX_MS, this.camera.lag + STRIP_DELAY_MS));
+  }
+
+  /** The studio_feed answer to draw the strip from: the newest one that is
+   *  at least stripDelay() old, never older than the one already shown. */
+  stripFeed(now) {
+    if (!this.feeds.length) return this.feed;
+    const cut = now - this.stripDelay();
+    let pick = this.feeds[0];
+    for (const e of this.feeds) if (e.at <= cut) pick = e;
+    if (pick.at < this.shownAt) pick = this.feeds.find((e) => e.at === this.shownAt) || pick;
+    this.shownAt = pick.at;
+    return pick.f;
   }
 
   /** The held canvas, showing the last camera frame. */
@@ -1226,6 +1289,10 @@ function frameLoop() {
     // Once a minute, say so: the server is short of CPU for this many lives.
     if (now - lagAt > 60000) {
       if (skips) log(`frames fell behind ${skips} time${skips === 1 ? '' : 's'} in the last minute with ${studios.size} studio(s): the server is short of CPU`);
+      // The camera's picture behind real time (the strip waits for it).
+      for (const s of studios.values()) {
+        if (s.camera.running && s.camera.lag >= 500) log(short(s.token), `camera picture ${(s.camera.lag / 1000).toFixed(1)} s behind; strip shown ${(s.stripDelay() / 1000).toFixed(1)} s later to match`);
+      }
       skips = 0; lagAt = now;
     }
     setTimeout(run, Math.max(0, next - Date.now()));
