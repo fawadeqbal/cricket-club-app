@@ -198,6 +198,12 @@ void main() {
       club: clubRow(places: []), prefs: pages()));
   testWidgets('go_live_website_places', (t) => shot(t, 'go_live_website_places', startStep,
       club: clubRow(places: []), prefs: pages(), then: (t) => tapKey(t, 'live_places_row')));
+  // The scorer unticks the club website for this live: Facebook only.
+  testWidgets('go_live_website_off', (t) => shot(t, 'go_live_website_off', startStep,
+      club: clubRow(places: [lions]), prefs: pages(), then: (t) async {
+        await tapKey(t, 'live_places_row');
+        await tapKey(t, 'place_website');
+      }));
   // 8: not set up yet, and the Free plan.
   testWidgets('go_live_not_set_up', (t) => shot(t, 'go_live_not_set_up', startStep, club: clubRow()));
   testWidgets('go_live_free', (t) => shot(t, 'go_live_free', startStep, club: clubRow(), prefs: pages(), pro: false));

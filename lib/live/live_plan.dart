@@ -88,6 +88,17 @@ class LivePlan extends ChangeNotifier {
   /// and the platform hasn't switched website video off).
   bool get website => studio && websiteVideo;
 
+  /// The scorer's tick for the club website (the club's default to start).
+  bool webPicked = true;
+
+  /// This live shows on the club website.
+  bool get toWebsite => website && webPicked;
+
+  void toggleWebsite() {
+    webPicked = !webPicked;
+    changed();
+  }
+
   LiveDestination? byId(String id) => pages.where((d) => d.id == id).firstOrNull;
 
   /// The picked places, the main one first.
@@ -109,7 +120,7 @@ class LivePlan extends ChangeNotifier {
 
   /// Switched on, on the club's plan, and somewhere to go: the website, or
   /// a Facebook place that can go live now.
-  bool get ready => on && canStream && (websiteOnly ? website : main != null);
+  bool get ready => on && canStream && (websiteOnly ? toWebsite : main != null);
 
   /// Profiles Facebook keeps below Public (from "Who can see posts this
   /// app makes for you").
@@ -169,6 +180,7 @@ class LivePlan extends ChangeNotifier {
       'auto': false,
       'show_strip': strip,
       'show_popups': strip && popups,
+      'website_on': toWebsite,
       'overlay': overlay,
       'overlay_seq': 1,
       'secure': true,
@@ -219,6 +231,7 @@ class LivePlan extends ChangeNotifier {
     if (c != null) {
       strip = c.strip;
       popups = c.popups;
+      webPicked = c.websiteOn;
     }
     final ids = pages.map((d) => d.id).toSet();
     picked = [
@@ -249,6 +262,7 @@ class LivePlan extends ChangeNotifier {
     if (c.destinationId == main &&
         listEquals(c.extraDestinations, extra) &&
         c.websiteOnly == only &&
+        c.websiteOn == webPicked &&
         c.strip == strip &&
         c.popups == popups) {
       return;
@@ -258,6 +272,7 @@ class LivePlan extends ChangeNotifier {
         'destination_id': main,
         'extra_destinations': extra,
         'website_only': only,
+        'website_on': webPicked,
         'show_strip': strip,
         'show_popups': popups,
       });
@@ -265,6 +280,7 @@ class LivePlan extends ChangeNotifier {
         ..destinationId = main
         ..extraDestinations = extra
         ..websiteOnly = only
+        ..websiteOn = webPicked
         ..strip = strip
         ..popups = popups;
     } catch (e) {

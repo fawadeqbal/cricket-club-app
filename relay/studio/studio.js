@@ -77,7 +77,14 @@ const STALL_MS = +(process.env.STALL_MS || 1500); // no new camera frame this lo
 // STRIP_DELAY_MS adds a fixed delay on top; SYNC_MAX_MS caps the total.
 const STRIP_SYNC = process.env.STRIP_SYNC !== '0';
 const STRIP_DELAY_MS = +(process.env.STRIP_DELAY_MS || 0);
-const SYNC_MAX_MS = +(process.env.SYNC_MAX_MS || 10000);
+const SYNC_MAX_MS = +(process.env.SYNC_MAX_MS || 4000);
+// A camera picture more than JUMP_MS behind for JUMP_HOLD_MS straight (a
+// phone's bad patch queued video up, and the reader only keeps pace, never
+// gains) is dropped and read again from live: a second of held picture
+// instead of a stream that stays seconds late. At most every JUMP_GAP_MS.
+const JUMP_MS = +(process.env.JUMP_MS || 2500);
+const JUMP_HOLD_MS = +(process.env.JUMP_HOLD_MS || 4000);
+const JUMP_GAP_MS = +(process.env.JUMP_GAP_MS || 20000);
 const STABLE_MS = +(process.env.STABLE_MS || 20000); // after flapping, camera must be steady this long
 const FEED_MS = +(process.env.FEED_MS || 500);
 // How often supervise() asks Supabase for links and phone lives: every 2 s
@@ -271,7 +278,8 @@ class CameraIn {
       '-fflags', 'nobuffer', '-flags', 'low_delay',
       '-rtsp_transport', 'tcp', '-timeout', '5000000',
       '-i', `${RTSP}/${this.name}`,
-      '-map', '0:v:0', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}${drone ? '' : `,fps=${FPS}`}`,
+      '-map', '0:v:0', '-sws_flags', 'fast_bilinear',
+      '-vf', `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}${drone ? '' : `,fps=${FPS}`}`,
       '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1',
       ...(this.sound ? ['-map', '0:a:0?', '-ar', '48000', '-ac', '2', '-f', 's16le', 'pipe:3'] : [])];
     const p = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'] });
@@ -326,7 +334,10 @@ class CameraIn {
       }
       log(short(this.token), `${this.what}:`, s.slice(0, 200));
     });
-    p.on('exit', (code) => { log(short(this.token), this.what, 'decoder exited', code); this.proc = null; });
+    p.on('exit', (code) => {
+      log(short(this.token), this.what, 'decoder exited', code);
+      if (this.proc === p) this.proc = null; // not a newer one started since
+    });
     log(short(this.token), this.what, 'decoder started');
   }
 
@@ -1139,12 +1150,25 @@ class Studio {
     return audio;
   }
 
+  /** Reads the camera again from live when its picture stays far behind. */
+  catchUp(now) {
+    const cam = this.camera;
+    if (!cam.running || cam.lag < JUMP_MS) { this.lateSince = 0; return; }
+    if (!this.lateSince) this.lateSince = now;
+    if (now - this.lateSince < JUMP_HOLD_MS || now - (this.jumpedAt || 0) < JUMP_GAP_MS) return;
+    log(short(this.token), `camera picture ${(cam.lag / 1000).toFixed(1)} s behind: reading it again from live`);
+    this.jumpedAt = now; this.lateSince = 0;
+    cam.stop();
+    cam.start();
+  }
+
   /** Every couple of seconds: camera in or out, the feed, the report. */
   async slow(readySet) {
     if (this.ended) return;
     const ready = readySet.has(this.token);
     if (ready && !this.camera.running) this.camera.start();
     if (!ready && this.camera.running && Date.now() - this.camera.frameAt > 5000) this.camera.stop();
+    this.catchUp(Date.now());
     if (this.drone) {
       const up = readySet.has(this.drone.name);
       if (up && !this.droneUp) { this.droneUpAt = Date.now(); this.drone.size = ''; }

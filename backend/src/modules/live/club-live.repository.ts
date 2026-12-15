@@ -11,6 +11,7 @@ export type ClubLiveChanges = Partial<
     | 'destinationId'
     | 'extraDestinations'
     | 'websiteOnly'
+    | 'websiteOn'
     | 'showStrip'
     | 'showPopups'
     | 'autoStart'

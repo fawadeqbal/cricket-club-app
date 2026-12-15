@@ -468,7 +468,7 @@ class _LiveSetupCardState extends State<LiveSetupCard> {
                   if (p.on && p.canStream) ...[
                     _row(
                       context.tr('gl_goes_to'),
-                      places.isEmpty && !p.website
+                      places.isEmpty && !p.toWebsite
                           ? Text(
                               context.tr('gl_pick'),
                               style: T.inter(14, 600, C.danger),
@@ -479,7 +479,7 @@ class _LiveSetupCardState extends State<LiveSetupCard> {
                                 spacing: 6,
                                 runSpacing: 6,
                                 children: [
-                                  if (p.website) _websiteChip(),
+                                  if (p.toWebsite) _websiteChip(),
                                   for (final d in places) _placeChip(d),
                                 ],
                               ),
@@ -693,13 +693,16 @@ class _LivePlacesSheetState extends State<LivePlacesSheet> {
     );
   }
 
-  /// The club's website: always ticked, and can't be unticked.
-  Widget _website() => Padding(
+  /// The club's website: ticked by default (the club's setting), and the
+  /// scorer may untick it for this live.
+  Widget _website() => InkWell(
     key: const ValueKey('place_website'),
+    onTap: () => setState(p.toggleWebsite),
+    child: Padding(
     padding: const EdgeInsets.fromLTRB(8, 4, 16, 4),
     child: Row(
       children: [
-        const Checkbox(value: true, onChanged: null),
+        Checkbox(value: p.webPicked, onChanged: (_) => setState(p.toggleWebsite)),
         Container(
           width: 36,
           height: 36,
@@ -720,6 +723,7 @@ class _LivePlacesSheetState extends State<LivePlacesSheet> {
           ),
         ),
       ],
+    ),
     ),
   );
 
