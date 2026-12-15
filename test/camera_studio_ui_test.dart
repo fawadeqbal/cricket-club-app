@@ -54,7 +54,7 @@ void main() {
     await t.pumpWidget(app(CameraManageSheet(controller: c, onResend: () {})));
     // Three tabs; the camera comes first, the picture is under Graphics.
     expect(find.text('Camera'), findsOneWidget);
-    expect(find.text('Viewers'), findsOneWidget);
+    expect(find.text('Control'), findsOneWidget);
     expect(find.text('What viewers see'), findsNothing);
     expect(find.text('Go live'), findsOneWidget);
     await t.tap(find.text('Graphics'));

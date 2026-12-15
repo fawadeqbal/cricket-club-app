@@ -53,7 +53,14 @@ class LivePlace {
 /// relay server, while this phone only scores.
 class CameraLink {
   final String id, token, matchId;
-  final String? destinationId;
+
+  /// The main page or profile. Null on a website-only live, or once the
+  /// scorer ended the last Facebook place during the live.
+  String? destinationId;
+
+  /// Whether the club website shows the video (the scorer can turn it off
+  /// during the live; the score page stays up).
+  bool websiteOn = true;
 
   /// Where the video goes: page, profile or group (from live_destinations).
   /// Null when the app couldn't read it.
@@ -159,6 +166,8 @@ class CameraLink {
       droneUntil = _time(r['drone_until']);
       droneCutAt = _time(r['drone_cut_at']);
     }
+    if (r.containsKey('destination_id')) destinationId = r['destination_id'] as String?;
+    if (r['website_on'] is bool) websiteOn = r['website_on'] as bool;
     if (r['extra_destinations'] is List) extraDestinations = [for (final x in r['extra_destinations'] as List) '$x'];
     if (r['lives'] is Map) lives = Map<String, dynamic>.from(r['lives'] as Map);
     if (r['post'] is Map) post = Map<String, dynamic>.from(r['post'] as Map);
@@ -213,6 +222,25 @@ class CameraLink {
   }
 
   List<LivePlace> get places => [for (final id in placeIds) place(id)];
+
+  /// Places the scorer ended during the live: no longer sent to, their
+  /// video ended on Facebook. Shown as Ended so nothing just disappears.
+  List<LivePlace> get endedPlaces => [
+        for (final e in lives.entries)
+          if (!placeIds.contains(e.key) && e.value is Map && (e.value as Map)['ended'] != null)
+            LivePlace(
+              id: e.key,
+              main: false,
+              state: PlaceState.ended,
+              url: (e.value as Map)['url'] as String?,
+              since: _time((e.value as Map)['since']),
+              ended: _time((e.value as Map)['ended']),
+            ),
+      ];
+
+  /// How many seconds the camera picture reaches the studio late (the
+  /// studio holds the score back as much). Null when no camera is shown.
+  double? get cameraLag => (studio['camera_lag'] as num?)?.toDouble();
 
   /// Whether a Facebook post is up now: a place has its post made or is
   /// live. The Facebook post screen (comments, reactions, polls) shows only
@@ -668,6 +696,57 @@ class CameraLinkController extends ChangeNotifier {
     final l = active;
     if (l == null) return;
     await repo.cameraRetry(l.id);
+    await refresh();
+  }
+
+  /// Shows or hides the video on the club website. The score page stays
+  /// up; viewers there see the score until the video comes back.
+  Future<void> setWebsite(bool on) async {
+    final l = active;
+    if (l == null || l.websiteOn == on) return;
+    l.websiteOn = on;
+    _notify();
+    try {
+      await repo.updateCameraLink(l.id, {'website_on': on});
+    } catch (e) {
+      l.websiteOn = !on;
+      _notify();
+      rethrow;
+    }
+  }
+
+  /// Whether [id] can be ended on its own: any extra place, and the main
+  /// one once it is the last Facebook place left.
+  bool canEndPlace(String id) {
+    final l = active;
+    if (l == null || !l.placeIds.contains(id)) return false;
+    return id != l.destinationId || l.placeIds.length == 1;
+  }
+
+  /// Stops sending to one place. During the live the server ends its video
+  /// on Facebook for good; before Go live the place is simply left out.
+  Future<void> endPlace(String id) async {
+    final l = active;
+    if (l == null || !canEndPlace(id)) return;
+    final was = (l.destinationId, l.extraDestinations);
+    final main = id == l.destinationId;
+    if (main) {
+      l.destinationId = null;
+    } else {
+      l.extraDestinations = [for (final x in l.extraDestinations) if (x != id) x];
+    }
+    _notify();
+    try {
+      await repo.updateCameraLink(
+        l.id,
+        main ? {'destination_id': null} : {'extra_destinations': l.extraDestinations},
+      );
+    } catch (e) {
+      l.destinationId = was.$1;
+      l.extraDestinations = was.$2;
+      _notify();
+      rethrow;
+    }
     await refresh();
   }
 
