@@ -145,7 +145,30 @@
   var video = document.createElement('video');
   video.muted = true; video.playsInline = true; video.setAttribute('playsinline', ''); video.autoplay = true;
   var camStream = null, micStream = null, audioCtx = null, gain = null, audioDest = null;
-  var outTrack = null, pc = null, whipUrl = null;
+  var outTrack = null, pc = null, whipUrl = null, videoSender = null;
+
+  // With the relay's studio on, the strip is drawn on the server, so the
+  // page sends the camera's own track: the phone's hardware encoder takes
+  // it as it comes, with no canvas redraw and read-back 30 times a second
+  // (smoother, cooler, and it keeps its frame rate when the page is in the
+  // background). Without the studio the canvas, with the strip, is sent.
+  function direct() { return S.studio === true && !!camStream && !!camStream.getVideoTracks()[0]; }
+  function cameraTrack() { return camStream && camStream.getVideoTracks()[0]; }
+  function sendTrack() {
+    if (direct()) return cameraTrack();
+    if (!outTrack || outTrack.readyState === 'ended') outTrack = out.captureStream(30).getVideoTracks()[0];
+    return outTrack;
+  }
+  // Sport: keep the motion smooth and let the picture soften first when the
+  // network is short, rather than dropping frames.
+  function tuneTrack(t) { try { if (t && 'contentHint' in t) t.contentHint = 'motion'; } catch (e) {} }
+  function tuneSender(sender) {
+    try {
+      var prm = sender.getParameters();
+      prm.degradationPreference = 'maintain-framerate';
+      sender.setParameters(prm).catch(function () {});
+    } catch (e) {}
+  }
 
   // Banners wipe in and out like on TV: while anything moves, the overlay is
   // drawn again about 30 times a second.
@@ -217,7 +240,10 @@
   // drawing about once a second, so the stream doesn't stop dead.
   var lastDraw = 0;
   function loop(now) {
-    if (now - lastDraw >= 1000 / 30 - 3) { lastDraw = now; drawFrame(); }
+    // The canvas is only the preview while the camera's own track is sent:
+    // 15 a second is plenty for that.
+    var fps = pc && direct() ? 15 : 30;
+    if (now - lastDraw >= 1000 / fps - 3) { lastDraw = now; drawFrame(); }
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
@@ -242,6 +268,12 @@
       S.camErr = null; S.camStopped = false;
       var t = st.getVideoTracks()[0], set = t && t.getSettings ? t.getSettings() : {};
       if (t) watchCamera(st, t);
+      // Live with the camera's own track: the new camera takes over on the
+      // same connection.
+      if (t && pc && videoSender && direct()) {
+        tuneTrack(t);
+        videoSender.replaceTrack(t).catch(function () {});
+      }
       if (set.deviceId) S.camId = set.deviceId;
       return listCameras();
     }).catch(function (e) {
@@ -343,13 +375,16 @@
     S.attempt++;
     S.phase = S.everLive ? 'reconnecting' : 'connecting';
     render();
-    if (!outTrack || outTrack.readyState === 'ended') outTrack = out.captureStream(30).getVideoTracks()[0];
+    var track = sendTrack();
+    tuneTrack(track);
     var q = QUALITY[S.quality];
     var p = pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle' });
-    var vt = p.addTransceiver(outTrack, {
+    var vt = p.addTransceiver(track, {
       direction: 'sendonly',
       sendEncodings: [{ maxBitrate: q.kbps * 1000, maxFramerate: 30, scaleResolutionDownBy: q.scale }]
     });
+    videoSender = vt.sender;
+    tuneSender(videoSender);
     var at = audioTrack();
     if (at) p.addTransceiver(at, { direction: 'sendonly' });
     // Phones encode H.264 in hardware; ask for it first.
@@ -561,6 +596,7 @@
     clearTimeout(retryTimer); clearTimeout(dropTimer);
     closePc();
     if (outTrack) { outTrack.stop(); outTrack = null; }
+    videoSender = null;
     stopTracks(camStream); camStream = null;
     stopTracks(micStream); micStream = null;
     if (wakeLock && wakeLock.release) { wakeLock.release().catch(function () {}); wakeLock = null; }

@@ -95,6 +95,9 @@ const ONLY_TOKEN = process.env.ONLY_TOKEN || '';
 const W = 1280, H = 720, FRAME = W * H * 4;
 const SAMPLES = Math.round(48000 / FPS), AUDIO_FRAME = SAMPLES * 4; // s16le stereo
 
+/** A raw RGBA frame as ImageData, without copying it. */
+function frameImage(buf) { return new ImageData(new Uint8ClampedArray(buf.buffer, buf.byteOffset, FRAME), W, H); }
+
 const NAME = /^cam_([0-9A-Z]{10})$/;
 const DRONE = /^live\/[a-z0-9]{16}$/;
 
@@ -255,17 +258,22 @@ class CameraIn {
       ...(this.sound ? ['-map', '0:a:0?', '-ar', '48000', '-ac', '2', '-f', 's16le', 'pipe:3'] : [])];
     const p = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
     this.proc = p; this.startedAt = Date.now(); this.frameTimes = [];
-    let pending = [], have = 0;
+    // Each chunk is copied once, straight into the frame it belongs to (a
+    // new Buffer per frame: the studio keeps the last one as the held picture).
+    let cur = Buffer.allocUnsafe(FRAME), have = 0;
     p.stdout.on('data', (chunk) => {
-      pending.push(chunk); have += chunk.length;
-      while (have >= FRAME) {
-        const all = pending.length === 1 ? pending[0] : Buffer.concat(pending);
-        this.frame = Buffer.from(all.subarray(0, FRAME));
-        this.frameAt = Date.now();
-        this.frameTimes.push(this.frameAt);
-        while (this.frameTimes.length && this.frameAt - this.frameTimes[0] > 3000) this.frameTimes.shift();
-        const rest = all.subarray(FRAME);
-        pending = rest.length ? [rest] : []; have = rest.length;
+      let off = 0;
+      while (off < chunk.length) {
+        const n = Math.min(FRAME - have, chunk.length - off);
+        chunk.copy(cur, have, off, off + n);
+        have += n; off += n;
+        if (have === FRAME) {
+          this.frame = cur;
+          this.frameAt = Date.now();
+          this.frameTimes.push(this.frameAt);
+          while (this.frameTimes.length && this.frameAt - this.frameTimes[0] > 3000) this.frameTimes.shift();
+          cur = Buffer.allocUnsafe(FRAME); have = 0;
+        }
       }
     });
     p.stdio[3].on('data', (chunk) => {
@@ -654,6 +662,11 @@ class Studio {
     this.held = createCanvas(W, H); // the last good camera picture
     this.heldCtx = this.held.getContext('2d');
     this.hasHeld = false;
+    // The last camera frame (a Buffer; each frame is a new one) and the one
+    // the held canvas shows: the held canvas is filled only when something
+    // draws it (a drop, the corner, the fade), not on every frame.
+    this.heldFrame = null;
+    this.heldShown = null;
     // background: camera | held | score ; mode: auto | camera | score (scorer's choice)
     this.bg = 'score';
     this.lostAt = 0; // when the camera picture stopped
@@ -918,11 +931,11 @@ class Studio {
     c.globalAlpha = 1;
     let scoreScreen = false;
     if (this.droneView !== 'off') {
-      this.droneCtx.putImageData(new ImageData(new Uint8ClampedArray(this.drone.frame.buffer, this.drone.frame.byteOffset, FRAME), W, H), 0, 0);
+      this.droneCtx.putImageData(frameImage(this.drone.frame), 0, 0);
     }
     if (this.bg === 'camera' && this.camera.frame) {
       // Kept up to date under the drone too, for a camera drop afterwards.
-      this.heldCtx.putImageData(new ImageData(new Uint8ClampedArray(this.camera.frame.buffer, this.camera.frame.byteOffset, FRAME), W, H), 0, 0);
+      this.heldFrame = this.camera.frame;
       this.hasHeld = true;
     }
     if (this.droneView === 'full') {
@@ -942,10 +955,12 @@ class Studio {
         c.fillStyle = '#000'; c.fill();
         c.restore();
         c.save(); c.beginPath(); c.roundRect(PIP.x, PIP.y, PIP.w, PIP.h, 12); c.clip();
-        c.drawImage(this.held, PIP.x, PIP.y, PIP.w, PIP.h);
+        c.drawImage(this.heldCanvas(), PIP.x, PIP.y, PIP.w, PIP.h);
         c.restore();
       } else {
-        c.drawImage(this.held, 0, 0);
+        // The common case, every frame of a live: the camera picture goes
+        // straight into the canvas (one copy, no second full-frame draw).
+        c.putImageData(frameImage(this.heldFrame), 0, 0);
         // Coming back from the score screen: the picture fades in over 1 s.
         const fade = (now - this.backAt) / 1000;
         if (this.backAt && fade < 1) {
@@ -955,7 +970,7 @@ class Studio {
         }
       }
     } else if (this.bg === 'held') {
-      c.drawImage(this.held, 0, 0);
+      c.drawImage(this.heldCanvas(), 0, 0);
       c.fillStyle = 'rgba(0,0,0,0.32)'; c.fillRect(0, 0, W, H);
     } else {
       Strip.background(c);
@@ -988,6 +1003,15 @@ class Studio {
       Strip.note(c, '✓ Pictures back', 'green', Math.min(1, (3000 - (now - this.backAt)) / 500));
     }
     return this.canvas.data();
+  }
+
+  /** The held canvas, showing the last camera frame. */
+  heldCanvas() {
+    if (this.heldFrame && this.heldShown !== this.heldFrame) {
+      this.heldCtx.putImageData(frameImage(this.heldFrame), 0, 0);
+      this.heldShown = this.heldFrame;
+    }
+    return this.held;
   }
 
   /** A picture small in the top left corner, with a shadow. */
