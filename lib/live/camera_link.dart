@@ -370,6 +370,11 @@ class CameraLink {
   int get reconnects => (camera['reconnects'] as num?)?.toInt() ?? 0;
   int get fps => (camera['fps'] as num?)?.toInt() ?? 0;
 
+  /// The camera page says its network is weak (packets lost, slow round
+  /// trip) and has lowered its picture to stay on time.
+  bool get weakSignal => camera['weak'] == true;
+  int get lossPct => (camera['loss'] as num?)?.toInt() ?? 0;
+
   /// The lens the camera page films with ("Back camera" ...), when it says.
   String get lens => '${camera['camera'] ?? ''}'.trim();
 

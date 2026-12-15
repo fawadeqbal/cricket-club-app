@@ -73,6 +73,8 @@ void main() {
         'kbps': s == S.trouble ? 600 : 2400,
         'fps': 25,
         'attempt': 2,
+        if (s == S.mixed) 'weak': true,
+        if (s == S.mixed) 'loss': 7,
         'mic': true,
         'battery': {'level': 78, 'charging': false},
       },

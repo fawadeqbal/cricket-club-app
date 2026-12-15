@@ -133,3 +133,4 @@ body.is-full{overflow:hidden}
 .stage-cover b{font-size:20px}
 .stage-cover span{max-width:34ch;font-size:14px;color:#CFE7DC}
 .stage-cover .btn.try{align-self:center;margin-top:6px}
+.pill.warnt{color:#F3D9A4}

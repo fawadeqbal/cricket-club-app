@@ -122,7 +122,7 @@
     phase: 'idle',      // idle | connecting | live | reconnecting
     attempt: 0, reconnects: 0, everLive: false, liveSince: 0, onAir: 0, lastLiveAt: 0,
     retryAt: 0, lastError: '',
-    stats: { kbps: 0, height: 0, fps: 0, limit: '' }, maxHeight: 0,
+    stats: { kbps: 0, height: 0, fps: 0, limit: '', loss: 0, rtt: 0, weak: false, cap: 0 }, maxHeight: 0,
     relay: {}, reportOk: 0, reportErr: 0,
     endedBy: null, battery: null, backAt: 0,
     // Whether the scorer has gone live, from camera_report: undefined until
@@ -385,6 +385,8 @@
     });
     videoSender = vt.sender;
     tuneSender(videoSender);
+    lastBytes = lastBytesAt = lastLost = lastPkts = badReads = goodReads = 0;
+    S.stats.cap = 0; S.stats.weak = false; S.stats.loss = 0;
     var at = audioTrack();
     if (at) p.addTransceiver(at, { direction: 'sendonly' });
     // Phones encode H.264 in hardware; ask for it first.
@@ -465,21 +467,57 @@
     render(); report();
   }
 
-  // Bitrate, height and frame rate, every 2 s.
-  var lastBytes = 0, lastBytesAt = 0;
+  // Bitrate, height and frame rate, every 2 s. Also how the network is
+  // doing (packets lost, round trip): on a weak signal the page lowers its
+  // own top bitrate a step at a time and climbs back slowly once it's clean,
+  // so a bad patch softens the picture instead of piling up late video
+  // (which makes the stream fall behind the score).
+  var lastBytes = 0, lastBytesAt = 0, lastLost = 0, lastPkts = 0, badReads = 0, goodReads = 0;
+  function topKbps() { return QUALITY[S.quality].kbps; }
+  function capTo(kbps) {
+    S.stats.cap = kbps >= topKbps() ? 0 : kbps;
+    if (!videoSender) return;
+    try {
+      var prm = videoSender.getParameters();
+      if (!prm.encodings || !prm.encodings[0]) return;
+      prm.encodings[0].maxBitrate = (S.stats.cap || topKbps()) * 1000;
+      videoSender.setParameters(prm).catch(function () {});
+    } catch (e) {}
+  }
+  function judgeNetwork() {
+    var st = S.stats;
+    var weak = st.loss >= 5 || st.rtt >= 800 || st.limit === 'bandwidth';
+    if (weak) { badReads++; goodReads = 0; } else { goodReads++; badReads = 0; }
+    var now = st.cap || topKbps();
+    // Two weak reads in a row (4 s): a quarter less, never under 600 kbps.
+    if (badReads >= 2 && now > 600) { capTo(Math.max(600, Math.round(now * 0.75))); badReads = 0; }
+    // Twenty clean seconds: a fifth more, back up to the quality picked.
+    else if (goodReads >= 10 && st.cap) { capTo(Math.round(now * 1.2)); goodReads = 0; }
+    st.weak = weak || !!st.cap;
+  }
   setInterval(function () {
     if (!pc || S.phase !== 'live') return;
     pc.getStats().then(function (r) {
       r.forEach(function (s) {
-        if (s.type !== 'outbound-rtp' || s.kind !== 'video') return;
+        if (s.kind !== 'video') return;
+        if (s.type === 'remote-inbound-rtp') {
+          if (typeof s.roundTripTime === 'number') S.stats.rtt = Math.round(s.roundTripTime * 1000);
+          return;
+        }
+        if (s.type !== 'outbound-rtp') return;
         var now = s.timestamp || Date.now();
         if (lastBytesAt && now > lastBytesAt) S.stats.kbps = Math.round((s.bytesSent - lastBytes) * 8 / (now - lastBytesAt));
         lastBytes = s.bytesSent; lastBytesAt = now;
         S.stats.height = s.frameHeight || S.stats.height;
         S.stats.fps = Math.round(s.framesPerSecond || 0);
         S.stats.limit = s.qualityLimitationReason || '';
+        // Retransmitted packets stand for the ones the network lost.
+        var lost = s.retransmittedPacketsSent || 0, pkts = s.packetsSent || 0;
+        if (pkts > lastPkts) S.stats.loss = Math.round(Math.max(0, lost - lastLost) * 100 / (pkts - lastPkts));
+        lastLost = lost; lastPkts = pkts;
         if (S.stats.height > S.maxHeight) S.maxHeight = S.stats.height;
       });
+      judgeNetwork();
       render();
     }).catch(function () {});
   }, 2000);
@@ -499,6 +537,7 @@
     return {
       device: device, camera: cam ? cam.label.slice(0, 60) : '',
       height: S.stats.height, kbps: S.stats.kbps, fps: S.stats.fps, limit: S.stats.limit,
+      loss: S.stats.loss, rtt: S.stats.rtt, weak: S.stats.weak, cap: S.stats.cap,
       attempt: S.attempt, reconnects: S.reconnects, error: S.lastError.slice(0, 120),
       mic: !!(S.mic && micStream), battery: S.battery
     };
@@ -816,6 +855,7 @@
         h += '<span class="badge onair">● LIVE <span class="num">' + clock(onAirMs()) + '</span></span>';
         if (k) h += '<span class="pill"><span class="dot ' + (k >= 1500 ? 'ok' : k >= 700 ? 'mid' : 'wait') + '"></span>' +
           (k >= 1500 ? 'Good' : k >= 700 ? 'Fair' : 'Weak') + ' · ' + (k / 1000).toFixed(1) + ' Mbps</span>';
+        if (S.stats.weak) h += '<span class="pill warnt">Weak signal</span>';
         var r = S.relay || {};
         if (r.state === 'sending') h += '<span class="pill">' + icon('fb', 's fb') + 'On Facebook</span>';
       } else if (S.phase === 'reconnecting') {
@@ -945,6 +985,8 @@
       h += '<div class="ln"><span class="dot ' + (k >= 1500 ? 'ok' : k >= 700 ? 'mid' : 'wait') + '"></span>' + good +
         (S.stats.height ? ' · ' + S.stats.height + 'p' : '') + '</div>';
       if (k) h += '<div class="ln dim">' + (k / 1000).toFixed(1) + ' Mbps up' + (S.stats.fps ? ' · ' + S.stats.fps + ' fps' : '') + '</div>';
+      if (S.stats.weak) h += '<div class="ln warnt">Weak signal' + (S.stats.loss ? ' · ' + S.stats.loss + '% lost' : '') +
+        '. The picture is softened to stay on time. Move closer to Wi-Fi or to a spot with better signal.</div>';
     } else if (S.phase === 'reconnecting') {
       h += '<div class="badge warn">Reconnecting · try ' + Math.max(1, S.attempt) + '</div>';
       h += '<div class="ln warnt">' + esc(S.lastError || 'Weak signal') + '. ' + retryText() + '</div>';

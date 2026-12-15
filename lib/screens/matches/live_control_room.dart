@@ -257,6 +257,7 @@ class _CameraRow extends StatelessWidget {
     final l = link;
     final st = l.status(now);
     final pill = switch (st) {
+      CameraStatus.live when l.weakSignal => StatusPill(context.tr('cr_p_weak'), Tone.warn),
       CameraStatus.live => StatusPill(context.tr('cr_p_live'), Tone.good),
       CameraStatus.reconnecting => StatusPill(context.tr('cr_p_retrying'), Tone.warn),
       CameraStatus.lost => StatusPill(context.tr('cr_p_lost'), Tone.bad),
@@ -276,7 +277,7 @@ class _CameraRow extends StatelessWidget {
       CameraStatus.waiting => context.tr('cam_waiting'),
     };
     final lag = l.cameraLag;
-    final warnColor = st == CameraStatus.live && l.kbps > 0 && l.kbps < 700;
+    final warnColor = st == CameraStatus.live && (l.weakSignal || (l.kbps > 0 && l.kbps < 700));
     return _Row(
       rowKey: const ValueKey('cr_camera'),
       lead: _icon(Icons.videocam_rounded),
@@ -284,9 +285,13 @@ class _CameraRow extends StatelessWidget {
       pill: pill,
       sub: sub,
       subColor: warnColor ? C.warn : C.muted,
-      sub2: st == CameraStatus.live && lag != null && lag >= 1
-          ? context.tr('cr_lag', {'s': lag.toStringAsFixed(1)})
-          : null,
+      sub2: st != CameraStatus.live
+          ? null
+          : l.weakSignal
+              ? context.tr('cr_weak', {'n': l.lossPct})
+              : lag != null && lag >= 1
+                  ? context.tr('cr_lag', {'s': lag.toStringAsFixed(1)})
+                  : null,
     );
   }
 }
