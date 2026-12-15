@@ -21,6 +21,10 @@ services:
       - "1935:1935/tcp"
     networks: [global-proxy, relay]
     mem_limit: 256m
+    # First claim on the CPU when the server is busy (Docker's default is
+    # 1024): on a server shared with the API, Postgres and other apps, live
+    # video must not wait behind them. Only matters when the CPU is full.
+    cpu_shares: ${RELAY_CPU_SHARES:-4096}
     logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
 
   worker:
@@ -57,6 +61,10 @@ services:
       MEDIAMTX_API: http://cricket-relay-mediamtx:9997
     networks: [relay]
     mem_limit: 1536m
+    # The studio draws and encodes 30 frames a second; a late frame is a
+    # stutter on the website and Facebook. Highest CPU priority on the server
+    # (see mediamtx above); nothing caps it.
+    cpu_shares: ${STUDIO_CPU_SHARES:-8192}
     # Each supervise pass touches /tmp/studio-heartbeat; older than 90 s means
     # the loop is stuck. Supabase also alerts the admins (studio heartbeat).
     healthcheck:
