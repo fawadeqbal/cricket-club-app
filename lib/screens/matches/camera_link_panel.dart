@@ -715,7 +715,7 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
       return d != null && d.kind == 'profile' && d.cap != null && d.audience == 'public' && p.state != PlaceState.ended;
     });
     // The club website counts as a place too.
-    final count = places.length + (l.website == null ? 0 : 1);
+    final count = places.length + (l.website == null || !c.websiteVideo ? 0 : 1);
     final many = count > 1;
     // Three tabs, like any broadcast app: the camera, what is drawn on
     // the picture, and where it is shown. A place that failed opens on

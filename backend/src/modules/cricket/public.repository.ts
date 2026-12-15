@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gte, isNotNull, sql } from 'drizzle-orm';
 import { InjectDb } from '../../database/database.module.js';
 import type { Db } from '../../database/database.types.js';
 import {
+  appSettings,
   clubs,
   liveCameras,
   matches,
@@ -89,6 +90,16 @@ export class PublicRepository {
   }
 
   /** The relay's address while the studio runs, else null. */
+  /** The platform's switch for live video on club websites (app_settings). */
+  async websiteVideoOn(): Promise<boolean> {
+    const [row] = await this.db
+      .select({ on: appSettings.websiteVideoOn })
+      .from(appSettings)
+      .where(eq(appSettings.id, 1))
+      .limit(1);
+    return row?.on ?? true;
+  }
+
   async studioRelayUrl(): Promise<string | null> {
     const [row] = await this.db
       .select({ url: relayConfig.url })

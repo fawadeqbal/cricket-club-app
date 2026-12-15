@@ -1,0 +1,1 @@
+ALTER TABLE "app_settings" ADD COLUMN "website_video_on" boolean DEFAULT true NOT NULL;

@@ -195,6 +195,10 @@ abstract class Repository {
   /// Whether the relay's studio holds the streams (relay_private.config.studio).
   Future<bool> cameraStudio() async => false;
 
+  /// Whether the platform lets live video show on club websites (the
+  /// admin panel's switch). True where the server has no such switch.
+  Future<bool> cameraWebsite() async => true;
+
   /// The club's connected accounts (Facebook for now): {provider,
   /// account_id, name, places, login_ends}. Empty where there is no server.
   Future<List<Map<String, dynamic>>> liveAccounts(String clubId) async => const [];

@@ -228,6 +228,12 @@ export interface Referral {
   at: string;
 }
 
+/** Platform-wide live switches (app_settings). */
+export interface LiveSwitches {
+  /** Live video on club websites and in the app's website row. Off saves the relay's upload per viewer. */
+  websiteVideo: boolean;
+}
+
 export interface ReferralSettings {
   on: boolean;
   rewardDays: number;

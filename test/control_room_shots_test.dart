@@ -116,7 +116,7 @@ void main() {
   }
 
   Future<void> shot(WidgetTester t, String name, S s,
-      {String lang = 'en', double text = 1, Future<void> Function(WidgetTester t)? then}) async {
+      {String lang = 'en', double text = 1, bool website = true, Future<void> Function(WidgetTester t)? then}) async {
     SharedPreferences.setMockInitialValues({
       'demo': true,
       'lang': lang,
@@ -128,7 +128,9 @@ void main() {
     });
     final st = AppState();
     await t.runAsync(() => st.init());
-    final db = FakeCameraDb()..studio = true;
+    final db = FakeCameraDb()
+      ..studio = true
+      ..website = website;
     db.rows['cam1'] = row(s);
     st.repo = db;
     st.club.plan = Plan.pro;
@@ -172,6 +174,10 @@ void main() {
   testWidgets('cr_before_go_live', (t) => shot(t, 'cr_before_go_live', S.before));
   testWidgets('cr_end_confirm', (t) => shot(t, 'cr_end_confirm', S.live, then: (t) async {
         await t.tap(find.byKey(const ValueKey('cr_place_switch_$juniors')));
+      }));
+  // The admin panel switched website video off for every club: no row.
+  testWidgets('cr_no_website', (t) => shot(t, 'cr_no_website', S.live, website: false, then: (t) async {
+        expect(find.byKey(const ValueKey('cr_website')), findsNothing);
       }));
   testWidgets('cr_live_ur', (t) => shot(t, 'cr_live_ur', S.live, lang: 'ur'));
   testWidgets('cr_mixed_ur', (t) => shot(t, 'cr_mixed_ur', S.mixed, lang: 'ur'));

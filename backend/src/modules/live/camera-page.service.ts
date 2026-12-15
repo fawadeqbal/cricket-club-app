@@ -247,8 +247,13 @@ export class CameraPageService {
   }
 
   /** Whether the relay's studio adds the strip, so the page sends a clean picture. */
-  async studio(): Promise<{ studio: boolean }> {
-    return { studio: await this.relayConfig.studioOn() };
+  async studio(): Promise<{ studio: boolean; website: boolean }> {
+    const [studio, website] = await Promise.all([
+      this.relayConfig.studioOn(),
+      this.relayConfig.websiteVideoOn(),
+    ]);
+    // The website's video needs the studio, and the platform's switch on.
+    return { studio, website: studio && website };
   }
 
   /**

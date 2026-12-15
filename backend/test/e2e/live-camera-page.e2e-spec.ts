@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { eq } from 'drizzle-orm';
 import {
+  appSettings,
   cameraDevices,
   clubLive,
   clubs,
@@ -345,7 +346,16 @@ describe('the public camera page (legacy camera_join, camera_pair, camera_report
         expect((await cameraRow(cam.id)).state).toBe('waiting');
         expect(
           (await t.http.get('/v1/public/cameras/studio').expect(200)).body,
-        ).toEqual({ studio: true });
+        ).toEqual({ studio: true, website: true });
+        // The platform switched website video off: the studio still runs.
+        await t.db.update(appSettings).set({ websiteVideoOn: false });
+        try {
+          expect(
+            (await t.http.get('/v1/public/cameras/studio').expect(200)).body,
+          ).toEqual({ studio: true, website: false });
+        } finally {
+          await t.db.update(appSettings).set({ websiteVideoOn: true });
+        }
         await t.db
           .update(liveCameras)
           .set({ onAirAt: new Date() })
@@ -360,7 +370,7 @@ describe('the public camera page (legacy camera_join, camera_pair, camera_report
       }
       expect(
         (await t.http.get('/v1/public/cameras/studio').expect(200)).body,
-      ).toEqual({ studio: false });
+      ).toEqual({ studio: false, website: false });
     });
 
     it('a stopped link tells the page to stop; its last report ends it and tells the facebook area', async () => {

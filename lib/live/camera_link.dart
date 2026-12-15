@@ -467,6 +467,10 @@ class CameraLinkController extends ChangeNotifier {
   /// score screen while the camera is away). Asked once at the start.
   bool studioOn = false;
 
+  /// The platform lets live video show on club websites (admin switch).
+  /// Off: no Club website row, and nobody can turn it on.
+  bool websiteVideo = true;
+
   /// Devices that opened the link (secure links only), newest first.
   List<CameraDevice> devices = const [];
 
@@ -559,6 +563,7 @@ class CameraLinkController extends ChangeNotifier {
   Future<void> _loadStudio() async {
     try {
       studioOn = await repo.cameraStudio();
+      websiteVideo = await repo.cameraWebsite();
       _notify();
     } catch (_) {
       // Off: the camera page sends the stream itself.

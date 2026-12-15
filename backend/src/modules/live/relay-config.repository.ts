@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { InjectDb } from '../../database/database.module.js';
 import type { Db, DbOrTx } from '../../database/database.types.js';
-import { relayConfig } from '../../database/schema/index.js';
+import { appSettings, relayConfig } from '../../database/schema/index.js';
 
 /** The studio heartbeat as studio_watch reads it, with the timestamps in the legacy keys' text form. */
 export interface StudioWatchState {
@@ -40,6 +40,16 @@ export class RelayConfigRepository {
       .where(eq(relayConfig.id, 1))
       .limit(1);
     return row?.url ?? '';
+  }
+
+  /** The platform's switch for live video on club websites (app_settings). */
+  async websiteVideoOn(db: DbOrTx = this.db): Promise<boolean> {
+    const [row] = await db
+      .select({ on: appSettings.websiteVideoOn })
+      .from(appSettings)
+      .where(eq(appSettings.id, 1))
+      .limit(1);
+    return row?.on ?? true;
   }
 
   /** Whether the relay's studio adds the strip (camera_studio). */

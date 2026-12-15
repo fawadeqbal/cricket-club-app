@@ -42,6 +42,10 @@ describe('platform: app settings, site config and announcements', () => {
   describe('app settings', () => {
     const patch = (as: TestUser, body: Record<string, unknown>) =>
       t.http.patch('/v1/admin/settings').set(as.auth).send(body);
+    // Other suites expect website video on.
+    afterAll(async () => {
+      await t.db.update(appSettings).set({ websiteVideoOn: true });
+    });
 
     it('anyone reads what the app needs, without who changed it', async () => {
       const res = await t.http.get('/v1/settings').expect(200);
@@ -57,6 +61,7 @@ describe('platform: app settings, site config and announcements', () => {
         referralRewardDays: 30,
         referralDiscountPct: 10,
         referralMaxPerYear: 12,
+        websiteVideoOn: true,
         // The one switch every client reads: Supabase until the move.
         backend: 'supabase',
         apiUrl: '',
@@ -96,6 +101,7 @@ describe('platform: app settings, site config and announcements', () => {
         referralRewardDays: 60,
         referralDiscountPct: 20,
         referralMaxPerYear: 6,
+        websiteVideoOn: false,
       }).expect(200);
       expect(res.body).toMatchObject({
         payNote: 'Use your club name',
@@ -121,6 +127,7 @@ describe('platform: app settings, site config and announcements', () => {
         referralRewardDays: 60,
         referralDiscountPct: 20,
         referralMaxPerYear: 6,
+        websiteVideoOn: false,
         updatedBy: owner.id,
       });
       expect(new Date(res.body.updatedAt).getTime()).toBeGreaterThanOrEqual(
@@ -179,6 +186,10 @@ describe('platform: app settings, site config and announcements', () => {
       const rewards = await patch(support, { referralsOn: true }).expect(403);
       expect(rewards.body.message).toBe(
         'Only an owner can change invite rewards.',
+      );
+      const live = await patch(support, { websiteVideoOn: true }).expect(403);
+      expect(live.body.message).toBe(
+        'Only an owner can change the website live video.',
       );
       await patch(person, { payNote: 'Nope' }).expect(403);
       const app = await t.http.get('/v1/settings').expect(200);

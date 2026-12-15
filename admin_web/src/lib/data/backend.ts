@@ -24,6 +24,7 @@ import type {
   PromoCode,
   Referral,
   ReferralSettings,
+  LiveSwitches,
   Player,
   SiteSettings,
   Stream,
@@ -130,6 +131,8 @@ export interface Backend {
   referrals(): Promise<Referral[]>;
   referralSettings(): Promise<ReferralSettings>;
   saveReferralSettings(r: ReferralSettings): Promise<void>;
+  liveSwitches(): Promise<LiveSwitches>;
+  saveLiveSwitches(v: LiveSwitches): Promise<void>;
   transactions(): Promise<Transaction[]>;
   voidTransaction(id: string, reason: string): Promise<void>;
   fundGoals(): Promise<FundGoal[]>;

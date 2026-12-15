@@ -102,7 +102,7 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
       var row = await r.loadClubLive();
       var web = true;
       try {
-        web = await r.cameraStudio();
+        web = await r.cameraStudio() && await r.cameraWebsite();
       } catch (_) {}
       // Pages saved before this screen: the first one becomes the default.
       final first = settings.connected

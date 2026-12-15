@@ -81,8 +81,12 @@ class LivePlan extends ChangeNotifier {
   /// The club has connected Facebook (in More › Live settings).
   bool get setUp => pages.isNotEmpty;
 
-  /// The live can go to the club's website (the studio sends it there).
-  bool get website => studio;
+  /// Whether the platform lets live video show on club websites.
+  bool websiteVideo = true;
+
+  /// The live can go to the club's website (the studio sends it there,
+  /// and the platform hasn't switched website video off).
+  bool get website => studio && websiteVideo;
 
   LiveDestination? byId(String id) => pages.where((d) => d.id == id).firstOrNull;
 
@@ -197,6 +201,11 @@ class LivePlan extends ChangeNotifier {
       studio = await repo.cameraStudio();
     } catch (_) {
       studio = false;
+    }
+    try {
+      websiteVideo = await repo.cameraWebsite();
+    } catch (_) {
+      // Keep the last answer.
     }
     try {
       final p = await SharedPreferences.getInstance();

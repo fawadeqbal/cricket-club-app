@@ -31,7 +31,7 @@ class LiveControlRoom extends StatelessWidget {
     final l = c.active;
     if (l == null) return const SizedBox.shrink();
     final at = now ?? DateTime.now();
-    final web = l.website;
+    final web = c.websiteVideo ? l.website : null;
     final places = l.places;
     final ended = l.endedPlaces;
     final failed = places.any((p) => p.state == PlaceState.failed);

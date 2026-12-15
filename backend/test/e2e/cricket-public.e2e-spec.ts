@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import {
+  appSettings,
   liveCameras,
   matches,
   relayConfig,
@@ -297,6 +298,18 @@ describe('cricket: public match pages (legacy public_match, public_recent, publi
         await camera(proClubId, m.id, values);
         expect(await watch(shortOf(m.id))).toEqual(nothing);
       }
+    });
+
+    it('nothing on any club while the platform has website video off', async () => {
+      const m = await newMatch(proClubId);
+      const token = await camera(proClubId, m.id);
+      await t.db.update(appSettings).set({ websiteVideoOn: false });
+      try {
+        expect(await watch(shortOf(m.id))).toEqual(nothing);
+      } finally {
+        await t.db.update(appSettings).set({ websiteVideoOn: true });
+      }
+      expect((await watch(shortOf(m.id))).whep).toBe(whepFor(token));
     });
 
     it('a club without Live shows it only while its stream is on air (up to 6 hours)', async () => {

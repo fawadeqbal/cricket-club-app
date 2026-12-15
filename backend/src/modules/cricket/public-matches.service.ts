@@ -51,6 +51,8 @@ export class PublicMatchesService {
     if (!code || code.length > 64) return none;
     const m = await this.repo.matchByCode(code);
     if (!m?.isPublic) return none;
+    // The platform switched website video off for every club.
+    if (!(await this.repo.websiteVideoOn())) return none;
     const relay = await this.repo.studioRelayUrl();
     if (!relay) return none;
     const now = Date.now();

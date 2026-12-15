@@ -484,4 +484,10 @@ class ApiRepository extends SyncedRepository {
     final r = await api.get('/public/cameras/studio', auth: false);
     return r == true || (r is Map && (r['studio'] == true || r['on'] == true));
   }
+
+  @override
+  Future<bool> cameraWebsite() async {
+    final r = await api.get('/public/cameras/studio', auth: false);
+    return r is! Map || r['website'] != false;
+  }
 }

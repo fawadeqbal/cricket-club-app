@@ -697,6 +697,18 @@ export function apiBackend(api: ApiClient): Backend {
         v.on ? `${v.rewardDays} days for the inviter · ${v.discountPct}% off for the new club` : "Switched off",
       );
     },
+    liveSwitches: async () => {
+      const r = await api.get<Row>("/admin/settings");
+      return { websiteVideo: r.websiteVideoOn !== false };
+    },
+    saveLiveSwitches: async (v) => {
+      await api.patch("/admin/settings", { websiteVideoOn: v.websiteVideo });
+      await log(
+        "settings.live",
+        { type: "settings", id: "live", name: "Website live video" },
+        v.websiteVideo ? "Switched on for every club" : "Switched off for every club",
+      );
+    },
     transactions: async () =>
       remember(
         (await api.all<Row>("/transactions")).map((r): Transaction => ({
