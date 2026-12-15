@@ -5,7 +5,7 @@ import 'package:provider/provider.dart';
 import '../../config/env.dart';
 import '../../data/account_security.dart' show kAppVersion;
 import '../../data/app_state.dart';
-import '../../data/supabase_repository.dart';
+import '../../data/backend.dart';
 import '../../l10n/strings.dart';
 import '../../live/sponsors.dart';
 import '../../services/app_links.dart';
@@ -50,7 +50,9 @@ class MoreScreen extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(s.connected ? (SupabaseAuth.user?.email ?? '') : (owner?.name ?? ''),
+                // Auth, not SupabaseAuth: on the API the Supabase client is never set
+                // up, and asking it for the user threw, which blanked this whole tab.
+                Text(s.connected ? (Auth.email ?? '') : (owner?.name ?? ''),
                     style: T.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                 Text('${s.club.name}${s.club.city.isEmpty ? '' : ' · ${s.club.city}'}',
                     style: T.sub, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -75,7 +77,7 @@ class MoreScreen extends StatelessWidget {
               leading: const IconCircle(Icons.person_add_alt),
               title: context.tr('invite'),
               onTap: () async {
-                final code = await SupabaseAuth.inviteCode(s.club.id);
+                final code = await Auth.inviteCode(s.club.id);
                 if (code != null) {
                   await ExportService.whatsapp(
                       translate(s.lang, 'invite_text',
