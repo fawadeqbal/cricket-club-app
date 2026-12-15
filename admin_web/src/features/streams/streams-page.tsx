@@ -10,10 +10,12 @@ import { DataTable, type Column } from "@/components/data-table/data-table";
 import { FilterBar, FilterSelect, ResetFilters, SearchInput } from "@/components/data-table/filters";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Switch } from "@/components/ui/controls";
 import { useAction } from "@/hooks/use-action";
 import { useUrlState } from "@/hooks/use-url-state";
 import { useCan } from "@/lib/auth";
-import { backend, has, keys, useStreams } from "@/lib/data/api";
+import { backend, has, keys, useLiveSwitches, useStreams } from "@/lib/data/api";
 import type { Stream } from "@/lib/data/types";
 import { format } from "@/lib/format";
 
@@ -133,6 +135,56 @@ export const streamColumns: Column<Stream>[] = [
   { id: "x", header: "", align: "right", cell: (s) => <StopButton s={s} /> },
 ];
 
+/**
+ * The platform's switch for live video on club websites. Off: no club's
+ * page or app shows the player and the relay refuses public viewers, which
+ * saves the server's upload for each viewer. Facebook lives carry on.
+ */
+export function WebsiteVideoSwitch() {
+  const q = useLiveSwitches();
+  const can = useCan();
+  const confirm = useConfirm();
+  const save = useAction((on: boolean) => backend().saveLiveSwitches({ websiteVideo: on }), {
+    success: "Website live video saved",
+    invalidate: [keys.liveSwitches, keys.audit],
+  });
+  const on = q.data?.websiteVideo ?? true;
+  const ro = !can("settings");
+  const flip = (next: boolean) => {
+    if (next) return void save.mutate(true);
+    void confirm({
+      title: "Turn off website live video?",
+      description:
+        "For every club: the video leaves club websites and the app within a minute, and the server stops sending it to website viewers. Viewers already watching keep it until they leave. Facebook lives keep going.",
+      tone: "danger",
+      confirmLabel: "Turn off",
+      action: () => save.mutateAsync(false),
+    });
+  };
+  return (
+    <Card className="mb-4 flex items-center justify-between gap-4 px-4 py-3">
+      <span className="min-w-0">
+        <span className="flex items-center gap-2 text-sm font-medium text-text">
+          Website live video
+          <Badge tone={on ? "ok" : "neutral"}>{on ? "On" : "Off"}</Badge>
+        </span>
+        <span className="block text-xs text-muted">
+          {on
+            ? "Club websites and the app show the live video. Each viewer uses the server's upload."
+            : "Off for every club: no website player, no upload for viewers. Facebook lives work as usual."}
+          {ro && " Only an owner can change it."}
+        </span>
+      </span>
+      <Switch
+        aria-label="Website live video"
+        disabled={ro || q.isLoading || save.isPending}
+        checked={on}
+        onCheckedChange={flip}
+      />
+    </Card>
+  );
+}
+
 const DEFAULTS = { q: "", state: "" };
 
 export function StreamsPage() {
@@ -146,6 +198,7 @@ export function StreamsPage() {
         title="Streams and cameras"
         description="Camera links clubs made to stream matches to Facebook. Updates every 15 seconds. Stream keys and camera links stay hidden."
       />
+      <WebsiteVideoSwitch />
       <DataTable
         columns={streamColumns}
         rows={rows ?? []}

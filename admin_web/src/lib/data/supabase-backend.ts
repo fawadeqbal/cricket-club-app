@@ -712,6 +712,11 @@ export function supabaseBackend(db: SupabaseClient): Backend {
         v.on ? `${v.rewardDays} days for the inviter · ${v.discountPct}% off for the new club` : "Switched off",
       );
     },
+    // Supabase has no website-video switch: the website always shows it.
+    liveSwitches: async () => ({ websiteVideo: true }),
+    saveLiveSwitches: async () => {
+      throw Object.assign(new Error("The website live video switch needs the API server."), { status: 400 });
+    },
     transactions: async () =>
       (await q(db.from("transactions").select("*, clubs(name)").order("created_at", { ascending: false }).limit(LIMIT))).map((r): Transaction => ({
         id: r.id,

@@ -132,7 +132,7 @@ void main() {
 
   testWidgets('live_panel_camera', (t) => shot(t, 'live_panel_camera'));
   testWidgets('live_panel_graphics', (t) => shot(t, 'live_panel_graphics', tab: 'Graphics'));
-  testWidgets('live_panel_viewers', (t) => shot(t, 'live_panel_viewers', tab: 'Viewers'));
+  testWidgets('live_panel_viewers', (t) => shot(t, 'live_panel_viewers', tab: 'Control'));
   // A place failed: the panel opens on Viewers, with Retry.
   testWidgets('live_panel_failed', (t) => shot(t, 'live_panel_failed', failed: true));
   // The match menu while on air: Live, Facebook post, Web score link.

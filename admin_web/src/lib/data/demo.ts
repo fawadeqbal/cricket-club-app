@@ -2,6 +2,7 @@ import type {
   PromoCode,
   Referral,
   ReferralSettings,
+  LiveSwitches,
   AdminAction,
   Admin,
   AppUser,
@@ -276,6 +277,7 @@ export const demoReferrals: Referral[] = [
   },
 ];
 
+export const demoLiveSwitches: LiveSwitches = { websiteVideo: true };
 export const demoReferralSettings: ReferralSettings = { on: true, rewardDays: 30, discountPct: 10, maxPerYear: 12 };
 for (const p of demoPayments) if (p.status === "pending") demoClubs.find((c) => c.id === p.clubId)!.pendingPayments++;
 

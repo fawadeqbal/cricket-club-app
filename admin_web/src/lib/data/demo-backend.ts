@@ -322,6 +322,12 @@ export const demoBackend: Backend = {
     log("settings.referrals", "settings", "referrals", "Invite rewards", v.on ? `${v.rewardDays} days · ${v.discountPct}% off` : "Switched off");
     return done();
   },
+  liveSwitches: () => later(D.demoLiveSwitches),
+  saveLiveSwitches: async (v) => {
+    Object.assign(D.demoLiveSwitches, v);
+    log("settings.live", "settings", "live", "Website live video", v.websiteVideo ? "Switched on for every club" : "Switched off for every club");
+    return done();
+  },
   transactions: () => later(D.demoTransactions),
   voidTransaction: async (id, reason) => {
     const t = D.demoTransactions.find((x) => x.id === id)!;

@@ -129,4 +129,11 @@ export class UpdateSettingsDto {
   @Min(0)
   @Max(100)
   referralMaxPerYear?: number;
+
+  @ApiPropertyOptional({
+    description: 'Live video on club websites, for every club',
+  })
+  @ValidateIf(present)
+  @IsBoolean()
+  websiteVideoOn?: boolean;
 }

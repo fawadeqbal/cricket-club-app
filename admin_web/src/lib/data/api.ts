@@ -56,6 +56,7 @@ export const keys = {
   promos: ["promos"] as const,
   referrals: ["referrals"] as const,
   referralSettings: ["referralSettings"] as const,
+  liveSwitches: ["liveSwitches"] as const,
   transactions: ["transactions"] as const,
   goals: ["goals"] as const,
   announcements: ["announcements"] as const,
@@ -104,6 +105,7 @@ export const useBilling = () => useQuery({ queryKey: keys.billing, queryFn: () =
 export const usePlans = () => useQuery({ queryKey: keys.plans, queryFn: () => backend().plans() });
 export const usePromoCodes = () => useQuery({ queryKey: keys.promos, queryFn: () => backend().promoCodes() });
 export const useReferrals = () => useQuery({ queryKey: keys.referrals, queryFn: () => backend().referrals() });
+export const useLiveSwitches = () => useQuery({ queryKey: keys.liveSwitches, queryFn: () => backend().liveSwitches() });
 export const useReferralSettings = () => useQuery({ queryKey: keys.referralSettings, queryFn: () => backend().referralSettings() });
 export const usePayInfo = () => useQuery({ queryKey: keys.payInfo, queryFn: () => backend().payInfo() });
 export const useTransactions = () => useQuery({ queryKey: keys.transactions, queryFn: () => backend().transactions() });

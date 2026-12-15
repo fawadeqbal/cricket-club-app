@@ -13,7 +13,7 @@ import '../../theme/tokens.dart';
 import '../../widgets/ds.dart';
 import 'drone_sheets.dart';
 import 'live_destinations.dart';
-import 'live_setup_card.dart' show LivePlacesList;
+import 'live_control_room.dart';
 import '../../widgets/touch.dart' show withTick;
 
 String _clock(Duration d) {
@@ -715,7 +715,7 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
       return d != null && d.kind == 'profile' && d.cap != null && d.audience == 'public' && p.state != PlaceState.ended;
     });
     // The club website counts as a place too.
-    final count = places.length + (l.website == null ? 0 : 1);
+    final count = places.length + (l.website == null || !c.websiteVideo ? 0 : 1);
     final many = count > 1;
     // Three tabs, like any broadcast app: the camera, what is drawn on
     // the picture, and where it is shown. A place that failed opens on
@@ -723,43 +723,6 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
     final graphics = c.studioOn || Features.overlaySwitches;
     var tab = _tab ?? (failed ? 'viewers' : 'camera');
     if (tab == 'graphics' && !graphics) tab = 'camera';
-    final placesBlock = <Widget>[
-      if (many) Text(context.tr('gl_live_on_n', {'n': count}), style: T.title),
-      if (many) Text(context.tr('gl_one_pic'), style: T.sub),
-      if (count > 0)
-        AppCard(
-          padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
-          child: LivePlacesList(controller: c, open: true),
-        ),
-      if (capped) ...[
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFFF8E8),
-            border: Border.all(color: const Color(0xFFF0DDAE)),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Text(context.tr('gl_fix_tip'), style: T.inter(13, 500, const Color(0xFF5C3600))),
-        ),
-      ],
-      if (failed) ...[
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          key: const ValueKey('places_retry'),
-          onPressed: () async {
-            toast(context, context.tr('gl_retrying'));
-            try {
-              await c.retry();
-            } catch (_) {
-              if (context.mounted) toast(context, context.tr('cam_action_failed'));
-            }
-          },
-          icon: const Icon(Icons.refresh),
-          label: Text(context.tr('gl_retry')),
-        ),
-      ],
-    ];
     final body = switch (tab) {
       'graphics' => <Widget>[
           if (c.studioOn) ...[
@@ -795,16 +758,7 @@ class _CameraManageSheetState extends State<CameraManageSheet> {
           ],
         ],
       'viewers' => <Widget>[
-          ...placesBlock,
-          if (count == 0) Text(context.tr('lp_no_places'), style: T.sub),
-          if (widget.onFans != null && l.facebookOn) ...[
-            const SizedBox(height: 12),
-            FilledButton.tonalIcon(
-              onPressed: widget.onFans,
-              icon: const Icon(Icons.groups_outlined),
-              label: Text(_fansLabel(context, l)),
-            ),
-          ],
+          LiveControlRoom(controller: c, onFans: widget.onFans, fansLabel: _fansLabel(context, l), now: now),
         ],
       _ => <Widget>[
           if (rows.isNotEmpty)

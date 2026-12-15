@@ -1709,7 +1709,7 @@ class LivePlacesList extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = controller.active;
     if (l == null) return const SizedBox.shrink();
-    final web = l.website;
+    final web = controller.websiteVideo ? l.website : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

@@ -129,6 +129,12 @@ export const appSettings = pgTable(
     referralDiscountPct: integer('referral_discount_pct').default(10).notNull(),
     referralMaxPerYear: integer('referral_max_per_year').default(12).notNull(),
     /**
+     * Live video on the club website (the studio's WebRTC copy). Off: no
+     * club's page or app shows the player and the relay refuses public
+     * viewers, which saves the upload per viewer. Facebook is untouched.
+     */
+    websiteVideoOn: boolean('website_video_on').default(true).notNull(),
+    /**
      * The one switch between Supabase and this API, read by every client:
      * supabase (default), moving (Supabase is read-only while the final copy
      * runs), api (use api_url). Only the switch command changes it.

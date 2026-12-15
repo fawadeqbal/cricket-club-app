@@ -36,6 +36,11 @@ class FakeCameraDb extends LocalRepository {
   @override
   Future<bool> cameraStudio() async => studio;
 
+  /// The admin panel's switch for live video on club websites.
+  bool website = true;
+  @override
+  Future<bool> cameraWebsite() async => website;
+
   /// The club's connected accounts and when each login ends (live_accounts).
   List<Map<String, dynamic>> logins = [];
 

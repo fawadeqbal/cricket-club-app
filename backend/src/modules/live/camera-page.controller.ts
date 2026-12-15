@@ -65,7 +65,7 @@ export class CameraPageController {
     summary:
       "Whether the relay's studio draws the strip (the page sends a clean picture)",
   })
-  studio(): Promise<{ studio: boolean }> {
+  studio(): Promise<{ studio: boolean; website: boolean }> {
     return this.page.studio();
   }
 

@@ -83,6 +83,35 @@ def api(path, body, timeout=6):
         return json.loads(body) if body else None
 
 
+_website = {"on": True, "at": 0.0}
+_website_lock = threading.Lock()
+
+
+def website_video_on(max_age=30):
+    """The platform's switch for live video on club websites (the API's
+    /v1/settings websiteVideoOn), read at most every 30 s. Off: the public
+    can't watch the studio's picture. On a read error the last answer
+    stands; Supabase has no switch, so it's always on there."""
+    if RELAY_BACKEND != "api" or not API_URL:
+        return True
+    now = time.time()
+    with _website_lock:
+        if now - _website["at"] < max_age:
+            return _website["on"]
+        _website["at"] = now
+    try:
+        with urllib.request.urlopen(f"{API_URL}/v1/settings", timeout=4) as r:
+            on = json.loads(r.read() or b"{}").get("websiteVideoOn") is not False
+    except Exception as e:  # keep the last answer
+        log("website switch: read failed:", e)
+        return _website["on"]
+    with _website_lock:
+        if on != _website["on"]:
+            log("website video", "on" if on else "off (platform switch)")
+        _website["on"] = on
+    return on
+
+
 _checks = {}  # (token, key) -> (ok, at)
 _checks_lock = threading.Lock()
 keys = {}  # token -> the device key its page published with
@@ -194,11 +223,12 @@ def allowed(body):
     path = body.get("path") or ""
     ip = body.get("ip") or ""
     proto = body.get("protocol") or ""
-    # The club's live page: anyone may watch the studio's picture over WebRTC;
-    # only the studio (private network) may publish it.
+    # The club's live page: anyone may watch the studio's picture over WebRTC
+    # (unless the platform switched website video off); only the studio
+    # (private network) may publish it, and read it for Facebook.
     if WATCH.match(path):
         if action == "read":
-            return proto == "webrtc" or private_ip(ip)
+            return private_ip(ip) or (proto == "webrtc" and website_video_on())
         if action == "publish":
             return private_ip(ip)
         return False

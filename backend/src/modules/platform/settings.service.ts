@@ -31,6 +31,8 @@ export interface AppSettingsView {
   referralRewardDays: number;
   referralDiscountPct: number;
   referralMaxPerYear: number;
+  /** Live video on club websites, for every club (off saves the relay's upload). */
+  websiteVideoOn: boolean;
   /**
    * Where clients get their data: supabase, moving (Supabase is read-only for
    * the minute the final copy runs) or api (use apiUrl). Set by the switch
@@ -108,6 +110,7 @@ const publicView = (r: AppSettingsRow): AppSettingsView => ({
   referralRewardDays: r.referralRewardDays,
   referralDiscountPct: r.referralDiscountPct,
   referralMaxPerYear: r.referralMaxPerYear,
+  websiteVideoOn: r.websiteVideoOn,
   backend: backendOf(r.backend),
   apiUrl: r.apiUrl,
   updatedAt: r.updatedAt,
@@ -124,6 +127,7 @@ const REFERRALS = [
   'referralDiscountPct',
   'referralMaxPerYear',
 ] as const;
+const LIVE = ['websiteVideoOn'] as const;
 
 /**
  * App settings: the download links, the accounts clubs pay into, invite
@@ -160,6 +164,7 @@ export class SettingsService {
         sent(SITE) && 'the website settings',
         sent(PAY) && 'payment accounts',
         sent(REFERRALS) && 'invite rewards',
+        sent(LIVE) && 'the website live video',
       ].filter(Boolean);
       throw Errors.forbidden(
         `Only an owner can change ${what.length === 1 ? what[0] : 'the app settings'}.`,
@@ -183,6 +188,7 @@ export class SettingsService {
       referralRewardDays: dto.referralRewardDays,
       referralDiscountPct: dto.referralDiscountPct,
       referralMaxPerYear: dto.referralMaxPerYear,
+      websiteVideoOn: dto.websiteVideoOn,
     };
     for (const k of Object.keys(change) as (keyof AppSettingsChange)[])
       if (change[k] === undefined) delete change[k];
