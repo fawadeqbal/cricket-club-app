@@ -130,6 +130,14 @@ DJI Fly ──RTMP :1935──▶ MediaMTX live/<drone key> ──RTSP──▶ 
   sudo firewall-cmd --permanent --add-port=1935/tcp && sudo firewall-cmd --reload
   ```
 
+CPU priority: on a server shared with other apps (pingcrood-server runs the
+API, Postgres and other apps too) the studio has `cpu_shares` 8192 and
+MediaMTX 4096 against Docker's default 1024, so when the CPU is full the live
+video gets it first. Change with `STUDIO_CPU_SHARES` / `RELAY_CPU_SHARES` in
+`.env`. On a running server the same takes effect without a restart:
+`docker update --cpu-shares 8192 cricket-relay-studio` (and 4096 for
+`cricket-relay-mediamtx`).
+
 Settings in `.env` (all optional): `FEED_MS` (500, how often it reads the
 score), `FPS` (30), `VIDEO_KBPS` (2500),
 `X264_PRESET` (veryfast), `KEYINT_S` (2, Facebook wants 2 to 4), `HOLD_MS`
