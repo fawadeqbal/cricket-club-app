@@ -1211,8 +1211,11 @@ class Studio {
     // drone: sending | off, for apps from before the drone's states.
     const drone = this.droneFresh ? 'sending' : 'off';
     const background = this.droneView === 'full' ? 'drone' : this.bg;
+    // How far the camera's picture is behind (whole seconds here, so a
+    // change of a second or more is reported straight away).
+    const lag = this.camera.running && this.bg === 'camera' ? Math.round(this.camera.lag / 100) / 10 : null;
     const state = JSON.stringify({ bg: background, mode: this.mode, out: this.output.state, web: this.web, targets, drone,
-      dv: this.droneView, ds: this.droneState, dl: this.droneCutLost });
+      dv: this.droneView, ds: this.droneState, dl: this.droneCutLost, lag: lag === null ? null : Math.round(lag) });
     const d = this.drone;
     const fps = d ? d.fps() : null;
     if (!force && state === this.reported && Date.now() - (this.reportedAt || 0) < 20000) return;
@@ -1230,6 +1233,9 @@ class Studio {
       drone_cut_lost: this.droneCutLost, mode: this.mode, output: this.output.state, note: this.output.note,
       web: this.split ? this.web : this.output.state,
       lost_at: this.lostAt ? new Date(this.lostAt).toISOString() : null, targets,
+      // camera_lag: seconds the camera's picture is behind (the strip waits
+      // as long, see STRIP_SYNC); null while no camera picture is shown.
+      camera_lag: lag,
     }).catch((e) => log(short(this.token), 'studio_report failed:', e.message));
   }
 
