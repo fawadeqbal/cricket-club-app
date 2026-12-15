@@ -632,9 +632,17 @@ class _FacebookLiveScreenState extends State<FacebookLiveScreen> {
                         context.tr('gl_website'),
                         style: T.inter(15, 700, C.ink),
                       ),
-                      Text(context.tr('gl_website_sub'), style: T.sub),
+                      Text(
+                        context.tr((cl?.websiteOn ?? true) ? 'gl_website_sub' : 'ls_website_off'),
+                        style: T.sub,
+                      ),
                     ],
                   ),
+                ),
+                Switch(
+                  key: const ValueKey('ls_website_switch'),
+                  value: cl?.websiteOn ?? true,
+                  onChanged: withTick((v) => _save({'website_on': v})),
                 ),
               ],
             ),

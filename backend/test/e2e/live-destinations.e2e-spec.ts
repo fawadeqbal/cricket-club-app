@@ -373,6 +373,7 @@ describe('live destinations and club live settings (legacy live_destinations, cl
         destinationId: null,
         extraDestinations: [],
         websiteOnly: true,
+        websiteOn: true,
         autoStart: false,
         showStrip: true,
         showPopups: true,
@@ -383,10 +384,11 @@ describe('live destinations and club live settings (legacy live_destinations, cl
       const second = await t.http
         .put(`/v1/clubs/${club.id}/club-live`)
         .set(owner.auth)
-        .send({ showStrip: false })
+        .send({ showStrip: false, websiteOn: false })
         .expect(200);
       expect(second.body).toMatchObject({
         websiteOnly: true,
+        websiteOn: false,
         autoStart: false,
         showStrip: false,
         cameraToken: first.body.cameraToken,

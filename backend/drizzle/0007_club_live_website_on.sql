@@ -1,0 +1,1 @@
+ALTER TABLE "club_live" ADD COLUMN "website_on" boolean DEFAULT true NOT NULL;

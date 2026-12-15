@@ -47,6 +47,8 @@ export interface ClubLiveView {
   destinationId: string | null;
   extraDestinations: string[];
   websiteOnly: boolean;
+  /** New lives show on the club website too. */
+  websiteOn: boolean;
   autoStart: boolean;
   showStrip: boolean;
   showPopups: boolean;
@@ -63,6 +65,7 @@ export const toClubLiveView = (r: ClubLiveRow): ClubLiveView => ({
   destinationId: r.destinationId,
   extraDestinations: r.extraDestinations,
   websiteOnly: r.websiteOnly,
+  websiteOn: r.websiteOn,
   autoStart: r.autoStart,
   showStrip: r.showStrip,
   showPopups: r.showPopups,

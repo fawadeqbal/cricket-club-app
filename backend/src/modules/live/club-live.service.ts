@@ -41,6 +41,7 @@ export class ClubLiveService {
         extraDestinations: dto.extraDestinations,
       }),
       ...(dto.websiteOnly !== undefined && { websiteOnly: dto.websiteOnly }),
+      ...(dto.websiteOn !== undefined && { websiteOn: dto.websiteOn }),
       ...(dto.autoStart !== undefined && { autoStart: dto.autoStart }),
       ...(dto.showStrip !== undefined && { showStrip: dto.showStrip }),
       ...(dto.showPopups !== undefined && { showPopups: dto.showPopups }),

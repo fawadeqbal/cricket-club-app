@@ -105,6 +105,8 @@ export const clubLive = pgTable(
       .default(sql`'{}'`)
       .notNull(),
     websiteOnly: boolean('website_only').default(false).notNull(),
+    /** The club's default: new lives show on the club website too. */
+    websiteOn: boolean('website_on').default(true).notNull(),
   },
   (table) => [
     foreignKey({

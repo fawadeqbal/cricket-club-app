@@ -30,6 +30,13 @@ export class SaveClubLiveDto {
   @IsBoolean()
   websiteOnly?: boolean;
 
+  @ApiPropertyOptional({
+    description: 'New lives show on the club website too (the default)',
+  })
+  @NotNullIfPresent()
+  @IsBoolean()
+  websiteOn?: boolean;
+
   @ApiPropertyOptional()
   @NotNullIfPresent()
   @IsBoolean()
